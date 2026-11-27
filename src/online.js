@@ -1,7 +1,7 @@
 import { cars, compounds, Vehicle } from './physics.js';
-import { applyVehicleState, gridSpawn, protocolVersion } from './network-state.js';
+import { applyVehicleState, gridSpawn, motionFields, protocolVersion } from './network-state.js';
 import { SnapshotTimeline } from './snapshot-timeline.js';
-import { LocalPrediction } from './prediction.js';
+import { LocalPrediction, physicsStateLength } from './prediction.js';
 import { drawRemote, PoseSmoothing } from './network-smoothing.js';
 
 function websocketUrl(address) {
@@ -27,8 +27,9 @@ function record(frames, time, state) {
 }
 
 export class OnlineSession {
-  constructor(onStatus, autoReconnect = false) {
+  constructor(onStatus, autoReconnect = false, onLobby = () => {}) {
     this.onStatus = onStatus;
+    this.onLobby = onLobby;
     this.autoReconnect = autoReconnect;
     this.retries = 0;
     this.visible = !document.hidden;
@@ -82,7 +83,12 @@ export class OnlineSession {
           this.limit = message.limit;
           this.connectedAt = performance.now();
           this.send('presence', { visible: this.visible });
+          this.lobby = message.lobby;
           this.onStatus('online');
+          this.onLobby(this.lobby);
+        } else if (message.type === 'lobby' && this.connected) {
+          this.lobby = message;
+          this.onLobby(message);
         } else if (message.type === 'state' && this.connected) {
           if (!Number.isSafeInteger(message.sequence) || !Number.isFinite(message.time)) {
             throw new Error('Invalid snapshot timestamp');
@@ -107,6 +113,7 @@ export class OnlineSession {
       this.closeMessage ||= event.reason || (wasConnected ? 'Связь с сервером потеряна' : 'Не удалось подключиться');
       this.socket = null;
       this.id = null;
+      this.lobby = null;
       this.self = null;
       this.peers.clear();
       this.prediction.reset();
@@ -144,14 +151,14 @@ export class OnlineSession {
     const seen = new Set();
     for (const state of players) {
       if (!Number.isSafeInteger(state.id) || !cars[state.car] || !compounds[state.tire] ||
-          state.motion?.length !== 10 || !state.motion.every(Number.isFinite) ||
+          state.motion?.length !== motionFields.length || !state.motion.every(Number.isFinite) ||
           state.wheels?.length !== 4 || !state.wheels.every(wheel => wheel?.length === 5 && wheel.every(Number.isFinite))) {
         throw new Error('Invalid vehicle state');
       }
       if (state.id === this.id) {
         if (state.revision === this.revision) {
           if (!Number.isSafeInteger(state.inputAck) || state.inputAck < 0 ||
-              !Array.isArray(state.physics) || state.physics.length !== 14 || !state.physics.every(Number.isFinite)) {
+              !Array.isArray(state.physics) || state.physics.length !== physicsStateLength || !state.physics.every(Number.isFinite)) {
             throw new Error('Invalid prediction state');
           }
           this.self = state;
@@ -164,11 +171,12 @@ export class OnlineSession {
         record(previous.frames, time, state);
         continue;
       }
-      const vehicle = new Vehicle(cars[state.car], compounds[state.tire], gridSpawn(state.slot), 'auto', {
+      const spec = state.bot ? { ...cars[state.car], paint: [0x73b3e9, 0xcd8af0, 0x76ca8a][state.id % 3] } : cars[state.car];
+      const vehicle = new Vehicle(spec, compounds[state.tire], gridSpawn(state.slot), 'auto', {
         front: state.front, rear: state.rear,
       });
       applyVehicleState(vehicle, state, 1);
-      this.peers.set(state.id, { vehicle, target: state, frames: [{ time, state }], smoothing: new PoseSmoothing() });
+      this.peers.set(state.id, { vehicle, target: state, bot: Boolean(state.bot), frames: [{ time, state }], smoothing: new PoseSmoothing() });
     }
     for (const id of this.peers.keys()) {
       if (!seen.has(id)) this.peers.delete(id);

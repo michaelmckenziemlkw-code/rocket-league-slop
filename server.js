@@ -5,8 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
 import { cars, compounds, stepTime, Vehicle } from './src/physics.js';
-import { course } from './src/course.js';
-import { commandBatch, decodeCommand, maxPending, physicsState, stepCommand } from './src/prediction.js';
+import { course, nearest, selectTrack, trackId, tracks } from './src/course.js';
+import { drivingMode, modes, selectMode } from './src/arcade.js';
+import { Rival, difficultyOptions } from './src/rival.js';
+import { discardStaleInputs } from './src/input-queue.js';
+import { commandBatch, decodeCommand, physicsState, stepCommand } from './src/prediction.js';
 import { resolveVehicleContact, vehicleContact } from './src/vehicle-contact.js';
 import { gridSpawn, neutralInput, playerLimit, protocolVersion, vehicleState } from './src/network-state.js';
 
@@ -28,7 +31,7 @@ const server = createServer(async (request, response) => {
     const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
     if (pathname === '/api/session') {
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      response.end(JSON.stringify({ protocol: protocolVersion, players: players.size, limit: playerLimit }));
+      response.end(JSON.stringify({ protocol: protocolVersion, players: players.size, bots: bots.size, track: trackId, mode: drivingMode, limit: playerLimit }));
       return;
     }
     const file = resolve(webRoot, '.' + (pathname === '/' ? '/index.html' : pathname));
@@ -55,6 +58,9 @@ const server = createServer(async (request, response) => {
 
 const wsServer = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
 const players = new Map();
+const bots = new Map();
+const maxBots = 6;
+let leader = null;
 let nextId = 1;
 let snapshotSequence = 0;
 const snapshotWindow = 8;
@@ -67,6 +73,66 @@ function send(socket, data) {
   return true;
 }
 
+function lobbyState() {
+  return {
+    type: 'lobby', track: trackId, mode: drivingMode, leader, maxBots,
+    players: [...players.keys()],
+    bots: [...bots.values()].map(({ id, car, difficulty }) => ({ id, car, difficulty })),
+  };
+}
+
+function broadcastLobby() {
+  for (const { socket } of players.values()) send(socket, lobbyState());
+}
+
+function freeSlot() {
+  const slots = new Set([...players.values(), ...bots.values()].map(entry => entry.slot));
+  return Array.from({ length: playerLimit }, (_, i) => i).find(i => !slots.has(i));
+}
+
+function availableSpawn(vehicle, slot) {
+  const occupied = [...players.values(), ...bots.values()]
+    .map(entry => entry.vehicle).filter(other => other && other !== vehicle);
+  for (let offset = 0; offset < playerLimit; offset++) {
+    vehicle.reset(gridSpawn((slot + offset) % playerLimit));
+    if (!occupied.some(other => vehicleContact(vehicle, other))) break;
+  }
+  return vehicle;
+}
+
+function changeLobby(message) {
+  if (message.action === 'add-bot' && bots.size < maxBots &&
+      Number.isInteger(message.car) && cars[message.car] &&
+      Object.hasOwn(difficultyOptions, message.difficulty) && message.difficulty !== 'off') {
+    const slot = freeSlot();
+    if (slot === undefined) return;
+    const id = nextId++;
+    const rival = new Rival(message.difficulty, cars[message.car], gridSpawn(slot));
+    availableSpawn(rival.vehicle, slot);
+    const { point } = nearest(rival.vehicle.x, rival.vehicle.z);
+    rival.reset({ ...point, x: rival.vehicle.x, z: rival.vehicle.z });
+    bots.set(id, { id, slot, car: message.car, difficulty: message.difficulty, rival, vehicle: rival.vehicle, revision: 1, tire: 1 });
+  } else if (message.action === 'remove-bot') {
+    if (!bots.delete(message.target)) return;
+  } else if (message.action === 'leader' && players.has(message.target)) {
+    leader = message.target;
+  } else if (message.action === 'track' || message.action === 'mode') {
+    const changed = message.action === 'track'
+      ? Object.hasOwn(tracks, message.value) && selectTrack(message.value)
+      : Object.hasOwn(modes, message.value) && selectMode(message.value);
+    if (!changed) return;
+    for (const peer of players.values()) {
+      peer.vehicle = null;
+      peer.queue.length = 0;
+    }
+    for (const bot of bots.values()) {
+      bot.rival.reset(gridSpawn(bot.slot));
+      bot.revision++;
+    }
+  } else return;
+  broadcastLobby();
+}
+
 server.on('upgrade', (request, socket, head) => {
   if (request.url !== '/ws') {
     socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
@@ -77,22 +143,25 @@ server.on('upgrade', (request, socket, head) => {
 
 wsServer.on('connection', socket => {
   socket.on('error', () => {});
-  if (players.size >= playerLimit) {
+  const slot = freeSlot();
+  if (slot === undefined) {
     send(socket, { type: 'error', message: 'Сервер заполнен' });
     socket.close(1008);
     return;
   }
-  const slots = new Set(Array.from(players.values(), peer => peer.slot));
-  const slot = Array.from({ length: playerLimit }, (_, i) => i).find(i => !slots.has(i));
   const peer = {
     socket, slot, id: nextId++, visible: true, queue: [], inputAck: 0, receivedInput: 0,
     pendingSnapshots: [], lastPong: performance.now(),
     revision: 0, lastInput: 0, windowStart: performance.now(), count: 0,
   };
   players.set(peer.id, peer);
-  send(socket, { type: 'welcome', protocol: protocolVersion, id: peer.id, slot, limit: playerLimit });
+  leader ??= peer.id;
+  send(socket, { type: 'welcome', protocol: protocolVersion, id: peer.id, slot, limit: playerLimit, lobby: lobbyState() });
+  broadcastLobby();
   socket.on('close', (code, reason) => {
     players.delete(peer.id);
+    if (leader === peer.id) leader = players.keys().next().value ?? null;
+    broadcastLobby();
     if (code !== 1000 && code !== 1001) console.warn(`Player ${peer.id} disconnected: ${code} ${reason}`);
   });
   socket.on('pong', () => { peer.lastPong = performance.now(); });
@@ -109,7 +178,9 @@ wsServer.on('connection', socket => {
     try { message = JSON.parse(text.toString()); } catch { return; }
     if (!message || typeof message !== 'object') return;
     if (overloaded && message.type !== 'ack' && message.type !== 'presence') return;
-    if (message.type === 'ack') {
+    if (message.type === 'lobby') {
+      if (peer.id === leader) changeLobby(message);
+    } else if (message.type === 'ack') {
       if (Number.isSafeInteger(message.sequence)) {
         peer.pendingSnapshots = peer.pendingSnapshots.filter(sequence => sequence > message.sequence);
       }
@@ -129,11 +200,7 @@ wsServer.on('connection', socket => {
       peer.vehicle = new Vehicle(cars[peer.car], compounds[peer.tire], gridSpawn(slot), transmission, {
         front: peer.front, rear: peer.rear, stability: message.stability !== false,
       });
-      const occupied = [...players.values()].filter(other => other !== peer && other.vehicle);
-      for (let offset = 0; offset < playerLimit; offset++) {
-        peer.vehicle.reset(gridSpawn((slot + offset) % playerLimit));
-        if (!occupied.some(other => vehicleContact(peer.vehicle, other.vehicle))) break;
-      }
+      availableSpawn(peer.vehicle, slot);
       peer.queue.length = 0;
       peer.inputAck = 0;
       peer.receivedInput = 0;
@@ -145,7 +212,7 @@ wsServer.on('connection', socket => {
       const commands = steps.map(decodeCommand);
       if (commands.some(command => !command)) return;
       commands.forEach((command, i) => peer.queue.push({ sequence: first + i, command }));
-      if (peer.queue.length > maxPending) peer.queue.splice(0, peer.queue.length - maxPending);
+      discardStaleInputs(peer);
       peer.receivedInput = first + steps.length - 1;
       peer.lastInput = now;
     }
@@ -159,9 +226,10 @@ const simulation = setInterval(() => {
   const now = performance.now();
   accumulator += Math.min(.1, (now - previous) / 1000);
   previous = now;
-  const racers = [...players.values()].filter(peer => peer.vehicle);
+  const humans = [...players.values()].filter(peer => peer.vehicle);
+  const racers = [...humans, ...bots.values()];
   while (accumulator >= stepTime) {
-    for (const peer of racers) {
+    for (const peer of humans) {
       const next = peer.queue.shift();
       if (next) {
         stepCommand(peer.vehicle, next.command);
@@ -170,6 +238,7 @@ const simulation = setInterval(() => {
         peer.vehicle.step(neutralInput, course);
       }
     }
+    if (humans.length) for (const bot of bots.values()) bot.rival.step();
     for (let pass = 0; pass < 2; pass++) {
       const touched = new Set();
       for (let i = 0; i < racers.length; i++) {
@@ -194,9 +263,9 @@ const simulation = setInterval(() => {
   if (ticks < 4) return;
   ticks %= 4;
   if (!players.size) return;
-  const state = [...players.values()].filter(peer => peer.vehicle).map(peer => ({
+  const state = racers.map(peer => ({
     id: peer.id, slot: peer.slot, revision: peer.revision, car: peer.car, tire: peer.tire,
-    front: peer.front, rear: peer.rear, inputAck: peer.inputAck,
+    front: peer.front ?? 0, rear: peer.rear ?? 0, inputAck: peer.inputAck ?? 0, bot: Boolean(peer.rival),
     physics: physicsState(peer.vehicle), ...vehicleState(peer.vehicle),
   }));
   const sequence = ++snapshotSequence;

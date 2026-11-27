@@ -1,0 +1,74 @@
+import { drivingMode } from './arcade.js';
+
+export const actions = {
+  gas: 'Газ', brake: 'Тормоз / задний ход', left: 'Руль влево', right: 'Руль вправо',
+  slide: 'Ручник / powerslide', down: 'Передача вниз', up: 'Передача вверх',
+  camera: 'Смена камеры', reset: 'Перезапуск', pause: 'Пауза',
+  lookLeft: 'Взгляд влево', lookRight: 'Взгляд вправо', lookUp: 'Взгляд вверх', lookDown: 'Взгляд вниз', recenter: 'Взгляд вперёд',
+  jump: 'Прыжок / флип', boost: 'Ускорение', pitchUp: 'Нос вверх / флип назад', pitchDown: 'Нос вниз / флип вперёд',
+  rollLeft: 'Крен влево', rollRight: 'Крен вправо', freeRoll: 'Свободный air roll',
+};
+const common = {
+  gas: [['KeyW', 'ArrowUp'], 'rt'], brake: [['KeyS', 'ArrowDown'], 'lt'],
+  left: [['KeyA', 'ArrowLeft'], 'lx-'], right: [['KeyD', 'ArrowRight'], 'lx+'],
+  slide: [['Space'], 'a'], down: [['KeyQ'], 'lb'], up: [['KeyE'], 'rb'],
+  camera: [['KeyC'], 'x'], reset: [['KeyR'], 'y'], pause: [['Escape'], 'start'],
+  lookLeft: [[], 'rx-'], lookRight: [[], 'rx+'], lookUp: [[], 'ry-'], lookDown: [[], 'ry+'], recenter: [[], 'rs'],
+};
+const stunt = {
+  ...common, slide: [['Space'], 'lb'], down: [['KeyQ'], null], up: [['KeyE'], null],
+  jump: [['KeyJ'], 'a'], boost: [['KeyK'], 'rb'],
+  pitchUp: [['KeyS'], 'ly+'], pitchDown: [['KeyW'], 'ly-'],
+  rollLeft: [['KeyZ'], 'left'], rollRight: [['KeyX'], 'right'], freeRoll: [['KeyL'], 'lb'],
+};
+const labels = { lx: 'Левый стик ↔', ly: 'Левый стик ↕', rx: 'Правый стик ↔', ry: 'Правый стик ↕',
+  rs: 'Нажатие правого стика', ls: 'Нажатие левого стика', start: 'Menu', back: 'View',
+  left: 'D-pad ←', right: 'D-pad →', up: 'D-pad ↑', down: 'D-pad ↓' };
+const storageKey = 'apex-keys-v1';
+
+export function steeringCurve(value) {
+  return .65 * value + .35 * value ** 3;
+}
+
+export class Bindings {
+  constructor() {
+    try { this.custom = JSON.parse(localStorage.getItem(storageKey)) ?? {}; }
+    catch { this.custom = {}; }
+  }
+
+  get defaults() { return drivingMode === 'stunt' ? stunt : common; }
+
+  get(action, device) {
+    const fallback = this.defaults[action]?.[device === 'key' ? 0 : 1];
+    return this.custom[drivingMode]?.[action]?.[device] ?? fallback;
+  }
+
+  label(action, device) {
+    const value = this.get(action, device);
+    if (device === 'key') return value?.map(code => code.replace(/^Key|^Digit/, '')).join(' / ') || '—';
+    if (!value) return '—';
+    if (/^[lr][xy][+-]$/.test(value)) return labels[value.slice(0, 2)] + ' ' + value.at(-1);
+    return labels[value] ?? value.toUpperCase();
+  }
+
+  uses(action, code) { return this.get(action, 'key')?.includes(code) ?? false; }
+  keyActive(action, keys) { return this.get(action, 'key')?.some(code => keys.has(code)) ?? false; }
+  padValue(action, pad) { return pad.values[this.get(action, 'pad')] ?? 0; }
+  padPressed(action, pad) { return pad.pressed(this.get(action, 'pad')); }
+
+  set(action, device, value) {
+    this.custom[drivingMode] ??= {};
+    this.custom[drivingMode][action] ??= {};
+    this.custom[drivingMode][action][device] = device === 'key' ? [value] : value;
+    this.save();
+  }
+
+  reset() {
+    delete this.custom[drivingMode];
+    this.save();
+  }
+
+  save() {
+    try { localStorage.setItem(storageKey, JSON.stringify(this.custom)); } catch { /* Session only */ }
+  }
+}

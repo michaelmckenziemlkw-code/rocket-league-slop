@@ -1,8 +1,11 @@
 import { course } from './course.js';
 import { applyVehicleState } from './network-state.js';
 import { PoseSmoothing, poseOf } from './network-smoothing.js';
+import { maxQueuedInputs } from './input-queue.js';
 
-const fields = ['vx', 'vz', 'yaw', 'steer', 'selectedGear', 'shiftTime', 'pitchRate', 'rollRate'];
+const fields = ['vx', 'vz', 'yaw', 'steer', 'selectedGear', 'shiftTime', 'pitchRate', 'rollRate',
+  'airVy', 'airTime', 'airJumps', 'jumpLatch', 'flipTimer', 'flipPitch', 'flipRoll'];
+export const physicsStateLength = fields.length + 6;
 export const commandBatch = 16;
 export const maxPending = 240;
 
@@ -11,15 +14,19 @@ const rounded = value => Math.round(value * 1000) / 1000;
 
 export function encodeCommand(input, transmission, stability, shift) {
   return [rounded(input.throttle), rounded(input.reverse), rounded(input.steer),
-    Number(input.handbrake), Number(transmission === 'manual'), Number(stability), shift];
+    Number(input.handbrake), Number(transmission === 'manual'), Number(stability), shift,
+    Number(Boolean(input.jump)), Number(Boolean(input.boost)), rounded(input.pitch ?? 0),
+    rounded(input.roll ?? 0), Number(Boolean(input.freeRoll))];
 }
 
 export function decodeCommand(value) {
-  if (!Array.isArray(value) || value.length !== 7) return null;
+  if (!Array.isArray(value) || value.length !== 12) return null;
   return {
     throttle: bounded(value[0], 0, 1), reverse: bounded(value[1], 0, 1), steer: bounded(value[2], -1, 1),
     handbrake: value[3] === 1, manual: value[4] === 1, stability: value[5] === 1,
     shift: value[6] === -1 || value[6] === 1 ? value[6] : 0,
+    jump: value[7] === 1, boost: value[8] === 1, pitch: bounded(value[9], -1, 1),
+    roll: bounded(value[10], -1, 1), freeRoll: value[11] === 1,
   };
 }
 
@@ -43,8 +50,8 @@ export function restoreState(vehicle, state) {
   applyVehicleState(vehicle, state, 1);
   fields.forEach((key, index) => { vehicle[key] = state.physics[index]; });
   vehicle.wheels.forEach((wheel, index) => { wheel.omega = state.physics[fields.length + index]; });
-  vehicle.transmission = state.physics[12] === 1 ? 'manual' : 'auto';
-  vehicle.stability = state.physics[13] === 1;
+  vehicle.transmission = state.physics[fields.length + 4] === 1 ? 'manual' : 'auto';
+  vehicle.stability = state.physics[fields.length + 5] === 1;
 }
 
 export class LocalPrediction {
@@ -76,7 +83,8 @@ export class LocalPrediction {
   }
 
   flush(send) {
-    const batch = this.history.filter(entry => entry.sequence > this.sent).slice(0, commandBatch);
+    const pending = this.history.filter(entry => entry.sequence > this.sent);
+    const batch = pending.length > maxQueuedInputs ? pending.slice(-commandBatch) : pending.slice(0, commandBatch);
     if (!batch.length || !send(batch[0].sequence, batch.map(entry => entry.wire))) return;
     this.sent = batch.at(-1).sequence;
   }

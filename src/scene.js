@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { finish, nearest, roadHalfWidth, samples, start, wallDistance } from './course.js';
+import { course, elevation, finish, nearest, roadHalfWidth, samples, start, lapLength, trackBounds, trackId, tracks, wallDistance } from './course.js';
 
 const asphaltColor = 0x4b4b49;
 const ink = 0x1d2021;
@@ -37,7 +37,7 @@ function ribbon(parent, material, from, to, y, skip = () => false) {
     const q = samples[(index + 1) % samples.length];
     for (const [s, offset, row] of [[p, from, index], [q, from, index + 1], [p, to, index],
       [p, to, index], [q, from, index + 1], [q, to, index + 1]]) {
-      vertices.push(s.x + s.nx * offset, y, s.z + s.nz * offset);
+      vertices.push(s.x + s.nx * offset, s.y + y, s.z + s.nz * offset);
       uv.push((offset - from) / 3, row / 1.7);
     }
   });
@@ -95,7 +95,74 @@ function sky(parent) {
   return mesh(new T.SphereGeometry(1600, 32, 20), material, parent);
 }
 
+function buildSpaLandscape(scene) {
+  const [left, right, top, bottom] = trackBounds;
+  const step = 24;
+  const x0 = left - 360;
+  const z0 = top - 360;
+  const cols = Math.ceil((right - left + 720) / step);
+  const rows = Math.ceil((bottom - top + 720) / step);
+  const floor = Math.min(...samples.map(p => p.y)) - 3;
+  const clearance = new Float32Array((rows + 1) * (cols + 1)).fill(Infinity);
+  const id = (row, col) => row * (cols + 1) + col;
+  for (const p of samples) {
+    const col = Math.round((p.x - x0) / step);
+    const row = Math.round((p.z - z0) / step);
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+      const k = id(row + dz, col + dx);
+      clearance[k] = Math.min(clearance[k], p.y - .45);
+    }
+  }
+  const vertices = [];
+  const colors = [];
+  const random = randomGenerator(62);
+  const terrain = Array.from({ length: rows + 1 }, (_, row) =>
+    Array.from({ length: cols + 1 }, (_, col) => {
+      const x = x0 + col * step;
+      const z = z0 + row * step;
+      const nearby = clearance[id(row, col)];
+      const y = Number.isFinite(nearby) ? nearby : floor + (Math.sin(x * .008) * Math.cos(z * .006) + 1) * 30;
+      return [x, y, z];
+    }));
+  for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
+    const a = terrain[row][col], b = terrain[row + 1][col], d = terrain[row][col + 1], e = terrain[row + 1][col + 1];
+    for (const triangle of [[a, b, d], [d, b, e]]) {
+      const tint = new T.Color(0x526643).multiplyScalar(.70 + random() * .46);
+      vertices.push(...triangle.flat());
+      for (let i = 0; i < 3; i++) colors.push(tint.r, tint.g, tint.b);
+    }
+  }
+  mesh(flatGeometry(vertices, colors), new T.MeshStandardMaterial({ vertexColors: true, flatShading: true }), scene);
+  const positions = [];
+  for (let i = 0; i < samples.length; i += 6) {
+    const p = samples[i];
+    if (i < 120 || i > samples.length - 55) continue;
+    for (const side of [-1, 1]) {
+      const distance = (18 + random() * 48) * side;
+      const x = p.x + p.nx * distance, z = p.z + p.nz * distance;
+      if (nearest(x, z).distance < 15) continue;
+      const row = Math.round((z - z0) / step), col = Math.round((x - x0) / step);
+      positions.push([x, terrain[row][col][1], z, 6 + random() * 12]);
+    }
+  }
+  const trees = new T.InstancedMesh(new T.ConeGeometry(1, 1, 6), mat(0xffffff), positions.length);
+  const handle = new T.Object3D();
+  positions.forEach(([x, y, z, h], i) => {
+    handle.position.set(x, y + h / 2 - 1, z);
+    handle.scale.set(h * .24, h, h * .24);
+    handle.rotation.y = random() * Math.PI;
+    handle.updateMatrix();
+    trees.setMatrixAt(i, handle.matrix);
+    trees.setColorAt(i, new T.Color(0x345341).multiplyScalar(.64 + random() * .62));
+  });
+  scene.add(trees);
+}
+
 function buildLandscape(scene) {
+  if (trackId === 'spa') {
+    buildSpaLandscape(scene);
+    return;
+  }
   const random = randomGenerator(21);
   const colors = [];
   const vertices = [];
@@ -209,11 +276,13 @@ function buildCircuit(scene) {
   ribbon(scene, shoulder, -7.1, 7.1, -.032);
   ribbon(scene, road, -roadHalfWidth, roadHalfWidth, .007);
   const white = mat(0xd5d0ba);
-  const red = mat(0xbb4432);
+  const red = mat(trackId === 'spa' ? 0xc6382d : 0xbb4432);
+  const curbLight = trackId === 'spa' ? mat(0xe0bb45) : white;
   const rail = mat(0x9a9488);
   for (const side of [-1, 1]) {
     ribbon(scene, white, side * (roadHalfWidth - .19), side * (roadHalfWidth - .04), .025);
-    ribbon(scene, white, side * roadHalfWidth, side * (roadHalfWidth + .67), .017, (i) => i % 4 >= 2);
+    if (trackId === 'spa') ribbon(scene, mat(0x61764e), side * 7.05, side * wallDistance, -.05);
+    ribbon(scene, curbLight, side * roadHalfWidth, side * (roadHalfWidth + .67), .017, (i) => i % 4 >= 2);
     ribbon(scene, red, side * roadHalfWidth, side * (roadHalfWidth + .67), .018, (i) => i % 4 < 2);
     ribbon(scene, rail, side * wallDistance, side * (wallDistance + .08), .54);
     const edge = mat(0x6c6861);
@@ -224,7 +293,7 @@ function buildCircuit(scene) {
       const z = a.z + a.nz * side * wallDistance;
       const bx = b.x + b.nx * side * wallDistance;
       const bz = b.z + b.nz * side * wallDistance;
-      vertices.push(x, .36, z, bx, .36, bz, x, .55, z, x, .55, z, bx, .36, bz, bx, .55, bz);
+      vertices.push(x, a.y + .36, z, bx, b.y + .36, bz, x, a.y + .55, z, x, a.y + .55, z, bx, b.y + .36, bz, bx, b.y + .55, bz);
     });
     edge.side = T.DoubleSide;
     mesh(flatGeometry(vertices), edge, scene);
@@ -232,20 +301,20 @@ function buildCircuit(scene) {
     const transform = new T.Matrix4();
     samples.forEach((p, i) => {
       if (i % 3) return;
-      transform.makeTranslation(p.x + p.nx * side * wallDistance, .25, p.z + p.nz * side * wallDistance);
+      transform.makeTranslation(p.x + p.nx * side * wallDistance, p.y + .25, p.z + p.nz * side * wallDistance);
       posts.setMatrixAt(i / 3, transform);
     });
     scene.add(posts);
   }
 
   const grid = new T.Group();
-  grid.position.set(start.x, .026, start.z);
-  grid.rotation.y = -start.heading;
+  grid.position.set(start.x, start.y + .026, start.z);
+  grid.rotation.set(Math.atan(start.slope), -start.heading, 0, 'YXZ');
   scene.add(grid);
   const dark = mat(0x333433);
   const timingLine = new T.Group();
-  timingLine.position.set(finish.x, .026, finish.z);
-  timingLine.rotation.y = -finish.heading;
+  timingLine.position.set(finish.x, finish.y + .026, finish.z);
+  timingLine.rotation.set(Math.atan(finish.slope), -finish.heading, 0, 'YXZ');
   scene.add(timingLine);
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 30; col++) {
@@ -267,11 +336,11 @@ function buildCircuit(scene) {
     ctx.font = 'italic bold 85px sans-serif';
     ctx.fillStyle = '#f1e7d3';
     ctx.textAlign = 'center';
-    ctx.fillText('APEX   /   BLACKRIDGE', w / 2, 95);
+    ctx.fillText(tracks[trackId].mapName, w / 2, 95, w - 60);
   });
   const gantry = new T.Group();
   const anchor = samples[29];
-  gantry.position.set(anchor.x, 0, anchor.z);
+  gantry.position.set(anchor.x, anchor.y, anchor.z);
   gantry.rotation.y = -anchor.heading;
   scene.add(gantry);
   for (const side of [-1, 1]) {
@@ -281,10 +350,44 @@ function buildCircuit(scene) {
   box(gantry, mat(0x30312d), 0, 5.18, 0, 14, .89, .34);
   mesh(new T.PlaneGeometry(13.4, 1.02), new T.MeshBasicMaterial({ map: boardMap }), gantry, 0, 5.25, .19);
 
+  if (trackId === 'spa') {
+    const corners = [[230, 'LA SOURCE'], [900, 'EAU ROUGE'], [1080, 'RAIDILLON'], [1430, 'KEMMEL'],
+      [2250, 'LES COMBES'], [2390, 'MALMEDY'], [2880, 'BRUXELLES'], [3220, 'SPEAKER’S CORNER'],
+      [3750, 'POUHON'], [4400, 'FAGNES'], [4900, 'STAVELOT'], [5260, 'PAUL FRÈRE'],
+      [5850, 'BLANCHIMONT'], [6590, 'BUS STOP']];
+    for (const [distance, label] of corners) {
+      const p = samples[Math.round((distance - 36) / lapLength * samples.length)];
+      const marker = new T.Group();
+      marker.position.set(p.x + p.nx * 8.1, p.y, p.z + p.nz * 8.1);
+      marker.rotation.y = -p.heading;
+      scene.add(marker);
+      box(marker, dark, 0, 1.05, 0, .12, 2.1, .12);
+      const map = canvasMap(512, 112, (ctx, w, h) => {
+        ctx.fillStyle = '#272925';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#e3b74d';
+        ctx.fillRect(0, h - 12, w, 12);
+        ctx.fillStyle = '#fffaf2';
+        ctx.font = 'bold 56px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, w * .5, h * .62, w - 24);
+      });
+      mesh(new T.PlaneGeometry(3.6, .79), new T.MeshBasicMaterial({ map }), marker, 0, 2, .08);
+    }
+    const pit = new T.Group();
+    const p = samples[48];
+    pit.position.set(p.x + p.nx * 23, p.y, p.z + p.nz * 23);
+    pit.rotation.y = -p.heading;
+    scene.add(pit);
+    box(pit, mat(0x7f8275), 0, 1.4, 0, 18, 2.8, 74);
+    box(pit, mat(0x504a40), 0, 3.0, 0, 19, .4, 75);
+    for (let i = -5; i <= 5; i++) box(pit, dark, -9.05, 1.15, i * 6, .1, 2.3, 4.25);
+  }
+
   for (let i = 44; i < samples.length; i += 29) {
     const p = samples[i];
     const sign = new T.Group();
-    sign.position.set(p.x + p.nx * 8.2, 0, p.z + p.nz * 8.2);
+    sign.position.set(p.x + p.nx * 8.2, p.y, p.z + p.nz * 8.2);
     sign.rotation.y = -p.heading;
     scene.add(sign);
     box(sign, dark, 0, .6, 0, .11, 1.2, .08);
@@ -331,7 +434,24 @@ export function buildCar(model, wheels, compound) {
   const h = model.height;
   const front = -length * .49;
   const rear = length * .51;
-  if (model.body === 'hatch') {
+  if (model.body === 'formula') {
+    const accent = mat(model.accent);
+    mesh(shellGeometry([[front, w * .20, .15, .25, .33], [front + .68, w * .27, .16, .40, .49],
+      [-.48, w * .62, .16, .47, .54], [.55, w * .63, .17, .55, .82], [rear, w * .32, .18, .35, .55]]), paint, chassis);
+    box(chassis, accent, 0, .235, front + .26, model.width * .91, .08, .43);
+    box(chassis, carbon, 0, .154, .18, w * 1.35, .05, 2.55);
+    box(chassis, carbon, 0, .59, -.01, .47, .14, .77);
+    mesh(new T.SphereGeometry(.20, 9, 6), accent, chassis, 0, .81, .08);
+    box(chassis, carbon, 0, .9, -.3, .46, .055, .05);
+    box(chassis, carbon, 0, .79, -.49, .062, .24, .055).rotation.x = -.43;
+    box(chassis, accent, 0, h - .1, rear - .22, w * 1.47, .09, .44);
+    for (const side of [-1, 1]) {
+      box(chassis, accent, side * w * .77, .25, front + .25, .068, .19, .46);
+      box(chassis, carbon, side * w * .70, h - .23, rear - .22, .06, .34, .44);
+      box(chassis, carbon, side * .28, .88, .10, .048, .055, .79);
+    }
+    box(chassis, brake, 0, .35, rear + .029, .18, .09, .055);
+  } else if (model.body === 'hatch') {
     mesh(shellGeometry([
       [front, w * .84, .28, .55, .65], [front + .42, w, .26, .72, .78],
       [-.74, w, .23, .81, .87], [rear - .25, w, .24, .84, .90], [rear, w * .91, .31, .78, .83],
@@ -377,21 +497,32 @@ export function buildCar(model, wheels, compound) {
       [-.41, w * .66, h * .88, h * .997, h * 1.015], [.39, w * .64, h * .88, h * .981, h * 1.003],
     ]), paint, chassis);
   }
-  box(chassis, carbon, 0, .33, front + .027, w * 1.70, .106, .15);
-  box(chassis, carbon, 0, .36, rear + .012, w * 1.70, .17, .12);
-  box(chassis, trim, 0, .465, rear + .01, .47, .10, .02);
-  for (const side of [-1, 1]) {
-    box(chassis, lamp, side * w * .62, .525, front - .012, w * .39, .067, .032);
-    box(chassis, brake, side * w * .62, .542, rear + .023, w * .43, .072, .035);
-    box(chassis, trim, side * w * .88, .80, -.70, .25, .088, .19);
-    box(chassis, metal, side * w * .78, .32, rear + .052, .13, .087, .12);
-    if (!model.body) box(chassis, carbon, side * w * .62, .78, rear - .30, .08, .27, .13);
-  }
-  if (!model.body) {
-    box(chassis, carbon, 0, .93, rear - .27, w * 1.99, .067, .28);
-    for (const side of [-1, 1]) box(chassis, paint, side * w * .985, .94, rear - .27, .034, .13, .29);
-  }
+  if (model.body !== 'formula') {
+    box(chassis, carbon, 0, .33, front + .027, w * 1.70, .106, .15);
+    box(chassis, carbon, 0, .36, rear + .012, w * 1.70, .17, .12);
+    box(chassis, trim, 0, .465, rear + .01, .47, .10, .02);
+    for (const side of [-1, 1]) {
+      box(chassis, lamp, side * w * .62, .525, front - .012, w * .39, .067, .032);
+      box(chassis, brake, side * w * .62, .542, rear + .023, w * .43, .072, .035);
+      box(chassis, trim, side * w * .88, .80, -.70, .25, .088, .19);
+      box(chassis, metal, side * w * .78, .32, rear + .052, .13, .087, .12);
+      if (!model.body) box(chassis, carbon, side * w * .62, .78, rear - .30, .08, .27, .13);
+    }
+    if (!model.body) {
+      box(chassis, carbon, 0, .93, rear - .27, w * 1.99, .067, .28);
+      for (const side of [-1, 1]) box(chassis, paint, side * w * .985, .94, rear - .27, .034, .13, .29);
+    }
 
+  }
+  const cockpitRig = new T.Group();
+  cockpitRig.visible = false;
+  car.add(cockpitRig);
+  const hoodHeight = model.body === 'formula' ? .43 : .70;
+  const hoodWidth = model.body === 'formula' ? w * .28 : w * .91;
+  mesh(shellGeometry([[front, hoodWidth * .83, .30, hoodHeight - .14, hoodHeight - .09],
+    [-1.22, hoodWidth, .33, hoodHeight - .03, hoodHeight],
+    [-.82, hoodWidth, .35, hoodHeight, hoodHeight + .07]]), paint, cockpitRig);
+  box(cockpitRig, carbon, 0, model.body === 'formula' ? .59 : .87, -.79, hoodWidth * 1.62, .09, .18);
   const pivots = wheels.map((wheel) => {
     const steer = new T.Group();
     steer.position.set(wheel.x, model.tire, -wheel.y);
@@ -414,7 +545,7 @@ export function buildCar(model, wheels, compound) {
     }
     return { steer, spin };
   });
-  return { car, chassis, pivots, brake };
+  return { car, chassis, pivots, brake, cockpitRig };
 }
 
 function carShadow(scene) {
@@ -446,8 +577,28 @@ export function createView(canvas) {
   const sun = new T.DirectionalLight(0xffd1a0, 2.95);
   sun.position.set(42, 36, -61);
   scene.add(new T.HemisphereLight(0xe9efff, 0x635744, 2.1), sun);
-  buildLandscape(scene);
-  buildCircuit(scene);
+  let circuit;
+  function rebuildCircuit() {
+    if (circuit) {
+      scene.remove(circuit);
+      const materials = new Set();
+      circuit.traverse(object => {
+        if (!object.isMesh) return;
+        object.geometry.dispose();
+        materials.add(object.material);
+      });
+      for (const material of materials) {
+        material.map?.dispose();
+        material.dispose();
+      }
+    }
+    circuit = new T.Group();
+    buildLandscape(circuit);
+    buildCircuit(circuit);
+    scene.fog.density = trackId === 'spa' ? .00095 : .00185;
+    scene.add(circuit);
+  }
+  rebuildCircuit();
   const shadow = carShadow(scene);
   const rivalShadow = carShadow(scene);
   rivalShadow.visible = false;
@@ -493,8 +644,11 @@ export function createView(canvas) {
   }
 
   function positionModel(model, vehicle, braking, shadow) {
-    model.car.position.set(vehicle.x, 0, vehicle.z);
-    model.car.rotation.y = -vehicle.heading;
+    const base = elevation(vehicle.x, vehicle.z);
+    const grade = course.grade(vehicle.x, vehicle.z);
+    const pitch = grade ? Math.atan(grade.slope * Math.cos(vehicle.heading - grade.heading)) : 0;
+    model.car.position.set(vehicle.x, base + (vehicle.airHeight ?? 0), vehicle.z);
+    model.car.rotation.set(pitch + (vehicle.airPitch ?? 0), -vehicle.heading, vehicle.airRoll ?? 0, 'YXZ');
     model.chassis.rotation.x = vehicle.bodyPitch;
     model.chassis.rotation.z = vehicle.bodyRoll;
     model.brake.color.setHex(braking ? 0xff5842 : 0xe23425);
@@ -502,6 +656,7 @@ export function createView(canvas) {
       model.pivots[i].steer.rotation.y = -wheel.angle;
       model.pivots[i].spin.rotation.x = -wheel.spin;
     });
+    shadow.position.y = base + .038;
     shadow.position.x = vehicle.x;
     shadow.position.z = vehicle.z;
     shadow.rotation.z = -vehicle.heading;
@@ -530,7 +685,9 @@ export function createView(canvas) {
       camera.aspect = width / Math.max(height, 1);
       camera.updateProjectionMatrix();
     }
-    model.car.visible = !cockpit;
+    model.chassis.visible = !cockpit;
+    model.cockpitRig.visible = cockpit;
+    for (const { steer } of model.pivots) steer.visible = !cockpit;
     positionModel(model, vehicle, braking, shadow);
     if (rivalModel && rival) positionModel(rivalModel, rival.vehicle, rival.braking, rivalShadow);
     for (const [id, entry] of peerModels) {
@@ -553,13 +710,14 @@ export function createView(canvas) {
     const lookHeading = vehicle.heading + look.yaw;
     lookBack.set(-Math.sin(lookHeading), 0, Math.cos(lookHeading));
     const tilt = Math.sin(look.pitch);
+    const roadY = elevation(vehicle.x, vehicle.z) + (vehicle.airHeight ?? 0);
     if (cockpit) {
-      desired.set(vehicle.x, vehicle.spec.height - .05, vehicle.z).addScaledVector(backwards, -.60);
+      desired.set(vehicle.x, roadY + vehicle.spec.height - .05, vehicle.z).addScaledVector(backwards, -.60);
       target.copy(desired).addScaledVector(lookBack, -22);
-      target.y += tilt * 22 - .36;
+      target.y += (tilt + Math.sin(vehicle.airPitch ?? 0) * Math.cos(look.yaw)) * 22 - .36;
     } else {
-      desired.set(vehicle.x, 2.48 - tilt * 3.4, vehicle.z).addScaledVector(lookBack, 6.1 + Math.min(vehicle.speed / 33, 1.85));
-      target.set(vehicle.x, 1.38 + tilt * 4.4, vehicle.z).addScaledVector(lookBack, -10.7);
+      desired.set(vehicle.x, roadY + 2.48 - tilt * 3.4, vehicle.z).addScaledVector(lookBack, 6.1 + Math.min(vehicle.speed / 33, 1.85));
+      target.set(vehicle.x, roadY + 1.38 + tilt * 4.4, vehicle.z).addScaledVector(lookBack, -10.7);
     }
     camera.position.lerp(desired, snap || cockpit ? 1 : 1 - Math.exp(-dt * 9));
     camera.lookAt(target);
@@ -568,7 +726,7 @@ export function createView(canvas) {
     renderer.render(scene, camera);
   }
 
-  return { setCar, setRival, draw, snap: () => { snap = true; } };
+  return { setCar, setRival, draw, setTrack: () => { rebuildCircuit(); snap = true; }, snap: () => { snap = true; } };
 }
 
 export function carImages(canvas, vehicles) {

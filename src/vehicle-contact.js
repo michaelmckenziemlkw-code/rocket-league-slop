@@ -18,6 +18,7 @@ function radius(box, axis) {
 }
 
 export function vehicleContact(a, b) {
+  if (Math.abs(a.airHeight - b.airHeight) > Math.max(a.spec.height, b.spec.height)) return null;
   const offset = { x: b.x - a.x, z: b.z - a.z };
   if (Math.abs(offset.x) > 6 || Math.abs(offset.z) > 6) return null;
   const boxA = footprint(a);
