@@ -434,7 +434,11 @@ function carShadow(scene) {
 
 export function createView(canvas) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(1.55, window.devicePixelRatio));
+  const maxScale = Math.min(1.4, window.devicePixelRatio);
+  let scale = maxScale;
+  let frameCost = 1 / 60;
+  let secondsAtScale = 0;
+  renderer.setPixelRatio(scale);
   const scene = new T.Scene();
   scene.fog = new T.FogExp2(0xaaa397, .00185);
   const camera = new T.PerspectiveCamera(63, 1, .045, 2600);
@@ -506,8 +510,18 @@ export function createView(canvas) {
   function draw(vehicle, cockpit, braking, dt, active, rival, peers, look) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    const resized = width !== lastW || height !== lastH;
+    let resized = width !== lastW || height !== lastH;
     if (!active && !snap && !resized && braking === lastBrake) return;
+    if (active) {
+      frameCost += (dt - frameCost) * .08;
+      secondsAtScale += dt;
+      if (secondsAtScale >= .7 && frameCost > .026 && scale > .55) {
+        scale = Math.max(.55, scale * .77);
+        renderer.setPixelRatio(scale);
+        secondsAtScale = 0;
+        resized = true;
+      }
+    }
     lastBrake = braking;
     if (resized) {
       lastW = width;

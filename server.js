@@ -55,11 +55,15 @@ const server = createServer(async (request, response) => {
 const wsServer = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
 const players = new Map();
 let nextId = 1;
+let snapshotSequence = 0;
+const snapshotWindow = 8;
 const clamp = (value, min, max, fallback = 0) => Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 const index = (value, list) => Number.isInteger(value) && value >= 0 && value < list.length ? value : 0;
 
 function send(socket, data) {
-  if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 65536) socket.send(JSON.stringify(data));
+  if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount >= 65536) return false;
+  socket.send(typeof data === 'string' ? data : JSON.stringify(data));
+  return true;
 }
 
 server.on('upgrade', (request, socket, head) => {
@@ -80,27 +84,39 @@ wsServer.on('connection', socket => {
   const slots = new Set(Array.from(players.values(), peer => peer.slot));
   const slot = Array.from({ length: playerLimit }, (_, i) => i).find(i => !slots.has(i));
   const peer = {
-    socket, slot, id: nextId++, alive: true, input: neutralInput,
+    socket, slot, id: nextId++, input: neutralInput, visible: true,
+    pendingSnapshots: [], lastPong: performance.now(),
     active: false, revision: 0, lastInput: 0, windowStart: performance.now(), count: 0,
   };
   players.set(peer.id, peer);
   send(socket, { type: 'welcome', protocol: protocolVersion, id: peer.id, slot, limit: playerLimit });
-  socket.on('close', () => players.delete(peer.id));
-  socket.on('pong', () => { peer.alive = true; });
+  socket.on('close', (code, reason) => {
+    players.delete(peer.id);
+    if (code !== 1000 && code !== 1001) console.warn(`Player ${peer.id} disconnected: ${code} ${reason}`);
+  });
+  socket.on('pong', () => { peer.lastPong = performance.now(); });
   socket.on('message', text => {
     const now = performance.now();
     if (now - peer.windowStart >= 1000) {
       peer.windowStart = now;
       peer.count = 0;
     }
-    if (++peer.count > 90) {
-      socket.close(1008, 'Message rate exceeded');
-      return;
-    }
+    // A delayed burst of WebSocket events can contain several seconds of valid traffic.
+    // Ignore excess messages for this window while keeping the session alive.
+    const overloaded = ++peer.count > 150;
     let message;
     try { message = JSON.parse(text.toString()); } catch { return; }
     if (!message || typeof message !== 'object') return;
-    if (message.type === 'setup') {
+    if (overloaded && message.type !== 'ack' && message.type !== 'presence') return;
+    if (message.type === 'ack') {
+      if (Number.isSafeInteger(message.sequence)) {
+        peer.pendingSnapshots = peer.pendingSnapshots.filter(sequence => sequence > message.sequence);
+      }
+    } else if (message.type === 'presence') {
+      peer.visible = message.visible === true;
+      peer.active = false;
+      peer.pendingSnapshots.length = 0;
+    } else if (message.type === 'setup') {
       if (!Number.isSafeInteger(message.revision) || message.revision <= peer.revision) return;
       peer.revision = message.revision;
       peer.car = index(message.car, cars);
@@ -121,7 +137,7 @@ wsServer.on('connection', socket => {
     } else if (peer.vehicle && message.revision === peer.revision) {
       if (message.type === 'input') {
         peer.lastInput = now;
-        peer.active = message.active === true;
+        peer.active = peer.visible && message.active === true;
         peer.input = {
           throttle: clamp(message.throttle, 0, 1), reverse: clamp(message.reverse, 0, 1),
           steer: clamp(message.steer, -1, 1), handbrake: message.handbrake === true,
@@ -181,14 +197,21 @@ const simulation = setInterval(() => {
     id: peer.id, slot: peer.slot, revision: peer.revision, car: peer.car, tire: peer.tire,
     front: peer.front, rear: peer.rear, ...vehicleState(peer.vehicle),
   }));
-  for (const peer of players.values()) send(peer.socket, { type: 'state', players: state });
+  const sequence = ++snapshotSequence;
+  const snapshot = JSON.stringify({ type: 'state', sequence, time: Math.round(now), players: state });
+  for (const peer of players.values()) {
+    if (peer.visible && peer.pendingSnapshots.length < snapshotWindow && send(peer.socket, snapshot)) {
+      peer.pendingSnapshots.push(sequence);
+    }
+  }
 }, 8);
 
 const heartbeat = setInterval(() => {
   for (const peer of players.values()) {
-    if (!peer.alive) peer.socket.terminate();
-    else {
-      peer.alive = false;
+    if (performance.now() - peer.lastPong > 60000) {
+      console.warn(`Player ${peer.id}: no WebSocket pong for 60 seconds`);
+      peer.socket.terminate();
+    } else if (peer.socket.readyState === WebSocket.OPEN) {
       peer.socket.ping();
     }
   }

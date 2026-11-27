@@ -27,7 +27,7 @@ import { difficultyOptions, Rival, sampleDelta } from './rival.js';
 import { RaceAudio } from './audio.js';
 import { GamepadInput } from './gamepad.js';
 import { OnlineSession } from './online.js';
-import { gridSpawn } from './network-state.js';
+import { gridSpawn, neutralInput } from './network-state.js';
 
 const app = document.querySelector('#app');
 const autoOnline = document.querySelector('meta[name="apex-online"]')?.content === 'same-origin';
@@ -199,7 +199,7 @@ const tireButtons = [...document.querySelectorAll('[data-tire]')];
 const keys = new Set();
 const audio = new RaceAudio();
 const gamepad = new GamepadInput();
-const online = new OnlineSession(updateConnection);
+const online = new OnlineSession(updateConnection, autoOnline);
 const cameraLook = { yaw: 0, pitch: 0 };
 let lookSpeed = 1;
 let lookSettlesUntil = 0;
@@ -484,7 +484,13 @@ window.addEventListener('keydown', (event) => {
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 window.addEventListener('blur', () => {
   keys.clear();
+  if (online.connected) online.controls(performance.now(), false, neutralInput);
   if (!online.connected && (mode === 'running' || mode === 'countdown')) togglePause();
+});
+document.addEventListener('visibilitychange', () => {
+  keys.clear();
+  online.setVisibility(!document.hidden);
+  if (!document.hidden) view?.snap();
 });
 document.querySelectorAll('[data-key]').forEach((button) => {
   button.addEventListener('pointerdown', (event) => {
@@ -634,6 +640,10 @@ let hudWait = 0;
 function frame(now) {
   const dt = Math.min(.09, (now - previousTime) / 1000);
   previousTime = now;
+  if (document.hidden) {
+    requestAnimationFrame(frame);
+    return;
+  }
   const pad = controllerInput(now);
   const input = readInputs(pad);
   const looking = Boolean(pad.lookX || pad.lookY);
@@ -656,7 +666,7 @@ function frame(now) {
   if (online.connected) {
     accumulator = 0;
     online.controls(now, running, input);
-    if (online.interpolate(vehicle, dt)) {
+    if (online.interpolate(vehicle, now)) {
       const { point } = nearest(vehicle.x, vehicle.z);
       previousSample = point.index;
       progress = sampleDelta(point.index, start.index);

@@ -1,10 +1,11 @@
 import { samples, start } from './course.js';
 
-export const protocolVersion = 1;
+export const protocolVersion = 2;
 export const playerLimit = 12;
 export const neutralInput = { throttle: 0, reverse: 0, steer: 0, handbrake: false };
 export const motionFields = ['x', 'z', 'heading', 'speed', 'rpm', 'ax', 'ay', 'bodyPitch', 'bodyRoll', 'throttle'];
 const wheelFields = ['angle', 'spin', 'load', 'grip', 'demand'];
+const precise = value => Math.round(value * 1000) / 1000;
 
 export function gridSpawn(slot) {
   const point = samples[(start.index - Math.floor(slot / 2) * 3 + 3 + samples.length) % samples.length];
@@ -14,9 +15,9 @@ export function gridSpawn(slot) {
 
 export function vehicleState(vehicle) {
   return {
-    motion: motionFields.map(key => vehicle[key]),
+    motion: motionFields.map(key => precise(vehicle[key])),
     gear: vehicle.gear, braking: vehicle.braking,
-    wheels: vehicle.wheels.map(wheel => wheelFields.map(key => wheel[key])),
+    wheels: vehicle.wheels.map(wheel => wheelFields.map(key => precise(wheel[key]))),
   };
 }
 
@@ -36,4 +37,9 @@ export function applyVehicleState(vehicle, state, alpha) {
       wheel[key] = interpolate(wheel[key], state.wheels[i][j], alpha, key === 'spin');
     });
   });
+}
+
+export function sampleVehicleState(vehicle, from, to, alpha) {
+  applyVehicleState(vehicle, from, 1);
+  if (from !== to && alpha > 0) applyVehicleState(vehicle, to, alpha);
 }
