@@ -16,10 +16,12 @@ let sequence = 0;
 let lastSnapshot;
 let offset;
 let delay;
+let serverDroppedBaseline = 0;
 let report;
 
 function resetReport() {
-  report = { rtts: [], gaps: [], corrections: 0, maxCorrection: 0, disconnects: 0, missedSnapshots: 0, intervals: [] };
+  serverDroppedBaseline = hostCube?.dropped ?? 0;
+  report = { rtts: [], gaps: [], corrections: 0, maxCorrection: 0, disconnects: 0, missedSnapshots: 0, intervals: [], delivery: [], droppedOutbound: 0, droppedServer: 0 };
 }
 resetReport();
 
@@ -56,6 +58,7 @@ function connect() {
       outbox = [];
       remoteFrames = [];
       hostCube = undefined;
+      serverDroppedBaseline = 0;
       lastSnapshot = undefined;
       offset = undefined;
       delay = 100;
@@ -78,6 +81,7 @@ function connect() {
     status.textContent = `В сети · ${data.cubes.length} / 2`;
     if (own) {
       hostCube = own;
+      report.droppedServer = (own.dropped ?? 0) - serverDroppedBaseline;
       history = history.filter(command => command.id > own.ack);
       const predicted = {};
       replay(predicted, own, history);
@@ -114,9 +118,17 @@ window.addEventListener('keydown', event => {
   keys.add(event.code);
   event.preventDefault();
 });
-window.addEventListener('keyup', event => keys.delete(event.code));
-window.addEventListener('blur', () => keys.clear());
-document.addEventListener('visibilitychange', () => keys.clear());
+window.addEventListener('keyup', event => {
+  if (keys.delete(event.code)) flush();
+});
+function releaseControls() {
+  keys.clear();
+  flush();
+}
+window.addEventListener('blur', releaseControls);
+document.addEventListener('visibilitychange', releaseControls);
+// Finish sending the last movement even after input stops or rendering pauses.
+setInterval(flush, 32);
 get('self').addEventListener('change', () => get('field').focus({ preventScroll: true }));
 get('reset').addEventListener('click', resetReport);
 get('export').addEventListener('click', () => {
@@ -181,7 +193,15 @@ const percentile = values => {
   return sorted[Math.ceil(sorted.length * .95) - 1];
 };
 
-function showMetrics() {
+function showMetrics(now) {
+  const snapshotAge = lastSnapshot ? now - lastSnapshot.arrival : null;
+  const ackAge = history.length ? now - history[0].time : 0;
+  const serverQueue = hostCube?.queued ?? null;
+  push(report.delivery, { snapshotAge, ackAge, serverQueue, outbound: outbox.length });
+  get('delivery').textContent = `${snapshotAge === null ? '—' : ms(snapshotAge)} / ${ms(ackAge)}`;
+  get('queues').textContent = `${outbox.length} / ${serverQueue ?? '—'}`;
+  get('dropped').textContent = `${report.droppedOutbound} / ${report.droppedServer}`;
+
   get('rtt').textContent = `${ms(report.rtts.at(-1))} / ${ms(percentile(report.rtts))}`;
   get('gaps').textContent = `${ms(report.gaps.at(-1))} / ${ms(max(report.gaps))}`;
   get('pending').textContent = history.length;
@@ -193,7 +213,6 @@ function showMetrics() {
 
 let previous = performance.now();
 let accumulator = 0;
-let lastFlush = 0;
 let lastMetrics = 0;
 function frame(now) {
   const elapsed = Math.max(0, now - previous);
@@ -204,18 +223,20 @@ function frame(now) {
     while (accumulator >= tickMs) {
       const input = readInput();
       move(cube, input);
-      if (id !== undefined) {
-        const command = { id: ++sequence, input };
+      if (id !== undefined && (input[0] || input[1])) {
+        const command = { id: ++sequence, input, time: now };
         history.push(command);
         outbox.push(command);
         if (history.length > 240) history.shift();
-        if (outbox.length > 240) outbox.shift();
+        if (outbox.length > 240) {
+          outbox.shift();
+          report.droppedOutbound++;
+        }
       }
       accumulator -= tickMs;
     }
-    if (now - lastFlush >= 28) { flush(); lastFlush = now; }
     paint(now);
-    if (now - lastMetrics >= 200) { showMetrics(); lastMetrics = now; }
+    if (now - lastMetrics >= 200) { showMetrics(now); lastMetrics = now; }
   } else accumulator = 0;
   requestAnimationFrame(frame);
 }

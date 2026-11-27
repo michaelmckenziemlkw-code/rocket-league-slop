@@ -49,7 +49,7 @@ export function createLab() {
       return;
     }
     const slot = [...peers.values()].some(peer => peer.slot === 0) ? 1 : 0;
-    const peer = { id: ++nextId, slot, x: slot ? 640 : 320, y: 270, ack: 0, last: 0, queue: [], pong: performance.now() };
+    const peer = { id: ++nextId, slot, x: slot ? 640 : 320, y: 270, ack: 0, last: 0, queue: [], credit: 0, dropped: 0, pong: performance.now() };
     peers.set(socket, peer);
     send(socket, JSON.stringify({ type: 'welcome', id: peer.id, x: peer.x, y: peer.y }));
     socket.on('pong', () => { peer.pong = performance.now(); });
@@ -66,7 +66,11 @@ export function createLab() {
           !Number.isSafeInteger(first + steps.length - 1) ||
           steps.some(input => !Array.isArray(input) || input.length !== 2 || input.some(v => ![-1, 0, 1].includes(v)))) return;
       steps.forEach((input, i) => peer.queue.push({ input, id: first + i }));
-      if (peer.queue.length > 240) peer.queue.splice(0, peer.queue.length - 240);
+      const overflow = Math.max(0, peer.queue.length - 240);
+      if (overflow) {
+        peer.queue.splice(0, overflow);
+        peer.dropped += overflow;
+      }
       peer.last = first + steps.length - 1;
     });
   });
@@ -81,10 +85,15 @@ export function createLab() {
     previous = now;
     while (accumulator >= tickMs) {
       for (const peer of peers.values()) {
-        const command = peer.queue.shift();
-        if (command) {
+        // Delayed commands can spend unused simulation ticks. Keep the normal
+        // one-step rate for a short queue and bound both credit and catch-up.
+        peer.credit = Math.min(120, peer.credit + 1);
+        const limit = peer.queue.length > 12 ? 6 : 1;
+        for (let i = 0; i < limit && peer.credit && peer.queue.length; i++) {
+          const command = peer.queue.shift();
           move(peer, command.input);
           peer.ack = command.id;
+          peer.credit--;
         }
       }
       ticks++;
@@ -92,7 +101,7 @@ export function createLab() {
     }
     if (ticks < snapshotTicks || !peers.size) return;
     ticks %= snapshotTicks;
-    const cubes = [...peers.values()].map(({ id, x, y, ack }) => ({ id, x, y, ack }));
+    const cubes = [...peers.values()].map(({ id, x, y, ack, queue, dropped }) => ({ id, x, y, ack, queued: queue.length, dropped }));
     const snapshot = JSON.stringify({ type: 'state', sequence: ++sequence, time: now, cubes });
     for (const socket of peers.keys()) send(socket, snapshot);
   }, 8);

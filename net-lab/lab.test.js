@@ -63,3 +63,33 @@ test('two clients receive the same state and can overlap', { timeout: 5000 }, as
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('a delayed burst finishes without subsequent input', { timeout: 5000 }, async () => {
+  const server = createLab();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const socket = new WebSocket(`ws://127.0.0.1:${server.address().port}/ws`);
+  try {
+    await once(socket, 'open');
+    await new Promise(resolve => setTimeout(resolve, 650));
+    const started = performance.now();
+    const finished = new Promise(resolve => {
+      socket.on('message', data => {
+        const message = JSON.parse(data);
+        const cube = message.cubes?.[0];
+        if (cube?.ack === 72) resolve(cube);
+      });
+    });
+    for (let first = 1; first <= 72; first += 24) {
+      const steps = Array.from({ length: 24 }, () => [1, 0]);
+      socket.send(JSON.stringify({ type: 'input', first, steps }));
+    }
+    const cube = await finished;
+    assert.equal(cube.queued, 0);
+    assert.ok(Math.abs(cube.x - 461) < .001);
+    assert.ok(performance.now() - started < 450);
+  } finally {
+    socket.terminate();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
