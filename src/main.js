@@ -30,6 +30,7 @@ import { OnlineSession } from './online.js';
 import { gridSpawn } from './network-state.js';
 
 const app = document.querySelector('#app');
+const autoOnline = document.querySelector('meta[name="apex-online"]')?.content === 'same-origin';
 const icon = (svg) => svg.replace('<svg', '<svg aria-hidden="true"');
 const apexMark = '<svg class="apex-mark" aria-hidden="true" viewBox="0 0 35 31"><path fill="currentColor" d="M0 28 15.7 2h8.4L8.4 28zm14 0 8.1-13.4L30.3 28zM24.2 4l10.4 18.2h-7.3l-6.8-12z"/></svg>';
 const trackMap = (x, z) => [58 + x * .234, 52 + z * .193];
@@ -134,9 +135,9 @@ app.innerHTML = `
         </div>
       </section>
       <section class="online-settings" aria-label="Сетевая игра">
-        <div class="subheading"><h3>СЕТЕВАЯ ИГРА</h3><span id="net-status" role="status">Одиночный режим</span></div>
-        <form class="network-form" id="net-form">
-          <input id="net-address" type="text" inputmode="url" autocapitalize="off" spellcheck="false" aria-label="Адрес сервера" placeholder="Адрес сервера или текущий сайт">
+        <div class="subheading"><h3>СЕТЕВАЯ ИГРА</h3><span id="net-status" role="status">${autoOnline ? 'Подключение…' : 'Одиночный режим'}</span></div>
+        <form class="network-form" id="net-form" ${autoOnline ? 'hidden' : ''}>
+          <input id="net-address" ${autoOnline ? 'hidden' : ''} type="text" inputmode="url" autocapitalize="off" spellcheck="false" aria-label="Адрес сервера" placeholder="Адрес сервера или текущий сайт">
           <button type="submit" id="net-action">Подключиться</button>
         </form>
       </section>
@@ -261,7 +262,7 @@ function loadBest() {
 }
 
 function updateMode(next) {
-  if (!view) return;
+  if (!view || (autoOnline && !online.connected && next !== 'ready')) return;
   mode = next;
   const action = {
     ready: [playIcon, 'НАЧАТЬ ЗАЕЗД'],
@@ -294,13 +295,19 @@ function reset(next = 'ready') {
   lap = 1;
   notice = 0;
   countdown = 2.8;
-  updateMode(next);
+  updateMode(online.connected && autoOnline ? 'running' : next);
 }
 
 function updateConnection(state, message) {
   const connecting = state === 'connecting';
   get('net-address').disabled = connecting || online.connected;
-  get('net-action').textContent = connecting ? 'Отменить' : online.connected ? 'Выйти' : 'Подключиться';
+  get('net-action').textContent = autoOnline ? 'Повторить подключение' :
+    connecting ? 'Отменить' : online.connected ? 'Выйти' : 'Подключиться';
+  if (autoOnline) {
+    get('net-form').hidden = state !== 'offline';
+    startButton.disabled = !view || !online.connected;
+    if (!online.connected) keys.clear();
+  }
   get('net-status').textContent = connecting ? 'Подключение…' : online.connected ? 'На сервере' : message;
   if (connecting || (!online.connected && !wasOnline)) return;
   wasOnline = online.connected;
@@ -316,7 +323,7 @@ function updateConnection(state, message) {
 get('net-form').addEventListener('submit', event => {
   event.preventDefault();
   if (online.socket) online.disconnect();
-  else online.connect(get('net-address').value);
+  else online.connect(autoOnline ? '' : get('net-address').value);
 });
 
 function chooseSetup(nextCar, nextTire, tuningChanged = false) {
@@ -477,7 +484,7 @@ window.addEventListener('keydown', (event) => {
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 window.addEventListener('blur', () => {
   keys.clear();
-  if (mode === 'running' || mode === 'countdown') togglePause();
+  if (!online.connected && (mode === 'running' || mode === 'countdown')) togglePause();
 });
 document.querySelectorAll('[data-key]').forEach((button) => {
   button.addEventListener('pointerdown', (event) => {
@@ -649,7 +656,12 @@ function frame(now) {
   if (online.connected) {
     accumulator = 0;
     online.controls(now, running, input);
-    online.interpolate(vehicle, dt);
+    if (online.interpolate(vehicle, dt)) {
+      const { point } = nearest(vehicle.x, vehicle.z);
+      previousSample = point.index;
+      progress = sampleDelta(point.index, start.index);
+      view?.snap();
+    }
     if (running && online.self) updateLap(dt);
   } else if (running) {
     accumulator += dt;
@@ -675,4 +687,5 @@ function frame(now) {
 }
 chooseSetup(carIndex, tireIndex, true);
 updateHud();
+if (autoOnline && view) online.connect('');
 requestAnimationFrame(frame);

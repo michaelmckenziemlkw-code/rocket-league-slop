@@ -41,6 +41,7 @@ function gripSteeringAngle(requested, forward, lateral, tireSpeed, stiffness) {
 export class Vehicle {
   constructor(spec, compound, start, transmission = 'auto', tuning = {}) {
     this.spec = spec;
+    this.yawInertia = spec.mass * (spec.wheelbase ** 2 + spec.width ** 2) / 10;
     this.transmission = transmission;
     this.stability = tuning.stability ?? true;
     const track = spec.track ?? spec.width - .22;
@@ -134,7 +135,6 @@ export class Vehicle {
     const rollMoment = car.mass * this.ay * car.center;
     const frontLoad = clamp(car.mass * gravity * car.loadFront - transferF, car.mass * gravity * .12, car.mass * gravity * .88);
     const wheelInertia = 1.65;
-    const yawInertia = car.mass * (car.wheelbase ** 2 + car.width ** 2) / 10;
     let totalF = -longitudinal * (9 + .48 * Math.abs(longitudinal));
     let totalL = -lateral * 12;
     let moment = 0;
@@ -204,7 +204,7 @@ export class Vehicle {
     this.bodyRoll += this.rollRate * dt;
     this.vx += (forward.x * ax + right.x * ay) * dt;
     this.vz += (forward.z * ax + right.z * ay) * dt;
-    this.yaw += (moment / yawInertia - this.yaw * .15) * dt;
+    this.yaw += (moment / this.yawInertia - this.yaw * .15) * dt;
     this.heading += this.yaw * dt;
     this.x += this.vx * dt;
     this.z += this.vz * dt;

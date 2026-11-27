@@ -6,6 +6,7 @@ import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
 import { cars, compounds, stepTime, Vehicle } from './src/physics.js';
 import { course } from './src/course.js';
+import { resolveVehicleContact, vehicleContact } from './src/vehicle-contact.js';
 import { gridSpawn, neutralInput, playerLimit, protocolVersion, vehicleState } from './src/network-state.js';
 
 const webRoot = fileURLToPath(new URL('./dist/', import.meta.url));
@@ -35,7 +36,10 @@ const server = createServer(async (request, response) => {
       response.writeHead(404).end();
       return;
     }
-    const body = await readFile(file);
+    const source = await readFile(file);
+    const body = file === resolve(webRoot, 'index.html')
+      ? Buffer.from(source.toString().replace('</head>', '<meta name="apex-online" content="same-origin"></head>'))
+      : source;
     response.writeHead(200, {
       'Content-Type': type,
       'Content-Length': body.length,
@@ -107,6 +111,11 @@ wsServer.on('connection', socket => {
       peer.vehicle = new Vehicle(cars[peer.car], compounds[peer.tire], gridSpawn(slot), transmission, {
         front: peer.front, rear: peer.rear, stability: message.stability !== false,
       });
+      const occupied = [...players.values()].filter(other => other !== peer && other.vehicle);
+      for (let offset = 0; offset < playerLimit; offset++) {
+        peer.vehicle.reset(gridSpawn((slot + offset) % playerLimit));
+        if (!occupied.some(other => vehicleContact(peer.vehicle, other.vehicle))) break;
+      }
       peer.active = false;
       peer.input = neutralInput;
     } else if (peer.vehicle && message.revision === peer.revision) {
@@ -138,11 +147,29 @@ const simulation = setInterval(() => {
   const now = performance.now();
   accumulator += Math.min(.1, (now - previous) / 1000);
   previous = now;
+  const racers = [...players.values()].filter(peer => peer.vehicle);
   while (accumulator >= stepTime) {
-    for (const peer of players.values()) {
-      if (peer.vehicle && peer.active) {
-        peer.vehicle.step(now - peer.lastInput <= 500 ? peer.input : neutralInput, course);
+    for (const peer of racers) {
+      const input = peer.active && now - peer.lastInput <= 500 ? peer.input : neutralInput;
+      peer.vehicle.step(input, course);
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      const touched = new Set();
+      for (let i = 0; i < racers.length; i++) {
+        const a = racers[i].vehicle;
+        for (let j = i + 1; j < racers.length; j++) {
+          const b = racers[j].vehicle;
+          if (resolveVehicleContact(a, b)) {
+            touched.add(a);
+            touched.add(b);
+          }
+        }
       }
+      for (const car of touched) {
+        course.constrain(car);
+        car.speed = Math.hypot(car.vx, car.vz);
+      }
+      if (!touched.size) break;
     }
     accumulator -= stepTime;
     ticks++;

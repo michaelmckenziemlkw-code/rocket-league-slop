@@ -129,6 +129,7 @@ export class OnlineSession {
   reset(setup) {
     this.revision++;
     this.self = null;
+    this.waitingForSpawn = true;
     this.lastSent = -Infinity;
     this.send('setup', setup);
   }
@@ -142,7 +143,12 @@ export class OnlineSession {
 
   interpolate(vehicle, dt) {
     const alpha = 1 - Math.exp(-dt * 24);
-    if (this.self) applyVehicleState(vehicle, this.self, alpha);
+    const spawned = Boolean(this.self && this.waitingForSpawn);
+    if (this.self) {
+      applyVehicleState(vehicle, this.self, spawned ? 1 : alpha);
+      this.waitingForSpawn = false;
+    }
     for (const peer of this.peers.values()) applyVehicleState(peer.vehicle, peer.target, alpha);
+    return spawned;
   }
 }
