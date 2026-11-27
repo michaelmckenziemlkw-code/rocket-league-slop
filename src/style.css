@@ -221,3 +221,57 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
   .car-thumb { transform: none; }
   .tire-section { border-top: 1px solid var(--line); padding-top: 9px; }
 }
+
+.car-option { height: 52px; }
+.car-thumb { height: 49px; }
+.car-thumb img { height: 49px; }
+.car-thumb::before { inset-block: 35px 6px; }
+.race-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  margin-top: 12px;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+}
+.small-toggle, .axle-row button, .difficulty-options button {
+  border: 1px solid #3b383d;
+  border-radius: 4px;
+  background: #212124;
+}
+.small-toggle { min-width: 48px; min-height: 25px; font-size: 12px; font-weight: 700; }
+.small-toggle[aria-pressed="true"], .difficulty-options button[aria-pressed="true"] {
+  border-color: #af503b;
+  background: #392623;
+  color: #ff967a;
+}
+.axle-controls { display: grid; gap: 4px; }
+.axle-row { display: grid; grid-template-columns: 1fr 26px 57px 26px; gap: 5px; align-items: center; }
+.axle-row > span { color: #b6b0b6; font-size: 12px; }
+.axle-row output { text-align: center; font: 650 11px var(--mono); }
+.axle-row button { height: 25px; font-weight: 790; }
+.axle-row button:hover, .small-toggle:hover, .difficulty-options button:hover { background: #352c2d; }
+.difficulty-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.difficulty-options button { min-height: 34px; padding: 0 2px; font-size: 11px; font-weight: 750; }
+#rival-dot { fill: #67acff; stroke: #172b48; stroke-width: 1px; }
+#race-position { min-width: 80px; border-left: 1px solid #ffffff22; }
+.pad-info { display: flex; align-items: center; gap: 8px; padding: 3px 0; color: #aaa6aa; font-size: 12px; }
+.pad-info svg, .pad-info b { color: var(--accent); }
+.pad-info b { white-space: nowrap; }
+.touch-shift { display: none; }
+@media (pointer: coarse) {
+  .touch-shift { display: flex; gap: 5px; position: absolute; bottom: 66px; left: 50%; transform: translateX(-50%); z-index: 3; }
+  .touch-shift button { width: 34px; height: 34px; border: 1px solid #ffffff50; border-radius: 5px; background: #151418eb; font-size: 20px; }
+}
+@media (max-width: 570px) {
+  #race-position { min-width: 47px; }
+  #race-position:not([hidden]) ~ .best, #fullscreen { display: none; }
+  .view-tools { gap: 3px; }
+  .view-tools button { padding: 0 5px; }
+  .pad-info { align-items: start; }
+  .race-settings { grid-template-columns: 1fr; }
+}
+
+.gamepad-navigation button:focus { outline: 2px solid #ffc3af; outline-offset: 2px; }

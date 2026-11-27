@@ -107,7 +107,10 @@ function buildLandscape(scene) {
     const fade = Math.min(1, Math.max(0, (Math.hypot(x * .87, z) - 206) / 140));
     const hill = (Math.sin(x * .016) * Math.cos(z * .022) + 1) * 21 +
       (Math.sin((x + z) * .045) + 1) * 7;
-    return [x, -.13 + hill * fade, z];
+    // Preserve a level corridor wider than a terrain triangle on either side
+    // of the circuit. Interpolation at triangle edges must also clear the road.
+    const corridor = T.MathUtils.smoothstep(nearest(x, z).distance, 55, 104);
+    return [x, -.15 + hill * fade * corridor, z];
   }));
   for (let r = 0; r < size - 1; r++) {
     for (let c = 0; c < size - 1; c++) {
@@ -328,18 +331,52 @@ export function buildCar(model, wheels, compound) {
   const h = model.height;
   const front = -length * .49;
   const rear = length * .51;
-  mesh(shellGeometry([
-    [front, w * .83, .30, .52, .59], [front + .32, w * .98, .27, .66, .72],
-    [-1.05, w, .26, .68, .75], [.52, w * .96, .24, .65, .73],
-    [rear - .28, w, .26, .65, .71], [rear, w * .92, .30, .56, .64],
-  ]), paint, chassis);
-  mesh(shellGeometry([
-    [-1.04, w * .77, .69, .73, .75], [-.43, w * .72, .72, h * .86, h],
-    [.39, w * .70, .72, h * .88, h * .99], [1.16, w * .78, .69, .73, .76],
-  ]), glass, chassis);
-  mesh(shellGeometry([
-    [-.41, w * .66, h * .88, h * .997, h * 1.015], [.39, w * .64, h * .88, h * .981, h * 1.003],
-  ]), paint, chassis);
+  if (model.body === 'hatch') {
+    mesh(shellGeometry([
+      [front, w * .84, .28, .55, .65], [front + .42, w, .26, .72, .78],
+      [-.74, w, .23, .81, .87], [rear - .25, w, .24, .84, .90], [rear, w * .91, .31, .78, .83],
+    ]), paint, chassis);
+    mesh(shellGeometry([
+      [-.87, w * .91, .79, .86, .89], [-.26, w * .84, .82, 1.26, h],
+      [rear - .38, w * .88, .84, 1.24, h - .035], [rear - .17, w * .86, .83, 1.04, 1.19],
+    ]), glass, chassis);
+    box(chassis, paint, 0, h - .026, .60, w * 1.20, .06, 1.62);
+    box(chassis, carbon, 0, 1.32, rear - .15, w * 1.6, .055, .34);
+    box(chassis, trim, 0, .63, front - .012, w * 1.01, .10, .045);
+  } else if (model.body === 'buggy') {
+    mesh(shellGeometry([
+      [front, w * .50, .42, .58, .68], [front + .39, w * .65, .39, .72, .81],
+      [-.50, w * .70, .31, .75, .84], [.55, w * .69, .31, .74, .84],
+      [rear, w * .52, .41, .65, .74],
+    ]), paint, chassis);
+    for (const side of [-1, 1]) {
+      const rails = [[side * .60, .69, -.88], [side * .46, h, -.35], [side * .46, h, .56], [side * .59, .71, 1.15]];
+      rails.slice(1).forEach((point, i) => {
+        const from = new T.Vector3(...rails[i]);
+        const to = new T.Vector3(...point);
+        const length = from.distanceTo(to);
+        const center = from.clone().lerp(to, .5);
+        const tube = mesh(new T.CylinderGeometry(.043, .043, length, 7), carbon, chassis, center.x, center.y, center.z);
+        tube.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), to.sub(from).normalize());
+      });
+    }
+    box(chassis, paint, 0, h, .11, 1, .055, .96);
+    box(chassis, glass, 0, 1.03, .24, .78, .30, .62);
+    box(chassis, metal, 0, .50, rear + .06, 1.32, .10, .12);
+  } else {
+    mesh(shellGeometry([
+      [front, w * .83, .30, .52, .59], [front + .32, w * .98, .27, .66, .72],
+      [-1.05, w, .26, .68, .75], [.52, w * .96, .24, .65, .73],
+      [rear - .28, w, .26, .65, .71], [rear, w * .92, .30, .56, .64],
+    ]), paint, chassis);
+    mesh(shellGeometry([
+      [-1.04, w * .77, .69, .73, .75], [-.43, w * .72, .72, h * .86, h],
+      [.39, w * .70, .72, h * .88, h * .99], [1.16, w * .78, .69, .73, .76],
+    ]), glass, chassis);
+    mesh(shellGeometry([
+      [-.41, w * .66, h * .88, h * .997, h * 1.015], [.39, w * .64, h * .88, h * .981, h * 1.003],
+    ]), paint, chassis);
+  }
   box(chassis, carbon, 0, .33, front + .027, w * 1.70, .106, .15);
   box(chassis, carbon, 0, .36, rear + .012, w * 1.70, .17, .12);
   box(chassis, trim, 0, .465, rear + .01, .47, .10, .02);
@@ -348,14 +385,16 @@ export function buildCar(model, wheels, compound) {
     box(chassis, brake, side * w * .62, .542, rear + .023, w * .43, .072, .035);
     box(chassis, trim, side * w * .88, .80, -.70, .25, .088, .19);
     box(chassis, metal, side * w * .78, .32, rear + .052, .13, .087, .12);
-    box(chassis, carbon, side * w * .62, .78, rear - .30, .08, .27, .13);
+    if (!model.body) box(chassis, carbon, side * w * .62, .78, rear - .30, .08, .27, .13);
   }
-  box(chassis, carbon, 0, .93, rear - .27, w * 1.99, .067, .28);
-  for (const side of [-1, 1]) box(chassis, paint, side * w * .985, .94, rear - .27, .034, .13, .29);
+  if (!model.body) {
+    box(chassis, carbon, 0, .93, rear - .27, w * 1.99, .067, .28);
+    for (const side of [-1, 1]) box(chassis, paint, side * w * .985, .94, rear - .27, .034, .13, .29);
+  }
 
   const pivots = wheels.map((wheel) => {
     const steer = new T.Group();
-    steer.position.set(wheel.x * 1.11, model.tire, -wheel.y);
+    steer.position.set(wheel.x, model.tire, -wheel.y);
     const spin = new T.Group();
     steer.add(spin);
     car.add(steer);
@@ -406,31 +445,63 @@ export function createView(canvas) {
   buildLandscape(scene);
   buildCircuit(scene);
   const shadow = carShadow(scene);
+  const rivalShadow = carShadow(scene);
+  rivalShadow.visible = false;
   const backwards = new T.Vector3();
   const desired = new T.Vector3();
   const target = new T.Vector3();
   let model;
+  let rivalModel;
   let snap = true;
   let lastW;
   let lastH;
   let lastBrake;
 
-  function setCar(vehicle) {
-    if (model) {
-      scene.remove(model.car);
-      model.car.traverse((object) => {
+  function replaceModel(previous, vehicle) {
+    if (previous) {
+      scene.remove(previous.car);
+      const materials = new Set();
+      previous.car.traverse((object) => {
         if (object.isMesh) {
           object.geometry.dispose();
-          object.material.dispose();
+          materials.add(object.material);
         }
       });
+      materials.forEach(material => material.dispose());
     }
-    model = buildCar(vehicle.spec, vehicle.wheels, vehicle.compound);
-    scene.add(model.car);
+    if (!vehicle) return null;
+    const next = buildCar(vehicle.spec, vehicle.wheels, vehicle.compound);
+    scene.add(next.car);
+    return next;
+  }
+
+  function setCar(vehicle) {
+    model = replaceModel(model, vehicle);
     snap = true;
   }
 
-  function draw(vehicle, cockpit, braking, dt, active) {
+  function setRival(vehicle) {
+    rivalModel = replaceModel(rivalModel, vehicle);
+    rivalShadow.visible = Boolean(rivalModel);
+    snap = true;
+  }
+
+  function positionModel(model, vehicle, braking, shadow) {
+    model.car.position.set(vehicle.x, 0, vehicle.z);
+    model.car.rotation.y = -vehicle.heading;
+    model.chassis.rotation.x = vehicle.bodyPitch;
+    model.chassis.rotation.z = vehicle.bodyRoll;
+    model.brake.color.setHex(braking ? 0xff5842 : 0xe23425);
+    vehicle.wheels.forEach((wheel, i) => {
+      model.pivots[i].steer.rotation.y = -wheel.angle;
+      model.pivots[i].spin.rotation.x = -wheel.spin;
+    });
+    shadow.position.x = vehicle.x;
+    shadow.position.z = vehicle.z;
+    shadow.rotation.z = -vehicle.heading;
+  }
+
+  function draw(vehicle, cockpit, braking, dt, active, rival) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     const resized = width !== lastW || height !== lastH;
@@ -444,18 +515,8 @@ export function createView(canvas) {
       camera.updateProjectionMatrix();
     }
     model.car.visible = !cockpit;
-    model.car.position.set(vehicle.x, 0, vehicle.z);
-    model.car.rotation.y = -vehicle.heading;
-    model.chassis.rotation.x = vehicle.bodyPitch;
-    model.chassis.rotation.z = vehicle.bodyRoll;
-    model.brake.color.setHex(braking ? 0xff5842 : 0xe23425);
-    vehicle.wheels.forEach((wheel, i) => {
-      model.pivots[i].steer.rotation.y = -wheel.angle;
-      model.pivots[i].spin.rotation.x = -wheel.spin;
-    });
-    shadow.position.x = vehicle.x;
-    shadow.position.z = vehicle.z;
-    shadow.rotation.z = -vehicle.heading;
+    positionModel(model, vehicle, braking, shadow);
+    if (rivalModel && rival) positionModel(rivalModel, rival.vehicle, rival.braking, rivalShadow);
     backwards.set(-Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
     if (cockpit) {
       desired.set(vehicle.x, vehicle.spec.height - .05, vehicle.z).addScaledVector(backwards, -.60);
@@ -472,7 +533,7 @@ export function createView(canvas) {
     renderer.render(scene, camera);
   }
 
-  return { setCar, draw, snap: () => { snap = true; } };
+  return { setCar, setRival, draw, snap: () => { snap = true; } };
 }
 
 export function carImages(canvas, vehicles) {

@@ -14,13 +14,18 @@ import arrowIcon from 'lucide/icons/arrow-up-right.svg?raw';
 import gaugeIcon from 'lucide/icons/gauge.svg?raw';
 import circleIcon from 'lucide/icons/circle-dot.svg?raw';
 import wheelIcon from 'lucide/icons/disc-3.svg?raw';
-import timerIcon from 'lucide/icons/timer.svg?raw';
+import volumeIcon from 'lucide/icons/volume-2.svg?raw';
+import muteIcon from 'lucide/icons/volume-x.svg?raw';
+import gamepadIcon from 'lucide/icons/gamepad-2.svg?raw';
 import mountainIcon from 'lucide/icons/mountain.svg?raw';
 import leftIcon from 'lucide/icons/chevron-left.svg?raw';
 import rightIcon from 'lucide/icons/chevron-right.svg?raw';
 import { cars, compounds, stepTime, Vehicle } from './physics.js';
 import { course, finish, finishOffset, lapLength, nearest, samples, start } from './course.js';
 import { carImages, createView } from './scene.js';
+import { difficultyOptions, Rival, sampleDelta } from './rival.js';
+import { RaceAudio } from './audio.js';
+import { GamepadInput } from './gamepad.js';
 
 const app = document.querySelector('#app');
 const icon = (svg) => svg.replace('<svg', '<svg aria-hidden="true"');
@@ -40,7 +45,7 @@ app.innerHTML = `
 <main class="shell">
   <div class="page-heading">
     <div>
-      <div class="eyebrow heading-kicker">${icon(flagIcon)} ЗАЕЗД НА ВРЕМЯ</div>
+      <div class="eyebrow heading-kicker">${icon(flagIcon)} <span id="race-type">ЗАЕЗД НА ВРЕМЯ</span></div>
       <h1>BLACKRIDGE<span> CIRCUIT</span></h1>
       <div class="track-facts">${icon(mapPinIcon)} Горная трасса <b></b> <span>${(lapLength / 1000).toFixed(2).replace('.', ',')} км</span> <b></b> Сухой асфальт</div>
     </div>
@@ -55,11 +60,13 @@ app.innerHTML = `
         <div class="hud-top">
           <div class="lap-clock">
             <div><span class="eyebrow">КРУГ <b id="lap">01</b></span><strong id="time">00:00.000</strong></div>
+            <div id="race-position" hidden><span class="eyebrow">ПОЗИЦИЯ</span><strong id="position">1 / 2</strong></div>
             <div class="best"><span class="eyebrow">ЛУЧШИЙ</span><strong id="best">—</strong></div>
           </div>
           <div class="view-tools">
             <button type="button" id="camera" title="Сменить камеру (C)" aria-label="Сменить камеру">${icon(videoIcon)} <span>СЗАДИ</span></button>
             <button type="button" id="restart" title="Перезапуск (R)" aria-label="Перезапуск">${icon(rotateIcon)}</button>
+            <button type="button" id="sound" title="Звук" aria-label="Звук" aria-pressed="true">${icon(volumeIcon)}</button>
             <button type="button" id="fullscreen" title="Полноэкранный режим" aria-label="Полноэкранный режим">${icon(expandIcon)}</button>
           </div>
         </div>
@@ -68,17 +75,19 @@ app.innerHTML = `
         <div class="hud-bottom">
           <div class="speedometer">
             <div class="rpm" id="rpm" aria-hidden="true">${Array.from({ length: 24 }, (_, i) => `<i class="${i > 19 ? 'redline' : ''}"></i>`).join('')}</div>
-            <div class="speed-row"><div class="speed-value"><strong id="speed">000</strong> <span>КМ/Ч</span></div><div class="gear"><span>ПЕР.</span><strong id="gear">N</strong></div></div>
+            <div class="speed-row"><div class="speed-value"><strong id="speed">000</strong> <span>КМ/Ч</span></div><div class="gear"><span id="gear-mode">АВТО</span><strong id="gear">N</strong></div></div>
           </div>
           <div class="minimap" aria-label="Карта трассы">
             <svg viewBox="0 0 116 104" role="img" aria-label="Положение автомобиля на трассе">
               <path class="map-outer" d="${trackPath}"/><path class="map-path" d="${trackPath}"/>
               <circle cx="${trackMap(finish.x, finish.z)[0]}" cy="${trackMap(finish.x, finish.z)[1]}" r="2.2" fill="#f5eee8"/>
+              <circle id="rival-dot" r="3.6" hidden/>
               <circle id="map-dot" r="3.6"/>
             </svg>
             <span>BLACKRIDGE</span>
           </div>
         </div>
+        <div class="touch-shift" id="touch-shift" hidden><button type="button" data-shift="-1" aria-label="Понизить передачу">−</button><button type="button" data-shift="1" aria-label="Повысить передачу">+</button></div>
         <div class="touch-controls" aria-label="Сенсорное управление">
           <div><button type="button" data-key="ArrowLeft" aria-label="Влево">${icon(leftIcon)}</button><button type="button" data-key="ArrowRight" aria-label="Вправо">${icon(rightIcon)}</button></div>
           <div><button type="button" data-key="ArrowDown">ТОРМОЗ</button><button type="button" data-key="ArrowUp">ГАЗ</button></div>
@@ -90,11 +99,36 @@ app.innerHTML = `
         <div class="reading"><span>БОКОВАЯ</span><strong><b id="lateral">0.00</b> <small>G</small></strong></div>
         <div class="reading tires-live"><span>НАГРУЗКА КОЛЁС</span><div id="loads">${['ПЛ', 'ПП', 'ЗЛ', 'ЗП'].map(label => `<div><span>${label}</span><i><b></b></i></div>`).join('')}</div></div>
       </div>
+      <section class="race-settings" aria-label="Настройки заезда">
+        <div>
+          <div class="subheading"><h3>КОРОБКА ПЕРЕДАЧ</h3></div>
+          <div class="tire-options" aria-label="Коробка передач">
+            <button type="button" data-mode="auto" aria-pressed="true">Автомат</button>
+            <button type="button" data-mode="manual" aria-pressed="false">Ручная</button>
+          </div>
+        </div>
+        <div>
+          <div class="subheading"><h3>СОПЕРНИК</h3></div>
+          <div class="difficulty-options" aria-label="Сложность соперника">${Object.entries(difficultyOptions).map(([value, label]) =>
+            `<button type="button" data-difficulty="${value}" aria-pressed="${value === 'off'}">${label}</button>`).join('')}</div>
+        </div>
+        <div>
+          <div class="subheading"><h3>ШИРИНА КОЛЕИ</h3></div>
+          <div class="axle-controls">${[['front', 'Передняя'], ['rear', 'Задняя']].map(([axle, label]) => `
+            <div class="axle-row"><span>${label}</span><button type="button" data-track="${axle}" data-direction="-1" aria-label="${label} колея: сузить">−</button>
+            <output id="${axle}-track">—</output><button type="button" data-track="${axle}" data-direction="1" aria-label="${label} колея: расширить">+</button></div>`).join('')}
+          </div>
+        </div>
+        <div>
+          <div class="subheading"><h3>СТАБИЛИЗАЦИЯ</h3></div>
+          <button type="button" class="small-toggle" id="stability" aria-pressed="true" aria-label="Стабилизация">Вкл.</button>
+        </div>
+      </section>
     </section>
     <aside class="garage" aria-label="Гараж">
-      <div class="garage-title"><span>${icon(wheelIcon)}</span><div><h2>ГАРАЖ</h2><p>Настройки заезда</p></div></div>
+      <div class="garage-title"><span>${icon(wheelIcon)}</span><div><h2>ГАРАЖ</h2><p>Машина и шины</p></div></div>
       <div class="garage-content">
-        <div class="subheading"><h3>АВТОМОБИЛЬ</h3><span>03</span></div>
+        <div class="subheading"><h3>АВТОМОБИЛЬ</h3><span>${String(cars.length).padStart(2, '0')}</span></div>
         <div class="car-list" aria-label="Выбор автомобиля">${cars.map((car, i) => `
           <button type="button" class="car-option" data-car="${i}" aria-pressed="${i === 0}">
             <div class="car-thumb"><img alt="" draggable="false"></div>
@@ -128,9 +162,13 @@ app.innerHTML = `
     <div><kbd>ПРОБЕЛ</kbd><span>Ручник</span></div>
     <div><kbd>C</kbd><span>Камера</span></div>
     <div><kbd>R</kbd><span>Перезапуск</span></div>
+    <div><kbd>Q</kbd><kbd>E</kbd><span>Передачи</span></div>
     <div><kbd>ESC</kbd><span>Пауза</span></div>
     <span class="track-label">${icon(mountainIcon)} BLACKRIDGE &nbsp;/&nbsp; TIME TRIAL</span>
   </footer>
+  <div class="pad-info" id="pad-info" hidden>
+    ${icon(gamepadIcon)} <b>ГЕЙМПАД</b><span>Стик — руль · RT/LT — газ/тормоз · A — ручник · X — камера · Y — рестарт · LB/RB — передачи · B/Menu — пауза · View — гараж · Крестовина и A — меню</span>
+  </div>
 </main>`;
 
 const get = (id) => document.getElementById(id);
@@ -142,6 +180,14 @@ const loadBars = [...get('loads').children];
 const carButtons = [...document.querySelectorAll('[data-car]')];
 const tireButtons = [...document.querySelectorAll('[data-tire]')];
 const keys = new Set();
+const audio = new RaceAudio();
+const gamepad = new GamepadInput();
+const tuning = { stability: true, front: 0, rear: 0 };
+let transmission = 'auto';
+let difficulty = 'off';
+let rival = null;
+let gridProgress = 0;
+let lastAudioGear = 1;
 let carIndex = 0;
 let tireIndex = 0;
 let vehicle = new Vehicle(cars[0], compounds[0], start);
@@ -160,7 +206,6 @@ let notice = 0;
 
 try {
   view = createView(get('track'));
-  view.setCar(vehicle);
 } catch (error) {
   console.error(error);
   get('graphics-error').hidden = false;
@@ -211,6 +256,9 @@ function updateMode(next) {
 
 function reset(next = 'ready') {
   vehicle.reset(start);
+  rival?.reset();
+  gridProgress = 0;
+  lastAudioGear = vehicle.gear;
   view?.snap();
   elapsed = 0;
   progress = 0;
@@ -222,19 +270,21 @@ function reset(next = 'ready') {
   updateMode(next);
 }
 
-function chooseSetup(nextCar, nextTire) {
-  if (nextCar === carIndex && nextTire === tireIndex) return;
+function chooseSetup(nextCar, nextTire, tuningChanged = false) {
+  if (!tuningChanged && nextCar === carIndex && nextTire === tireIndex) return;
   carIndex = nextCar;
   tireIndex = nextTire;
   const spec = cars[carIndex];
   const compound = compounds[tireIndex];
-  vehicle = new Vehicle(spec, compound, start);
+  vehicle = new Vehicle(spec, compound, start, transmission, tuning);
   view?.setCar(vehicle);
   carButtons.forEach((button, index) => button.setAttribute('aria-pressed', index === carIndex));
   tireButtons.forEach((button, index) => button.setAttribute('aria-pressed', index === tireIndex));
   get('power').innerHTML = `${spec.power} <small>л.с.</small>`;
   get('mass').innerHTML = `${spec.mass} <small>кг</small>`;
   get('drive').textContent = spec.drive;
+  get('front-track').textContent = `${vehicle.frontTrack.toFixed(2).replace('.', ',')} м`;
+  get('rear-track').textContent = `${vehicle.rearTrack.toFixed(2).replace('.', ',')} м`;
   const front = Math.round(spec.loadFront * 100);
   get('balance-front').textContent = `${front}%`;
   get('balance-rear').textContent = `${100 - front}%`;
@@ -268,10 +318,16 @@ function refreshCountdown() {
   if (count === lastCount) return;
   lastCount = count;
   message.innerHTML = `<strong>${count}</strong><span>ПРИГОТОВЬТЕСЬ</span>`;
+  audio.note(440);
 }
 
 startButton.addEventListener('click', () => mode === 'ready' ? reset('countdown') : togglePause());
 get('restart').addEventListener('click', () => reset(mode === 'ready' ? 'ready' : 'countdown'));
+get('sound').addEventListener('click', () => {
+  audio.setEnabled(!audio.enabled);
+  get('sound').setAttribute('aria-pressed', audio.enabled);
+  get('sound').innerHTML = icon(audio.enabled ? volumeIcon : muteIcon);
+});
 get('camera').addEventListener('click', changeCamera);
 get('fullscreen').addEventListener('click', async () => {
   try {
@@ -283,6 +339,55 @@ get('fullscreen').addEventListener('click', async () => {
 });
 carButtons.forEach((button, i) => button.addEventListener('click', () => chooseSetup(i, tireIndex)));
 tireButtons.forEach((button, i) => button.addEventListener('click', () => chooseSetup(carIndex, i)));
+
+document.querySelectorAll('.race-settings [data-mode]').forEach(button => button.addEventListener('click', () => {
+  transmission = button.dataset.mode;
+  vehicle.transmission = transmission;
+  if (transmission === 'auto' && vehicle.selectedGear < 1) {
+    vehicle.selectedGear = 1;
+    vehicle.gear = 1;
+  }
+  document.querySelectorAll('.race-settings [data-mode]').forEach(option =>
+    option.setAttribute('aria-pressed', option === button));
+  get('gear-mode').textContent = transmission === 'auto' ? 'АВТО' : 'РУЧ.';
+  get('touch-shift').hidden = transmission !== 'manual';
+}));
+
+get('stability').addEventListener('click', () => {
+  tuning.stability = !tuning.stability;
+  vehicle.stability = tuning.stability;
+  get('stability').textContent = tuning.stability ? 'Вкл.' : 'Выкл.';
+  get('stability').setAttribute('aria-pressed', tuning.stability);
+});
+
+document.querySelectorAll('[data-track]').forEach(button => button.addEventListener('click', () => {
+  const axle = button.dataset.track;
+  const offset = Math.max(-.15, Math.min(.15, tuning[axle] + Number(button.dataset.direction) * .025));
+  if (tuning[axle] === offset) return;
+  tuning[axle] = offset;
+  chooseSetup(carIndex, tireIndex, true);
+}));
+
+document.querySelectorAll('[data-difficulty]').forEach(button => button.addEventListener('click', () => {
+  if (difficulty === button.dataset.difficulty) return;
+  difficulty = button.dataset.difficulty;
+  rival = difficulty === 'off' ? null : new Rival(difficulty);
+  view?.setRival(rival?.vehicle);
+  document.querySelectorAll('[data-difficulty]').forEach(option =>
+    option.setAttribute('aria-pressed', option === button));
+  get('race-position').hidden = !rival;
+  get('rival-dot').toggleAttribute('hidden', !rival);
+  get('race-type').textContent = rival ? 'ЗАЕЗД С СОПЕРНИКОМ' : 'ЗАЕЗД НА ВРЕМЯ';
+  reset();
+}));
+
+function shift(direction) {
+  if (mode === 'running' || mode === 'countdown') vehicle.shift(direction);
+}
+
+document.querySelectorAll('[data-shift]').forEach(button => button.addEventListener('click', () => shift(Number(button.dataset.shift))));
+window.addEventListener('pointerdown', () => audio.unlock(), { passive: true });
+window.addEventListener('keydown', () => audio.unlock());
 
 const drivingKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'Space'];
 function press(key) {
@@ -296,6 +401,8 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     press(event.code);
   } else if (!event.repeat) {
+    if (event.code === 'KeyQ') shift(-1);
+    if (event.code === 'KeyE') shift(1);
     if (event.code === 'KeyC') changeCamera();
     if (event.code === 'KeyR') reset(mode === 'ready' ? 'ready' : 'countdown');
     if (event.code === 'Escape') {
@@ -318,22 +425,75 @@ document.querySelectorAll('[data-key]').forEach((button) => {
   button.addEventListener('lostpointercapture', () => keys.delete(button.dataset.key));
 });
 
-function readInputs() {
+function controllerInput(now) {
+  const pad = gamepad.poll(now);
+  get('pad-info').hidden = !pad.connected;
+  app.classList.toggle('gamepad-navigation', pad.connected && (mode === 'ready' || mode === 'paused'));
+  if (!pad.connected) return pad;
+  const pressed = pad.pressed;
+  if (pressed('b') || pressed('start') || pressed('back')) {
+    audio.unlock();
+    if (pressed('back') && (document.fullscreenElement || viewport.classList.contains('expanded'))) {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      viewport.classList.remove('expanded');
+    }
+    if (mode === 'ready' && pressed('start')) reset('countdown');
+    else if (mode !== 'ready') togglePause();
+    if (mode === 'ready' || mode === 'paused') {
+      const focus = pressed('back') ? carButtons[carIndex] : startButton;
+      focus.focus();
+    } else viewport.scrollIntoView({ block: 'nearest' });
+    return pad;
+  }
+
+  if (pressed('x')) changeCamera();
+  if (pressed('y')) reset(mode === 'ready' ? 'ready' : 'countdown');
+  if (mode === 'ready' || mode === 'paused') {
+    const menu = document.fullscreenElement || (viewport.classList.contains('expanded') ? viewport : app);
+    const options = [...menu.querySelectorAll('button:not(:disabled):not([data-key]):not([data-shift])')]
+      .filter(button => button.getClientRects().length);
+    const current = options.indexOf(document.activeElement);
+    if (pad.move && options.length) {
+      const next = current < 0 ? 0 : (current + pad.move + options.length) % options.length;
+      options[next].focus();
+    }
+    if (pressed('a')) {
+      audio.unlock();
+      (options.includes(document.activeElement) ? document.activeElement : startButton).click();
+      return { ...pad, handbrake: false };
+    }
+  } else {
+    if (pressed('lb')) shift(-1);
+    if (pressed('rb')) shift(1);
+  }
+  return pad;
+}
+
+function readInputs(pad) {
+  const keyboardSteer = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
   return {
-    throttle: Number(keys.has('KeyW') || keys.has('ArrowUp')),
-    reverse: keys.has('KeyS') || keys.has('ArrowDown'),
-    steer: Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')),
-    handbrake: keys.has('Space'),
+    throttle: Math.max(pad.gas, Number(keys.has('KeyW') || keys.has('ArrowUp'))),
+    reverse: Math.max(pad.brake, Number(keys.has('KeyS') || keys.has('ArrowDown'))),
+    steer: keyboardSteer || pad.steer,
+    handbrake: keys.has('Space') || pad.handbrake,
   };
 }
 
 function advance(input) {
   vehicle.step(input, course);
+  rival?.step();
+  if (vehicle.gear !== lastAudioGear) {
+    audio.note(vehicle.gear > lastAudioGear ? 290 : 185, .075);
+    lastAudioGear = vehicle.gear;
+  }
   if (timing) elapsed += stepTime;
   const { point } = nearest(vehicle.x, vehicle.z);
   const lapSamples = samples.length;
-  const delta = ((point.index - previousSample + lapSamples * 1.5) % lapSamples) - lapSamples / 2;
-  if (Math.abs(delta) < 10) progress += delta;
+  const delta = sampleDelta(point.index, previousSample);
+  if (Math.abs(delta) < 10) {
+    progress += delta;
+    gridProgress += delta;
+  }
   previousSample = point.index;
   if (!timing && progress >= finishOffset) {
     timing = true;
@@ -351,7 +511,7 @@ function advance(input) {
 
 function updateHud() {
   get('speed').textContent = String(Math.round(vehicle.speed * 3.6)).padStart(3, '0');
-  get('gear').textContent = vehicle.gear < 0 ? 'R' : vehicle.speed < .35 ? 'N' : vehicle.gear;
+  get('gear').textContent = vehicle.gear < 0 ? 'R' : vehicle.gear === 0 || (transmission === 'auto' && vehicle.speed < .35) ? 'N' : vehicle.gear;
   get('time').textContent = timeFormat(elapsed);
   get('best').textContent = best ? timeFormat(best) : '—';
   get('lap').textContent = String(lap).padStart(2, '0');
@@ -365,6 +525,12 @@ function updateHud() {
   const [x, y] = trackMap(vehicle.x, vehicle.z);
   get('map-dot').setAttribute('cx', x);
   get('map-dot').setAttribute('cy', y);
+  if (rival) {
+    const [rx, ry] = trackMap(rival.vehicle.x, rival.vehicle.z);
+    get('rival-dot').setAttribute('cx', rx);
+    get('rival-dot').setAttribute('cy', ry);
+    get('position').textContent = gridProgress >= rival.progress ? '1 / 2' : '2 / 2';
+  }
 }
 
 let previousTime = performance.now();
@@ -373,7 +539,7 @@ let hudWait = 0;
 function frame(now) {
   const dt = Math.min(.09, (now - previousTime) / 1000);
   previousTime = now;
-  const input = readInputs();
+  const input = readInputs(controllerInput(now));
   if (mode === 'countdown') {
     countdown -= dt;
     if (countdown <= 0) {
@@ -381,6 +547,7 @@ function frame(now) {
       message.innerHTML = '<strong>СТАРТ</strong>';
       message.hidden = false;
       notice = .65;
+      audio.note(880, .22);
     } else refreshCountdown();
   }
   if (mode === 'running') {
@@ -393,13 +560,15 @@ function frame(now) {
   } else {
     accumulator = 0;
   }
-  view?.draw(vehicle, cockpit, input.reverse || input.handbrake, dt, mode === 'running');
+  const running = mode === 'running';
+  audio.update(vehicle, running);
+  view?.draw(vehicle, cockpit, running && vehicle.braking, dt, running, rival);
   if ((hudWait -= dt) <= 0) {
     hudWait = .06;
     updateHud();
   }
   requestAnimationFrame(frame);
 }
-loadBest();
+chooseSetup(carIndex, tireIndex, true);
 updateHud();
 requestAnimationFrame(frame);
