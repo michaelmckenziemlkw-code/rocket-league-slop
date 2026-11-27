@@ -26,6 +26,8 @@ import { carImages, createView } from './scene.js';
 import { difficultyOptions, Rival, sampleDelta } from './rival.js';
 import { RaceAudio } from './audio.js';
 import { GamepadInput } from './gamepad.js';
+import { OnlineSession } from './online.js';
+import { gridSpawn } from './network-state.js';
 
 const app = document.querySelector('#app');
 const icon = (svg) => svg.replace('<svg', '<svg aria-hidden="true"');
@@ -81,6 +83,7 @@ app.innerHTML = `
             <svg viewBox="0 0 116 104" role="img" aria-label="Положение автомобиля на трассе">
               <path class="map-outer" d="${trackPath}"/><path class="map-path" d="${trackPath}"/>
               <circle cx="${trackMap(finish.x, finish.z)[0]}" cy="${trackMap(finish.x, finish.z)[1]}" r="2.2" fill="#f5eee8"/>
+              <g id="peer-dots"></g>
               <circle id="rival-dot" r="3.6" hidden/>
               <circle id="map-dot" r="3.6"/>
             </svg>
@@ -120,9 +123,22 @@ app.innerHTML = `
           </div>
         </div>
         <div>
-          <div class="subheading"><h3>СТАБИЛИЗАЦИЯ</h3></div>
+          <div class="subheading"><h3>СТАБИЛИЗАЦИЯ РУЛЯ</h3></div>
           <button type="button" class="small-toggle" id="stability" aria-pressed="true" aria-label="Стабилизация">Вкл.</button>
+          <div class="subheading look-setting"><h3>ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ</h3></div>
+          <div class="sensitivity">
+            <button type="button" data-look="-1" aria-label="Уменьшить чувствительность камеры">−</button>
+            <output id="look-speed">1,0×</output>
+            <button type="button" data-look="1" aria-label="Увеличить чувствительность камеры">+</button>
+          </div>
         </div>
+      </section>
+      <section class="online-settings" aria-label="Сетевая игра">
+        <div class="subheading"><h3>СЕТЕВАЯ ИГРА</h3><span id="net-status" role="status">Одиночный режим</span></div>
+        <form class="network-form" id="net-form">
+          <input id="net-address" type="text" inputmode="url" autocapitalize="off" spellcheck="false" aria-label="Адрес сервера" placeholder="Адрес сервера или текущий сайт">
+          <button type="submit" id="net-action">Подключиться</button>
+        </form>
       </section>
     </section>
     <aside class="garage" aria-label="Гараж">
@@ -167,7 +183,7 @@ app.innerHTML = `
     <span class="track-label">${icon(mountainIcon)} BLACKRIDGE &nbsp;/&nbsp; TIME TRIAL</span>
   </footer>
   <div class="pad-info" id="pad-info" hidden>
-    ${icon(gamepadIcon)} <b>ГЕЙМПАД</b><span>Стик — руль · RT/LT — газ/тормоз · A — ручник · X — камера · Y — рестарт · LB/RB — передачи · B/Menu — пауза · View — гараж · Крестовина и A — меню</span>
+    ${icon(gamepadIcon)} <b>ГЕЙМПАД</b><span>Левый стик — руль · Правый — обзор (нажать для сброса) · RT/LT — газ/тормоз · A — ручник · X — камера · Y — рестарт · LB/RB — передачи · B/Menu — пауза · View — гараж · Крестовина и A — меню</span>
   </div>
 </main>`;
 
@@ -182,6 +198,15 @@ const tireButtons = [...document.querySelectorAll('[data-tire]')];
 const keys = new Set();
 const audio = new RaceAudio();
 const gamepad = new GamepadInput();
+const online = new OnlineSession(updateConnection);
+const cameraLook = { yaw: 0, pitch: 0 };
+let lookSpeed = 1;
+let lookSettlesUntil = 0;
+let wasOnline = false;
+try {
+  const savedLookSpeed = Number(localStorage.getItem('apex-look-speed'));
+  if (savedLookSpeed >= .25 && savedLookSpeed <= 3) lookSpeed = savedLookSpeed;
+} catch { /* Session-only setting */ }
 const tuning = { stability: true, front: 0, rear: 0 };
 let transmission = 'auto';
 let difficulty = 'off';
@@ -255,20 +280,44 @@ function updateMode(next) {
 }
 
 function reset(next = 'ready') {
-  vehicle.reset(start);
+  const spawn = online.connected ? gridSpawn(online.slot) : start;
+  vehicle.reset(spawn);
+  if (online.connected) online.reset({ car: carIndex, tire: tireIndex, transmission, ...tuning });
   rival?.reset();
   gridProgress = 0;
   lastAudioGear = vehicle.gear;
   view?.snap();
   elapsed = 0;
-  progress = 0;
+  progress = sampleDelta(spawn.index, start.index);
   timing = false;
-  previousSample = start.index;
+  previousSample = spawn.index;
   lap = 1;
   notice = 0;
   countdown = 2.8;
   updateMode(next);
 }
+
+function updateConnection(state, message) {
+  const connecting = state === 'connecting';
+  get('net-address').disabled = connecting || online.connected;
+  get('net-action').textContent = connecting ? 'Отменить' : online.connected ? 'Выйти' : 'Подключиться';
+  get('net-status').textContent = connecting ? 'Подключение…' : online.connected ? 'На сервере' : message;
+  if (connecting || (!online.connected && !wasOnline)) return;
+  wasOnline = online.connected;
+  get('race-type').textContent = online.connected ? 'СЕТЕВОЙ ЗАЕЗД' : rival ? 'ЗАЕЗД С СОПЕРНИКОМ' : 'ЗАЕЗД НА ВРЕМЯ';
+  get('race-position').hidden = online.connected || !rival;
+  get('rival-dot').toggleAttribute('hidden', online.connected || !rival);
+  document.querySelectorAll('[data-difficulty]').forEach(button => { button.disabled = online.connected; });
+  view?.setRival(online.connected ? null : rival?.vehicle);
+  if (!online.connected) get('peer-dots').replaceChildren();
+  reset();
+}
+
+get('net-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (online.socket) online.disconnect();
+  else online.connect(get('net-address').value);
+});
 
 function chooseSetup(nextCar, nextTire, tuningChanged = false) {
   if (!tuningChanged && nextCar === carIndex && nextTire === tireIndex) return;
@@ -351,6 +400,7 @@ document.querySelectorAll('.race-settings [data-mode]').forEach(button => button
     option.setAttribute('aria-pressed', option === button));
   get('gear-mode').textContent = transmission === 'auto' ? 'АВТО' : 'РУЧ.';
   get('touch-shift').hidden = transmission !== 'manual';
+  if (online.connected) online.send('options', { transmission, stability: tuning.stability });
 }));
 
 get('stability').addEventListener('click', () => {
@@ -358,6 +408,7 @@ get('stability').addEventListener('click', () => {
   vehicle.stability = tuning.stability;
   get('stability').textContent = tuning.stability ? 'Вкл.' : 'Выкл.';
   get('stability').setAttribute('aria-pressed', tuning.stability);
+  if (online.connected) online.send('options', { transmission, stability: tuning.stability });
 });
 
 document.querySelectorAll('[data-track]').forEach(button => button.addEventListener('click', () => {
@@ -382,8 +433,20 @@ document.querySelectorAll('[data-difficulty]').forEach(button => button.addEvent
 }));
 
 function shift(direction) {
-  if (mode === 'running' || mode === 'countdown') vehicle.shift(direction);
+  if (mode !== 'running' && mode !== 'countdown') return;
+  if (online.connected) online.send('shift', { direction });
+  else vehicle.shift(direction);
 }
+
+const showLookSpeed = () => {
+  get('look-speed').textContent = `${lookSpeed.toLocaleString('ru', { minimumFractionDigits: 1 })}×`;
+};
+showLookSpeed();
+document.querySelectorAll('[data-look]').forEach(button => button.addEventListener('click', () => {
+  lookSpeed = Math.min(3, Math.max(.25, lookSpeed + Number(button.dataset.look) * .25));
+  showLookSpeed();
+  try { localStorage.setItem('apex-look-speed', String(lookSpeed)); } catch { /* Session-only setting */ }
+}));
 
 document.querySelectorAll('[data-shift]').forEach(button => button.addEventListener('click', () => shift(Number(button.dataset.shift))));
 window.addEventListener('pointerdown', () => audio.unlock(), { passive: true });
@@ -395,7 +458,7 @@ function press(key) {
   if (mode === 'ready' && ['KeyW', 'ArrowUp'].includes(key)) reset('countdown');
 }
 window.addEventListener('keydown', (event) => {
-  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.metaKey || event.ctrlKey || event.altKey || event.target instanceof HTMLInputElement) return;
   if (event.code === 'Space' && event.target instanceof HTMLButtonElement && mode !== 'running') return;
   if (drivingKeys.includes(event.code)) {
     event.preventDefault();
@@ -431,6 +494,11 @@ function controllerInput(now) {
   app.classList.toggle('gamepad-navigation', pad.connected && (mode === 'ready' || mode === 'paused'));
   if (!pad.connected) return pad;
   const pressed = pad.pressed;
+  if (pressed('rs')) {
+    cameraLook.yaw = 0;
+    cameraLook.pitch = 0;
+    view?.snap();
+  }
   if (pressed('b') || pressed('start') || pressed('back')) {
     audio.unlock();
     if (pressed('back') && (document.fullscreenElement || viewport.classList.contains('expanded'))) {
@@ -479,14 +547,12 @@ function readInputs(pad) {
   };
 }
 
-function advance(input) {
-  vehicle.step(input, course);
-  rival?.step();
+function updateLap(dt) {
   if (vehicle.gear !== lastAudioGear) {
     audio.note(vehicle.gear > lastAudioGear ? 290 : 185, .075);
     lastAudioGear = vehicle.gear;
   }
-  if (timing) elapsed += stepTime;
+  if (timing) elapsed += dt;
   const { point } = nearest(vehicle.x, vehicle.z);
   const lapSamples = samples.length;
   const delta = sampleDelta(point.index, previousSample);
@@ -509,6 +575,27 @@ function advance(input) {
   }
 }
 
+function updatePeerMap() {
+  if (!online.connected) return;
+  get('net-status').textContent = `Игроки: ${online.peers.size + 1} / ${online.limit}`;
+  const group = get('peer-dots');
+  for (const dot of [...group.children]) {
+    if (!online.peers.has(Number(dot.dataset.peer))) dot.remove();
+  }
+  for (const [id, peer] of online.peers) {
+    let dot = group.querySelector(`[data-peer="${id}"]`);
+    if (!dot) {
+      dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.dataset.peer = id;
+      dot.setAttribute('r', 3);
+      group.append(dot);
+    }
+    const [x, y] = trackMap(peer.vehicle.x, peer.vehicle.z);
+    dot.setAttribute('cx', x);
+    dot.setAttribute('cy', y);
+  }
+}
+
 function updateHud() {
   get('speed').textContent = String(Math.round(vehicle.speed * 3.6)).padStart(3, '0');
   get('gear').textContent = vehicle.gear < 0 ? 'R' : vehicle.gear === 0 || (transmission === 'auto' && vehicle.speed < .35) ? 'N' : vehicle.gear;
@@ -525,7 +612,8 @@ function updateHud() {
   const [x, y] = trackMap(vehicle.x, vehicle.z);
   get('map-dot').setAttribute('cx', x);
   get('map-dot').setAttribute('cy', y);
-  if (rival) {
+  updatePeerMap();
+  if (rival && !online.connected) {
     const [rx, ry] = trackMap(rival.vehicle.x, rival.vehicle.z);
     get('rival-dot').setAttribute('cx', rx);
     get('rival-dot').setAttribute('cy', ry);
@@ -539,7 +627,14 @@ let hudWait = 0;
 function frame(now) {
   const dt = Math.min(.09, (now - previousTime) / 1000);
   previousTime = now;
-  const input = readInputs(controllerInput(now));
+  const pad = controllerInput(now);
+  const input = readInputs(pad);
+  const looking = Boolean(pad.lookX || pad.lookY);
+  if (looking) {
+    lookSettlesUntil = now + 360;
+    cameraLook.yaw = (cameraLook.yaw + pad.lookX * 2.35 * lookSpeed * dt) % (2 * Math.PI);
+    cameraLook.pitch = Math.max(-.52, Math.min(.52, cameraLook.pitch - pad.lookY * 1.7 * lookSpeed * dt));
+  }
   if (mode === 'countdown') {
     countdown -= dt;
     if (countdown <= 0) {
@@ -550,19 +645,28 @@ function frame(now) {
       audio.note(880, .22);
     } else refreshCountdown();
   }
-  if (mode === 'running') {
+  const running = mode === 'running';
+  if (online.connected) {
+    accumulator = 0;
+    online.controls(now, running, input);
+    online.interpolate(vehicle, dt);
+    if (running && online.self) updateLap(dt);
+  } else if (running) {
     accumulator += dt;
     while (accumulator >= stepTime) {
-      advance(input);
+      vehicle.step(input, course);
+      rival?.step();
+      updateLap(stepTime);
       accumulator -= stepTime;
     }
-    if (notice > 0 && (notice -= dt) <= 0) message.hidden = true;
   } else {
     accumulator = 0;
   }
-  const running = mode === 'running';
+  if (running && notice > 0 && (notice -= dt) <= 0) message.hidden = true;
   audio.update(vehicle, running);
-  view?.draw(vehicle, cockpit, running && vehicle.braking, dt, running, rival);
+  view?.draw(vehicle, cockpit, running && vehicle.braking, dt,
+    running || online.connected || now < lookSettlesUntil,
+    rival, online.peers, cameraLook);
   if ((hudWait -= dt) <= 0) {
     hudWait = .06;
     updateHud();

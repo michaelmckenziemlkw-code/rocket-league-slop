@@ -1,5 +1,5 @@
 import { nearest, samples, start, course, lapLength } from './course.js';
-import { cars, compounds, steeringLimit, Vehicle } from './physics.js';
+import { cars, compounds, maxSteerAngle, Vehicle } from './physics.js';
 
 export const difficultyOptions = {
   off: 'Выкл.',
@@ -33,7 +33,7 @@ const rivalSpec = { ...cars[1], paint: 0x569fea };
 export class Rival {
   constructor(difficulty) {
     this.settings = settings[difficulty];
-    this.vehicle = new Vehicle(rivalSpec, compounds[1], gridPosition);
+    this.vehicle = new Vehicle(rivalSpec, compounds[1], gridPosition, 'auto', { stability: false });
     this.reset();
   }
 
@@ -54,7 +54,9 @@ export class Rival {
     const dz = target.z + lane * target.nz - v.z;
     const headingError = wrap(Math.atan2(dx, -dz) - v.heading);
     const targetAngle = Math.atan(v.spec.wheelbase * 2.8 * Math.sin(headingError) / Math.max(2, Math.hypot(dx, dz)));
-    const steer = targetAngle / steeringLimit(v.spec, v.speed) - v.yaw * .18;
+    // The opponent plans a conservative angle from its path and cornering speed.
+    const corneringAngle = Math.min(maxSteerAngle, Math.atan(v.spec.wheelbase * 9.6 / Math.max(22, v.speed ** 2)));
+    const steer = Math.max(-1, Math.min(1, targetAngle / corneringAngle - v.yaw * .18)) * corneringAngle / maxSteerAngle;
     let speedLimit = topSpeed;
     for (let i = 1; i < 30; i += 2) {
       const index = sampleAt(point.index + i).index;

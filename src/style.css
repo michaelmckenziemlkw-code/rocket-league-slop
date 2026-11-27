@@ -275,3 +275,21 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
 }
 
 .gamepad-navigation button:focus { outline: 2px solid #ffc3af; outline-offset: 2px; }
+
+.look-setting { margin-top: 14px; }
+.sensitivity { display: flex; align-items: center; gap: 7px; }
+.sensitivity button, .network-form button {
+  border: 1px solid #3b383d;
+  border-radius: 4px;
+  background: #212124;
+  font-weight: 750;
+}
+.sensitivity button { width: 30px; height: 28px; }
+.sensitivity output { min-width: 50px; text-align: center; font: 650 11px var(--mono); }
+.sensitivity button:hover, .network-form button:hover { background: #352c2d; }
+.online-settings { margin-top: 12px; padding: 13px 15px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+#net-status { letter-spacing: 0; font: 600 11px "Roboto Condensed Variable", sans-serif; }
+.network-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.network-form input { min-width: 0; min-height: 34px; padding: 0 8px; border: 1px solid #3b383d; border-radius: 4px; background: #141416; color: var(--text); font: inherit; font-size: 13px; }
+.network-form button { min-width: 109px; padding: 0 8px; }
+#peer-dots circle { fill: #7cd1fa; stroke: #1c334d; stroke-width: 1px; }

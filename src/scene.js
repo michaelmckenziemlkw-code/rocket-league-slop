@@ -448,6 +448,8 @@ export function createView(canvas) {
   const rivalShadow = carShadow(scene);
   rivalShadow.visible = false;
   const backwards = new T.Vector3();
+  const lookBack = new T.Vector3();
+  const peerModels = new Map();
   const desired = new T.Vector3();
   const target = new T.Vector3();
   let model;
@@ -501,7 +503,7 @@ export function createView(canvas) {
     shadow.rotation.z = -vehicle.heading;
   }
 
-  function draw(vehicle, cockpit, braking, dt, active, rival) {
+  function draw(vehicle, cockpit, braking, dt, active, rival, peers, look) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     const resized = width !== lastW || height !== lastH;
@@ -517,14 +519,33 @@ export function createView(canvas) {
     model.car.visible = !cockpit;
     positionModel(model, vehicle, braking, shadow);
     if (rivalModel && rival) positionModel(rivalModel, rival.vehicle, rival.braking, rivalShadow);
+    for (const [id, entry] of peerModels) {
+      if (peers.get(id)?.vehicle === entry.vehicle) continue;
+      replaceModel(entry.model, null);
+      scene.remove(entry.shadow);
+      peerModels.delete(id);
+    }
+    for (const [id, peer] of peers) {
+      if (!peerModels.has(id)) {
+        const shadow = rivalShadow.clone();
+        shadow.visible = true;
+        scene.add(shadow);
+        peerModels.set(id, { vehicle: peer.vehicle, model: replaceModel(null, peer.vehicle), shadow });
+      }
+      const entry = peerModels.get(id);
+      positionModel(entry.model, peer.vehicle, peer.vehicle.braking, entry.shadow);
+    }
     backwards.set(-Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
+    const lookHeading = vehicle.heading + look.yaw;
+    lookBack.set(-Math.sin(lookHeading), 0, Math.cos(lookHeading));
+    const tilt = Math.sin(look.pitch);
     if (cockpit) {
       desired.set(vehicle.x, vehicle.spec.height - .05, vehicle.z).addScaledVector(backwards, -.60);
-      target.copy(desired).addScaledVector(backwards, -22);
-      target.y -= .36;
+      target.copy(desired).addScaledVector(lookBack, -22);
+      target.y += tilt * 22 - .36;
     } else {
-      desired.set(vehicle.x, 2.48, vehicle.z).addScaledVector(backwards, 6.1 + Math.min(vehicle.speed / 33, 1.85));
-      target.set(vehicle.x, 1.38, vehicle.z).addScaledVector(backwards, -10.7);
+      desired.set(vehicle.x, 2.48 - tilt * 3.4, vehicle.z).addScaledVector(lookBack, 6.1 + Math.min(vehicle.speed / 33, 1.85));
+      target.set(vehicle.x, 1.38 + tilt * 4.4, vehicle.z).addScaledVector(lookBack, -10.7);
     }
     camera.position.lerp(desired, snap || cockpit ? 1 : 1 - Math.exp(-dt * 9));
     camera.lookAt(target);

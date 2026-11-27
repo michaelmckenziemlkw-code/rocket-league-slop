@@ -1,0 +1,174 @@
+import { createServer } from 'node:http';
+import { readFile, access } from 'node:fs/promises';
+import { extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
+import { WebSocket, WebSocketServer } from 'ws';
+import { cars, compounds, stepTime, Vehicle } from './src/physics.js';
+import { course } from './src/course.js';
+import { gridSpawn, neutralInput, playerLimit, protocolVersion, vehicleState } from './src/network-state.js';
+
+const webRoot = fileURLToPath(new URL('./dist/', import.meta.url));
+await access(resolve(webRoot, 'index.html')).catch(() => {
+  console.error('Client build is missing. Run npm run build before npm start.');
+  process.exit(1);
+});
+const types = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml',
+};
+const server = createServer(async (request, response) => {
+  try {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      response.writeHead(405, { Allow: 'GET, HEAD' }).end();
+      return;
+    }
+    const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    if (pathname === '/api/session') {
+      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      response.end(JSON.stringify({ protocol: protocolVersion, players: players.size, limit: playerLimit }));
+      return;
+    }
+    const file = resolve(webRoot, '.' + (pathname === '/' ? '/index.html' : pathname));
+    const type = types[extname(file)];
+    if (!file.startsWith(resolve(webRoot) + sep) || !type) {
+      response.writeHead(404).end();
+      return;
+    }
+    const body = await readFile(file);
+    response.writeHead(200, {
+      'Content-Type': type,
+      'Content-Length': body.length,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    });
+    response.end(request.method === 'HEAD' ? undefined : body);
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+
+const wsServer = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
+const players = new Map();
+let nextId = 1;
+const clamp = (value, min, max, fallback = 0) => Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
+const index = (value, list) => Number.isInteger(value) && value >= 0 && value < list.length ? value : 0;
+
+function send(socket, data) {
+  if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 65536) socket.send(JSON.stringify(data));
+}
+
+server.on('upgrade', (request, socket, head) => {
+  if (request.url !== '/ws') {
+    socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    return;
+  }
+  wsServer.handleUpgrade(request, socket, head, peer => wsServer.emit('connection', peer));
+});
+
+wsServer.on('connection', socket => {
+  socket.on('error', () => {});
+  if (players.size >= playerLimit) {
+    send(socket, { type: 'error', message: 'Сервер заполнен' });
+    socket.close(1008);
+    return;
+  }
+  const slots = new Set(Array.from(players.values(), peer => peer.slot));
+  const slot = Array.from({ length: playerLimit }, (_, i) => i).find(i => !slots.has(i));
+  const peer = {
+    socket, slot, id: nextId++, alive: true, input: neutralInput,
+    active: false, revision: 0, lastInput: 0, windowStart: performance.now(), count: 0,
+  };
+  players.set(peer.id, peer);
+  send(socket, { type: 'welcome', protocol: protocolVersion, id: peer.id, slot, limit: playerLimit });
+  socket.on('close', () => players.delete(peer.id));
+  socket.on('pong', () => { peer.alive = true; });
+  socket.on('message', text => {
+    const now = performance.now();
+    if (now - peer.windowStart >= 1000) {
+      peer.windowStart = now;
+      peer.count = 0;
+    }
+    if (++peer.count > 90) {
+      socket.close(1008, 'Message rate exceeded');
+      return;
+    }
+    let message;
+    try { message = JSON.parse(text.toString()); } catch { return; }
+    if (!message || typeof message !== 'object') return;
+    if (message.type === 'setup') {
+      if (!Number.isSafeInteger(message.revision) || message.revision <= peer.revision) return;
+      peer.revision = message.revision;
+      peer.car = index(message.car, cars);
+      peer.tire = index(message.tire, compounds);
+      peer.front = clamp(message.front, -.15, .15);
+      peer.rear = clamp(message.rear, -.15, .15);
+      const transmission = message.transmission === 'manual' ? 'manual' : 'auto';
+      peer.vehicle = new Vehicle(cars[peer.car], compounds[peer.tire], gridSpawn(slot), transmission, {
+        front: peer.front, rear: peer.rear, stability: message.stability !== false,
+      });
+      peer.active = false;
+      peer.input = neutralInput;
+    } else if (peer.vehicle && message.revision === peer.revision) {
+      if (message.type === 'input') {
+        peer.lastInput = now;
+        peer.active = message.active === true;
+        peer.input = {
+          throttle: clamp(message.throttle, 0, 1), reverse: clamp(message.reverse, 0, 1),
+          steer: clamp(message.steer, -1, 1), handbrake: message.handbrake === true,
+        };
+      } else if (message.type === 'shift' && (message.direction === -1 || message.direction === 1)) {
+        peer.vehicle.shift(message.direction);
+      } else if (message.type === 'options') {
+        peer.vehicle.stability = message.stability !== false;
+        peer.vehicle.transmission = message.transmission === 'manual' ? 'manual' : 'auto';
+        if (peer.vehicle.transmission === 'auto' && peer.vehicle.selectedGear < 1) {
+          peer.vehicle.selectedGear = 1;
+          peer.vehicle.gear = 1;
+        }
+      }
+    }
+  });
+});
+
+let previous = performance.now();
+let accumulator = 0;
+let ticks = 0;
+const simulation = setInterval(() => {
+  const now = performance.now();
+  accumulator += Math.min(.1, (now - previous) / 1000);
+  previous = now;
+  while (accumulator >= stepTime) {
+    for (const peer of players.values()) {
+      if (peer.vehicle && peer.active) {
+        peer.vehicle.step(now - peer.lastInput <= 500 ? peer.input : neutralInput, course);
+      }
+    }
+    accumulator -= stepTime;
+    ticks++;
+  }
+  if (ticks < 4) return;
+  ticks %= 4;
+  if (!players.size) return;
+  const state = [...players.values()].filter(peer => peer.vehicle).map(peer => ({
+    id: peer.id, slot: peer.slot, revision: peer.revision, car: peer.car, tire: peer.tire,
+    front: peer.front, rear: peer.rear, ...vehicleState(peer.vehicle),
+  }));
+  for (const peer of players.values()) send(peer.socket, { type: 'state', players: state });
+}, 8);
+
+const heartbeat = setInterval(() => {
+  for (const peer of players.values()) {
+    if (!peer.alive) peer.socket.terminate();
+    else {
+      peer.alive = false;
+      peer.socket.ping();
+    }
+  }
+}, 15000);
+heartbeat.unref();
+server.on('close', () => clearInterval(simulation));
+
+const port = Number(process.env.PORT ?? 3000);
+const host = process.env.HOST ?? '0.0.0.0';
+server.listen(port, host, () => console.log(`Apex Circuit listening on http://${host}:${server.address().port} · ${playerLimit} players`));

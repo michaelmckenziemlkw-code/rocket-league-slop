@@ -1,6 +1,6 @@
 const threshold = .16;
 const deadZone = value => Math.sign(value) * Math.max(0, Math.abs(value) - threshold) / (1 - threshold);
-const buttonMap = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9, up: 12, down: 13, left: 14, right: 15 };
+const buttonMap = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9, rs: 11, up: 12, down: 13, left: 14, right: 15 };
 
 export class GamepadInput {
   constructor() {
@@ -46,7 +46,8 @@ export class GamepadInput {
 
     return {
       connected: Boolean(pad), pressed, move,
-      steer: x, gas: pad?.buttons[buttonMap.rt]?.value ?? 0,
+      steer: x, lookX: deadZone(pad?.axes[2] || 0), lookY: deadZone(pad?.axes[3] || 0),
+      gas: pad?.buttons[buttonMap.rt]?.value ?? 0,
       brake: pad?.buttons[buttonMap.lt]?.value ?? 0,
       handbrake: held.has('a'),
     };

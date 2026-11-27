@@ -15,10 +15,28 @@ export const stepTime = 1 / 120;
 const gravity = 9.81;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const redline = 7900;
+const peakTireDemand = 1.05;
 const move = (value, target, rate) => value + clamp(target - value, -rate, rate);
 
-export const steeringLimit = (spec, speed) =>
-  Math.min(.68, Math.atan(spec.wheelbase * gravity * .98 / Math.max(22, speed ** 2)));
+export const maxSteerAngle = .68;
+const lateralStiffness = (front, compound) => (front ? 7.4 : 8.7) * compound.stiffness;
+
+function longitudinalDemand(slip, speed) {
+  const ratio = slip / Math.max(3.5, Math.abs(speed));
+  return 1.85 * Math.tanh(ratio * 8.8 / 1.85);
+}
+
+function gripSteeringAngle(requested, forward, lateral, tireSpeed, stiffness) {
+  if (requested === 0) return 0;
+  const motion = clamp((Math.abs(forward) - 2) / 6, 0, 1);
+  const travelAngle = Math.atan2(lateral * Math.sign(forward), Math.max(2.4, Math.abs(forward)));
+  const longDemand = longitudinalDemand(tireSpeed - forward, forward);
+  // Keep the contact patch near the peak of the combined longitudinal and lateral tire curve.
+  const lateralBudget = Math.sqrt(Math.max(.09, peakTireDemand ** 2 - longDemand ** 2));
+  const gripLimit = travelAngle + Math.sign(requested) * lateralBudget / stiffness;
+  const usableAngle = clamp(gripLimit, Math.min(0, requested), Math.max(0, requested));
+  return requested + (usableAngle - requested) * motion;
+}
 
 export class Vehicle {
   constructor(spec, compound, start, transmission = 'auto', tuning = {}) {
@@ -71,10 +89,8 @@ export class Vehicle {
     const longitudinal = this.vx * forward.x + this.vz * forward.z;
     const lateral = this.vx * right.x + this.vz * right.z;
     this.speed = Math.hypot(this.vx, this.vz);
-    // A key press requests curvature. At speed even a small road-wheel angle uses
-    // most of the tires' lateral grip, so scale steering with speed squared.
-    const steeringTarget = clamp(input.steer, -1, 1) * steeringLimit(car, this.speed);
-    this.steer += (steeringTarget - this.steer) * (1 - Math.exp(-dt * (this.speed > 12 ? 8 : 12)));
+    const steeringTarget = clamp(input.steer, -1, 1) * maxSteerAngle;
+    this.steer += (steeringTarget - this.steer) * (1 - Math.exp(-dt * 10));
     this.throttle = move(this.throttle, input.throttle, dt * 3.8);
 
     const automatic = this.transmission === 'auto';
@@ -114,27 +130,6 @@ export class Vehicle {
         Math.min(car.power * 735.5 * .84 / Math.max(4, transmissionSpeed), car.mass * (9.6 - (this.gear - 1) * .96));
     }
 
-    // ESC compares the actual yaw with a grip-limited reference. Single-wheel
-    // braking helps turn in on understeer and counters excess yaw on oversteer.
-    let stabilityWheel = -1;
-    let stabilityBrake = 0;
-    if (this.stability && !input.handbrake && longitudinal > 7) {
-      const maxYaw = this.compound.mu * gravity * .82 / longitudinal;
-      const targetYaw = clamp(longitudinal * Math.tan(this.steer) / car.wheelbase, -maxYaw, maxYaw);
-      const slipAngle = Math.atan2(lateral, longitudinal);
-      const correction = targetYaw - this.yaw + slipAngle * 2.5;
-      const oversteer = Math.abs(this.yaw) > Math.abs(targetYaw) + .13 || Math.abs(slipAngle) > .105;
-      if (oversteer && Math.abs(correction) > .12) {
-        stabilityWheel = correction > 0 ? 1 : 0;
-        stabilityBrake = Math.min(.54, (Math.abs(correction) - .12) * .9);
-        force *= 1 - stabilityBrake;
-      } else if (Math.abs(targetYaw) > .12 && correction * Math.sign(targetYaw) > .14) {
-        stabilityWheel = targetYaw > 0 ? 3 : 2;
-        stabilityBrake = Math.min(.22, (Math.abs(correction) - .14) * .62);
-        force *= 1 - stabilityBrake * 1.5;
-      }
-    }
-
     const transferF = car.mass * this.ax * car.center / car.wheelbase;
     const rollMoment = car.mass * this.ay * car.center;
     const frontLoad = clamp(car.mass * gravity * car.loadFront - transferF, car.mass * gravity * .12, car.mass * gravity * .88);
@@ -144,22 +139,16 @@ export class Vehicle {
     let totalL = -lateral * 12;
     let moment = 0;
 
-    for (const [index, wheel] of this.wheels.entries()) {
+    for (const wheel of this.wheels) {
       const axleLoad = wheel.front ? frontLoad : car.mass * gravity - frontLoad;
       const rollSplit = wheel.front ? .55 : .45;
       const track = wheel.front ? this.frontTrack : this.rearTrack;
       const sideLoad = clamp(rollMoment * rollSplit / track, -axleLoad * .48, axleLoad * .48);
       wheel.load = axleLoad * .5 - wheel.side * sideLoad;
 
-      // Ackermann geometry gives the inside front wheel a tighter radius.
-      const tangent = Math.tan(this.steer);
-      wheel.angle = wheel.front ? Math.atan(tangent / (1 - wheel.x * tangent / car.wheelbase)) : 0;
-      const sin = Math.sin(wheel.angle);
-      const cos = Math.cos(wheel.angle);
       const f = longitudinal - this.yaw * wheel.x;
       const l = lateral + this.yaw * wheel.y;
-      const wheelF = f * cos + l * sin;
-      const wheelL = l * cos - f * sin;
+      const stiffness = lateralStiffness(wheel.front, this.compound);
       const surface = course.surface(this.x + forward.x * wheel.y + right.x * wheel.x, this.z + forward.z * wheel.y + right.z * wheel.x);
       const peak = this.compound.mu * surface.grip * wheel.load *
         (wheel.load / (car.mass * gravity / 4)) ** -.09;
@@ -167,18 +156,24 @@ export class Vehicle {
       const driveFraction = car.drive === 'AWD' ? (wheel.front ? .21 : .29) : wheel.front === (car.drive === 'FWD') ? .5 : 0;
       const driveTorque = force * driveFraction * car.tire;
       const brakeTorque = (braking * car.mass * (wheel.front ? 1.11 : .68)) +
-        (input.handbrake && !wheel.front ? car.mass * 1.27 : 0) +
-        (index === stabilityWheel ? car.mass * stabilityBrake : 0);
+        (input.handbrake && !wheel.front ? car.mass * 1.27 : 0);
       const nextOmega = move(wheel.omega + driveTorque * dt / wheelInertia, 0, brakeTorque * dt / wheelInertia);
+      // Ackermann geometry gives the inside front wheel a tighter radius.
+      const tangent = Math.tan(this.steer);
+      const requested = wheel.front ? Math.atan(tangent / (1 - wheel.x * tangent / car.wheelbase)) : 0;
+      wheel.angle = this.stability
+        ? gripSteeringAngle(requested, f, l, nextOmega * car.tire, stiffness)
+        : requested;
+      const sin = Math.sin(wheel.angle);
+      const cos = Math.cos(wheel.angle);
+      const wheelF = f * cos + l * sin;
+      const wheelL = l * cos - f * sin;
       const slip = nextOmega * car.tire - wheelF;
-      const slipRatio = slip / Math.max(3.5, Math.abs(wheelF));
       const slipAngle = Math.atan2(wheelL, Math.max(2.4, Math.abs(wheelF)));
-      // Bound the sliding demand so a spinning driven wheel can still carry lateral force.
-      const longDemand = 1.85 * Math.tanh(slipRatio * 8.8 / 1.85);
-      const corneringStiffness = wheel.front ? 7.4 : 8.7;
-      const sideDemand = -slipAngle * corneringStiffness * this.compound.stiffness;
+      const longDemand = longitudinalDemand(slip, wheelF);
+      const sideDemand = -slipAngle * stiffness;
       const demand = Math.hypot(longDemand, sideDemand);
-      const fade = 1 - .22 * Math.tanh(Math.max(0, demand - 1.05) * .85);
+      const fade = 1 - .22 * Math.tanh(Math.max(0, demand - peakTireDemand) * .85);
       const scale = peak * fade / Math.max(1, demand);
       const matchingForce = slip / (dt * (car.tire ** 2 / wheelInertia + 1 / car.mass));
       const fx = clamp(longDemand * scale, Math.min(0, matchingForce), Math.max(0, matchingForce));
