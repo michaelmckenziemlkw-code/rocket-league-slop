@@ -29,6 +29,7 @@ export function createLab() {
     ['/', ['index.html', 'text/html']],
     ['/client.js', ['client.js', 'text/javascript']],
     ['/shared.js', ['shared.js', 'text/javascript']],
+    ['/smoothing.js', ['smoothing.js', 'text/javascript']],
     ['/style.css', ['style.css', 'text/css']],
   ]);
   const server = createServer(async (request, response) => {

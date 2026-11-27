@@ -1,4 +1,5 @@
 import { width, height, size, tickMs, move, replay } from './shared.js';
+import { displayPosition, nextCorrection, sampleOpponent } from './smoothing.js';
 
 const get = id => document.getElementById(id);
 const status = get('status');
@@ -16,6 +17,8 @@ let sequence = 0;
 let lastSnapshot;
 let offset;
 let delay;
+let playhead;
+let ownCorrection = null;
 let serverLoop;
 let serverGap;
 let serverDroppedBaseline = 0;
@@ -23,7 +26,7 @@ let report;
 
 function resetReport() {
   serverDroppedBaseline = hostCube?.dropped ?? 0;
-  report = { rtts: [], gaps: [], serverGaps: [], corrections: 0, maxCorrection: 0, disconnects: 0, missedSnapshots: 0, intervals: [], delivery: [], droppedOutbound: 0, droppedServer: 0 };
+  report = { rtts: [], gaps: [], serverGaps: [], corrections: 0, maxCorrection: 0, disconnects: 0, missedSnapshots: 0, intervals: [], delivery: [], droppedOutbound: 0, droppedServer: 0, maxExtrapolationMs: 0 };
 }
 resetReport();
 
@@ -66,6 +69,8 @@ function connect() {
       serverGap = undefined;
       offset = undefined;
       delay = 100;
+      playhead = undefined;
+      ownCorrection = null;
       sequence = 0;
       status.textContent = 'В сети';
       send({ type: 'ping', clientTime: now });
@@ -95,7 +100,10 @@ function connect() {
       const delta = Math.hypot(cube.x - predicted.x, cube.y - predicted.y);
       if (delta > 2) report.corrections++;
       report.maxCorrection = Math.max(report.maxCorrection, delta);
-      if (get('self').value === 'reconcile') Object.assign(cube, predicted);
+      if (get('self').value === 'reconcile') {
+        ownCorrection = get('vector').checked ? nextCorrection(ownCorrection, cube, predicted, now) : null;
+        Object.assign(cube, predicted);
+      }
     }
     if (!other || remoteFrames.at(-1)?.id !== other.id) remoteFrames.length = 0;
     if (other) push(remoteFrames, { ...other, time: data.time });
@@ -107,6 +115,7 @@ function connect() {
     keys.clear();
     remoteFrames = [];
     hostCube = undefined;
+    ownCorrection = null;
     status.textContent = 'Связь потеряна · повтор…';
     setTimeout(connect, 1500);
   });
@@ -136,11 +145,16 @@ window.addEventListener('blur', releaseControls);
 document.addEventListener('visibilitychange', releaseControls);
 // Finish sending the last movement even after input stops or rendering pauses.
 setInterval(flush, 32);
-get('self').addEventListener('change', () => get('field').focus({ preventScroll: true }));
+for (const id of ['self', 'vector', 'smooth']) {
+  get(id).addEventListener('change', () => {
+    ownCorrection = null;
+    get('field').focus({ preventScroll: true });
+  });
+}
 get('reset').addEventListener('click', resetReport);
 get('export').addEventListener('click', () => {
   const output = {
-    mode: get('self').value, smoothOpponent: get('smooth').checked, ...report,
+    mode: get('self').value, smoothOpponent: get('smooth').checked, vectorSmoothing: get('vector').checked, ...report,
   };
   const url = URL.createObjectURL(new Blob([JSON.stringify(output, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
@@ -155,13 +169,14 @@ setInterval(() => {
 
 function opponent(now) {
   if (!remoteFrames.length) return null;
-  const at = now - offset - delay;
-  while (remoteFrames.length > 2 && remoteFrames[1].time <= at) remoteFrames.shift();
+  const target = now - offset - delay;
+  playhead = Math.max(playhead ?? target, target);
+  while (remoteFrames.length > 2 && remoteFrames[1].time <= playhead) remoteFrames.shift();
   if (!get('smooth').checked) return remoteFrames.at(-1);
   const [a, b] = remoteFrames;
-  if (!b) return a;
-  const fraction = Math.max(0, Math.min(1, (at - a.time) / (b.time - a.time)));
-  return { x: a.x + fraction * (b.x - a.x), y: a.y + fraction * (b.y - a.y) };
+  const { position, forecastMs } = sampleOpponent(a, b, playhead, get('vector').checked);
+  report.maxExtrapolationMs = Math.max(report.maxExtrapolationMs, forecastMs);
+  return position;
 }
 
 function draw(player, color, outline = false) {
@@ -188,7 +203,9 @@ function paint(now) {
   for (let y = 40; y < height; y += 40) { ctx.moveTo(0, y); ctx.lineTo(width, y); }
   ctx.stroke();
   draw(opponent(now), '#5ad7d3');
-  draw(get('self').value === 'server' ? hostCube : cube, '#ff9053');
+  const mode = get('self').value;
+  const own = mode === 'server' ? hostCube : displayPosition(cube, ownCorrection, now);
+  draw(own, '#ff9053');
   draw(hostCube, '#f4ccae', true);
 }
 
