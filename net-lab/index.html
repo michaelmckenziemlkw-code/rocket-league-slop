@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Apex Circuit · Сетевой стенд</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div><small>APEX CIRCUIT</small><h1>Сетевой стенд</h1></div>
+      <strong id="status" role="status">Подключение…</strong>
+    </header>
+    <canvas id="field" tabindex="0" width="960" height="540" aria-label="Поле с двумя кубиками"></canvas>
+    <p class="legend"><span><i class="own"></i>Твой куб</span><span><i class="peer"></i>Другой игрок</span><span><i class="outline"></i>Твой куб на сервере</span><span>WASD или стрелки</span></p>
+    <section class="controls" aria-label="Режим отображения">
+      <label>Свой куб <select id="self"><option value="local">Только локально</option><option value="reconcile">Предсказание и сверка</option><option value="server">Только с сервера</option></select></label>
+      <label class="toggle"><input id="smooth" type="checkbox" checked> Сглаживание соперника</label>
+      <button type="button" id="reset">Сбросить замеры</button>
+      <button type="button" id="export">Скачать отчёт</button>
+    </section>
+    <dl id="stats">
+      <div><dt>RTT, последнее / p95</dt><dd id="rtt">—</dd></div>
+      <div><dt>Пакеты, интервал / максимум</dt><dd id="gaps">—</dd></div>
+      <div><dt>FPS активной вкладки</dt><dd id="fps">—</dd></div>
+      <div><dt>Команд без ACK</dt><dd id="pending">0</dd></div>
+      <div><dt>Коррекции &gt; 2 px / макс.</dt><dd id="corrections">—</dd></div>
+      <div><dt>Разрывы / пропуски снимков</dt><dd id="loss">0 / 0</dd></div>
+    </dl>
+  </main>
+  <script type="module" src="/client.js"></script>
+</body>
+</html>

@@ -1,0 +1,222 @@
+import { width, height, size, tickMs, move, replay } from './shared.js';
+
+const get = id => document.getElementById(id);
+const status = get('status');
+const ctx = get('field').getContext('2d');
+const controlKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
+const keys = new Set();
+const cube = { x: 320, y: 270 };
+let socket;
+let id;
+let hostCube;
+let remoteFrames = [];
+let history = [];
+let outbox = [];
+let sequence = 0;
+let lastSnapshot;
+let offset;
+let delay;
+let report;
+
+function resetReport() {
+  report = { rtts: [], gaps: [], corrections: 0, maxCorrection: 0, disconnects: 0, missedSnapshots: 0, intervals: [] };
+}
+resetReport();
+
+function push(list, value) {
+  list.push(value);
+  if (list.length > 600) list.shift();
+}
+
+function send(message) {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+function flush() {
+  if (!outbox.length || socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 12_000) return;
+  const batch = outbox.splice(0, 24);
+  send({ type: 'input', first: batch[0].id, steps: batch.map(command => command.input) });
+}
+
+function connect() {
+  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  let roomFull = false;
+  socket.addEventListener('message', event => {
+    const data = JSON.parse(event.data);
+    const now = performance.now();
+    if (data.type === 'full') {
+      roomFull = true;
+      status.textContent = 'Комната заполнена · 2 / 2';
+    }
+    if (data.type === 'welcome') {
+      id = data.id;
+      cube.x = data.x;
+      cube.y = data.y;
+      history = [];
+      outbox = [];
+      remoteFrames = [];
+      hostCube = undefined;
+      lastSnapshot = undefined;
+      offset = undefined;
+      delay = 100;
+      sequence = 0;
+      status.textContent = 'В сети';
+      send({ type: 'ping', clientTime: now });
+    }
+    if (data.type === 'pong') push(report.rtts, now - data.clientTime);
+    if (data.type !== 'state' || id === undefined) return;
+    if (lastSnapshot) {
+      push(report.gaps, now - lastSnapshot.arrival);
+      report.missedSnapshots += Math.max(0, data.sequence - lastSnapshot.sequence - 1);
+    }
+    lastSnapshot = { sequence: data.sequence, arrival: now };
+    const transit = now - data.time;
+    offset = Math.min(transit, (offset ?? transit) + .09);
+    delay = Math.min(350, Math.max(100 + transit - offset, delay - 1));
+    const own = data.cubes.find(peer => peer.id === id);
+    const other = data.cubes.find(peer => peer.id !== id);
+    status.textContent = `В сети · ${data.cubes.length} / 2`;
+    if (own) {
+      hostCube = own;
+      history = history.filter(command => command.id > own.ack);
+      const predicted = {};
+      replay(predicted, own, history);
+      const delta = Math.hypot(cube.x - predicted.x, cube.y - predicted.y);
+      if (delta > 2) report.corrections++;
+      report.maxCorrection = Math.max(report.maxCorrection, delta);
+      if (get('self').value === 'reconcile') Object.assign(cube, predicted);
+    }
+    if (!other || remoteFrames.at(-1)?.id !== other.id) remoteFrames.length = 0;
+    if (other) push(remoteFrames, { ...other, time: data.time });
+  });
+  socket.addEventListener('close', () => {
+    if (roomFull) return;
+    report.disconnects++;
+    id = undefined;
+    keys.clear();
+    remoteFrames = [];
+    hostCube = undefined;
+    status.textContent = 'Связь потеряна · повтор…';
+    setTimeout(connect, 1500);
+  });
+}
+connect();
+
+function readInput() {
+  return [
+    Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')),
+    Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp')),
+  ];
+}
+
+window.addEventListener('keydown', event => {
+  if (!controlKeys.has(event.code) || event.target instanceof HTMLSelectElement) return;
+  keys.add(event.code);
+  event.preventDefault();
+});
+window.addEventListener('keyup', event => keys.delete(event.code));
+window.addEventListener('blur', () => keys.clear());
+document.addEventListener('visibilitychange', () => keys.clear());
+get('self').addEventListener('change', () => get('field').focus({ preventScroll: true }));
+get('reset').addEventListener('click', resetReport);
+get('export').addEventListener('click', () => {
+  const output = {
+    mode: get('self').value, smoothOpponent: get('smooth').checked, ...report,
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(output, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'apex-net-lab.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+setInterval(() => {
+  send({ type: 'ping', clientTime: performance.now() });
+}, 700);
+
+function opponent(now) {
+  if (!remoteFrames.length) return null;
+  const at = now - offset - delay;
+  while (remoteFrames.length > 2 && remoteFrames[1].time <= at) remoteFrames.shift();
+  if (!get('smooth').checked) return remoteFrames.at(-1);
+  const [a, b] = remoteFrames;
+  if (!b) return a;
+  const fraction = Math.max(0, Math.min(1, (at - a.time) / (b.time - a.time)));
+  return { x: a.x + fraction * (b.x - a.x), y: a.y + fraction * (b.y - a.y) };
+}
+
+function draw(player, color, outline = false) {
+  if (!player) return;
+  const x = player.x - size / 2;
+  const y = player.y - size / 2;
+  if (outline) {
+    ctx.strokeStyle = color;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(x - 2, y - 2, size + 4, size + 4);
+    ctx.setLineDash([]);
+  } else {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, size, size);
+  }
+}
+
+function paint(now) {
+  ctx.fillStyle = '#141e25';
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = '#25343d';
+  ctx.beginPath();
+  for (let x = 40; x < width; x += 40) { ctx.moveTo(x, 0); ctx.lineTo(x, height); }
+  for (let y = 40; y < height; y += 40) { ctx.moveTo(0, y); ctx.lineTo(width, y); }
+  ctx.stroke();
+  draw(opponent(now), '#5ad7d3');
+  draw(get('self').value === 'server' ? hostCube : cube, '#ff9053');
+  draw(hostCube, '#f4ccae', true);
+}
+
+const ms = value => Number.isFinite(value) ? `${Math.round(value)} мс` : '—';
+const max = values => values.length ? Math.max(...values) : undefined;
+const percentile = values => {
+  if (!values.length) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.ceil(sorted.length * .95) - 1];
+};
+
+function showMetrics() {
+  get('rtt').textContent = `${ms(report.rtts.at(-1))} / ${ms(percentile(report.rtts))}`;
+  get('gaps').textContent = `${ms(report.gaps.at(-1))} / ${ms(max(report.gaps))}`;
+  get('pending').textContent = history.length;
+  get('corrections').textContent = `${report.corrections} / ${report.maxCorrection.toFixed(1)} px`;
+  get('loss').textContent = `${report.disconnects} / ${report.missedSnapshots}`;
+  const recent = report.intervals.slice(-60);
+  get('fps').textContent = recent.length ? Math.round(recent.length * 1000 / recent.reduce((a, b) => a + b, 0)) : '—';
+}
+
+let previous = performance.now();
+let accumulator = 0;
+let lastFlush = 0;
+let lastMetrics = 0;
+function frame(now) {
+  const elapsed = Math.max(0, now - previous);
+  previous = now;
+  if (!document.hidden) {
+    if (elapsed > 0 && elapsed < 2000) push(report.intervals, elapsed);
+    accumulator += Math.min(elapsed, 100);
+    while (accumulator >= tickMs) {
+      const input = readInput();
+      move(cube, input);
+      if (id !== undefined) {
+        const command = { id: ++sequence, input };
+        history.push(command);
+        outbox.push(command);
+        if (history.length > 240) history.shift();
+        if (outbox.length > 240) outbox.shift();
+      }
+      accumulator -= tickMs;
+    }
+    if (now - lastFlush >= 28) { flush(); lastFlush = now; }
+    paint(now);
+    if (now - lastMetrics >= 200) { showMetrics(); lastMetrics = now; }
+  } else accumulator = 0;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
