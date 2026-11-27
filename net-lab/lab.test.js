@@ -93,3 +93,20 @@ test('a delayed burst finishes without subsequent input', { timeout: 5000 }, asy
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('health reports a blocked event loop', { timeout: 5000 }, async () => {
+  const server = createLab();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const url = `http://127.0.0.1:${server.address().port}/health`;
+  try {
+    await new Promise(resolve => setTimeout(resolve, 90));
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 145);
+    await new Promise(resolve => setTimeout(resolve, 820));
+    const { loop } = await fetch(url).then(response => response.json());
+    assert.ok(loop.max >= 100, JSON.stringify(loop));
+    assert.ok(loop.p95 < loop.max);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});

@@ -16,12 +16,14 @@ let sequence = 0;
 let lastSnapshot;
 let offset;
 let delay;
+let serverLoop;
+let serverGap;
 let serverDroppedBaseline = 0;
 let report;
 
 function resetReport() {
   serverDroppedBaseline = hostCube?.dropped ?? 0;
-  report = { rtts: [], gaps: [], corrections: 0, maxCorrection: 0, disconnects: 0, missedSnapshots: 0, intervals: [], delivery: [], droppedOutbound: 0, droppedServer: 0 };
+  report = { rtts: [], gaps: [], serverGaps: [], corrections: 0, maxCorrection: 0, disconnects: 0, missedSnapshots: 0, intervals: [], delivery: [], droppedOutbound: 0, droppedServer: 0 };
 }
 resetReport();
 
@@ -60,6 +62,8 @@ function connect() {
       hostCube = undefined;
       serverDroppedBaseline = 0;
       lastSnapshot = undefined;
+      serverLoop = undefined;
+      serverGap = undefined;
       offset = undefined;
       delay = 100;
       sequence = 0;
@@ -70,9 +74,12 @@ function connect() {
     if (data.type !== 'state' || id === undefined) return;
     if (lastSnapshot) {
       push(report.gaps, now - lastSnapshot.arrival);
+      serverGap = data.time - lastSnapshot.time;
+      push(report.serverGaps, serverGap);
       report.missedSnapshots += Math.max(0, data.sequence - lastSnapshot.sequence - 1);
     }
-    lastSnapshot = { sequence: data.sequence, arrival: now };
+    lastSnapshot = { sequence: data.sequence, arrival: now, time: data.time };
+    serverLoop = data.loop;
     const transit = now - data.time;
     offset = Math.min(transit, (offset ?? transit) + .09);
     delay = Math.min(350, Math.max(100 + transit - offset, delay - 1));
@@ -197,7 +204,12 @@ function showMetrics(now) {
   const snapshotAge = lastSnapshot ? now - lastSnapshot.arrival : null;
   const ackAge = history.length ? now - history[0].time : 0;
   const serverQueue = hostCube?.queued ?? null;
-  push(report.delivery, { snapshotAge, ackAge, serverQueue, outbound: outbox.length });
+  const serverQueueWait = hostCube?.queueWait ?? null;
+  push(report.delivery, { snapshotAge, ackAge, serverQueue, outbound: outbox.length,
+    serverLoop: serverLoop ?? null, serverGap: serverGap ?? null, serverQueueWait });
+  get('loop').textContent = serverLoop ? `${ms(serverLoop.p95)} / ${ms(serverLoop.max)} · ${serverLoop.utilization}%` : '—';
+  get('server-gaps').textContent = `${ms(serverGap)} / ${ms(max(report.serverGaps))}`;
+  get('server-queue-wait').textContent = serverQueueWait === null ? '—' : ms(serverQueueWait);
   get('delivery').textContent = `${snapshotAge === null ? '—' : ms(snapshotAge)} / ${ms(ackAge)}`;
   get('queues').textContent = `${outbox.length} / ${serverQueue ?? '—'}`;
   get('dropped').textContent = `${report.droppedOutbound} / ${report.droppedServer}`;
