@@ -1,5 +1,6 @@
 import { course } from './course.js';
 import { applyVehicleState } from './network-state.js';
+import { PoseSmoothing, poseOf } from './network-smoothing.js';
 
 const fields = ['vx', 'vz', 'yaw', 'steer', 'selectedGear', 'shiftTime', 'pitchRate', 'rollRate'];
 export const commandBatch = 16;
@@ -48,6 +49,7 @@ export function restoreState(vehicle, state) {
 
 export class LocalPrediction {
   constructor() {
+    this.smoothing = new PoseSmoothing();
     this.reset();
   }
 
@@ -56,13 +58,13 @@ export class LocalPrediction {
     this.acknowledged = 0;
     this.history = [];
     this.sent = 0;
-    this.correction = { x: 0, z: 0, heading: 0 };
+    this.smoothing.clear();
   }
 
   suspend() {
     this.history.length = 0;
     this.sent = this.sequence;
-    this.correction = { x: 0, z: 0, heading: 0 };
+    this.smoothing.clear();
   }
 
   step(vehicle, input, transmission, stability, shift) {
@@ -79,33 +81,22 @@ export class LocalPrediction {
     this.sent = batch.at(-1).sequence;
   }
 
-  reconcile(vehicle, state, spawned) {
+  reconcile(vehicle, state, spawned, now) {
     if (state.inputAck < this.acknowledged) return;
     this.acknowledged = state.inputAck;
     this.history = this.history.filter(entry => entry.sequence > state.inputAck);
-    const old = { x: vehicle.x, z: vehicle.z, heading: vehicle.heading };
+    const old = poseOf(vehicle);
+    const displayed = this.smoothing.poseAt(vehicle, now);
     restoreState(vehicle, state);
     for (const entry of this.history) stepCommand(vehicle, entry.command);
-    const dx = old.x - vehicle.x;
-    const dz = old.z - vehicle.z;
-    const turn = old.heading - vehicle.heading;
-    const heading = Math.atan2(Math.sin(turn), Math.cos(turn));
-    const x = this.correction.x + dx;
-    const z = this.correction.z + dz;
-    if (spawned || Math.hypot(x, z) > 2.5 || Math.abs(this.correction.heading + heading) > .6) {
-      this.correction = { x: 0, z: 0, heading: 0 };
-    } else {
-      this.correction = { x, z, heading: this.correction.heading + heading };
+    if (spawned) this.smoothing.clear();
+    else if (Math.hypot(old.x - vehicle.x, old.z - vehicle.z) > .001 ||
+        Math.abs(Math.sin((old.heading - vehicle.heading) / 2)) > .0005) {
+      this.smoothing.retarget(displayed, vehicle, now);
     }
   }
 
-  renderPose(vehicle, dt) {
-    const decay = Math.exp(-dt * 10);
-    for (const key of ['x', 'z', 'heading']) this.correction[key] *= decay;
-    return Object.assign(Object.create(vehicle), {
-      x: vehicle.x + this.correction.x,
-      z: vehicle.z + this.correction.z,
-      heading: vehicle.heading + this.correction.heading,
-    });
+  renderPose(vehicle, now) {
+    return Object.assign(Object.create(vehicle), this.smoothing.poseAt(vehicle, now));
   }
 }

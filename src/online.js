@@ -1,7 +1,8 @@
 import { cars, compounds, Vehicle } from './physics.js';
-import { applyVehicleState, gridSpawn, protocolVersion, sampleVehicleState } from './network-state.js';
-import { SnapshotTimeline, trimSnapshots } from './snapshot-timeline.js';
+import { applyVehicleState, gridSpawn, protocolVersion } from './network-state.js';
+import { SnapshotTimeline } from './snapshot-timeline.js';
 import { LocalPrediction } from './prediction.js';
+import { drawRemote, PoseSmoothing } from './network-smoothing.js';
 
 function websocketUrl(address) {
   const entered = address.trim();
@@ -23,18 +24,6 @@ function websocketUrl(address) {
 function record(frames, time, state) {
   frames.push({ time, state });
   if (frames.length > 24) frames.shift();
-}
-
-function drawSnapshot(vehicle, frames, at) {
-  if (!frames.length) return;
-  trimSnapshots(frames, at);
-  const [first, next] = frames;
-  if (!next) {
-    applyVehicleState(vehicle, first.state, 1);
-    return;
-  }
-  const mix = Math.max(0, Math.min(1, (at - first.time) / (next.time - first.time)));
-  sampleVehicleState(vehicle, first.state, next.state, mix);
 }
 
 export class OnlineSession {
@@ -141,7 +130,11 @@ export class OnlineSession {
     this.visible = visible;
     this.timeline.reset();
     this.prediction.suspend();
-    for (const peer of this.peers.values()) peer.frames.length = 0;
+    for (const peer of this.peers.values()) {
+      peer.frames.length = 0;
+      peer.forecastFrom = undefined;
+      peer.smoothing.clear();
+    }
     this.lastSent = -Infinity;
     if (this.connected) this.send('presence', { visible });
   }
@@ -175,7 +168,7 @@ export class OnlineSession {
         front: state.front, rear: state.rear,
       });
       applyVehicleState(vehicle, state, 1);
-      this.peers.set(state.id, { vehicle, target: state, frames: [{ time, state }] });
+      this.peers.set(state.id, { vehicle, target: state, frames: [{ time, state }], smoothing: new PoseSmoothing() });
     }
     for (const id of this.peers.keys()) {
       if (!seen.has(id)) this.peers.delete(id);
@@ -219,11 +212,11 @@ export class OnlineSession {
   interpolate(vehicle, now) {
     const at = this.timeline.advance(now);
     if (at !== undefined) {
-      for (const peer of this.peers.values()) drawSnapshot(peer.vehicle, peer.frames, at);
+      for (const peer of this.peers.values()) drawRemote(peer, at, now);
     }
     if (!this.self || this.self === this.appliedSelf) return false;
     const spawned = this.waitingForSpawn;
-    this.prediction.reconcile(vehicle, this.self, spawned);
+    this.prediction.reconcile(vehicle, this.self, spawned, now);
     this.appliedSelf = this.self;
     this.waitingForSpawn = false;
     return spawned;

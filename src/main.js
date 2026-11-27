@@ -687,7 +687,7 @@ function frame(now) {
   }
   if (running && notice > 0 && (notice -= dt) <= 0) message.hidden = true;
   audio.update(vehicle, running);
-  const renderVehicle = online.connected ? online.prediction.renderPose(vehicle, dt) : vehicle;
+  const renderVehicle = online.connected ? online.prediction.renderPose(vehicle, now) : vehicle;
   view?.draw(renderVehicle, cockpit, running && vehicle.braking, dt,
     running || online.connected || now < lookSettlesUntil,
     rival, online.peers, cameraLook);
