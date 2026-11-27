@@ -6,6 +6,7 @@ import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
 import { cars, compounds, stepTime, Vehicle } from './src/physics.js';
 import { course } from './src/course.js';
+import { commandBatch, decodeCommand, maxPending, physicsState, stepCommand } from './src/prediction.js';
 import { resolveVehicleContact, vehicleContact } from './src/vehicle-contact.js';
 import { gridSpawn, neutralInput, playerLimit, protocolVersion, vehicleState } from './src/network-state.js';
 
@@ -84,9 +85,9 @@ wsServer.on('connection', socket => {
   const slots = new Set(Array.from(players.values(), peer => peer.slot));
   const slot = Array.from({ length: playerLimit }, (_, i) => i).find(i => !slots.has(i));
   const peer = {
-    socket, slot, id: nextId++, input: neutralInput, visible: true,
+    socket, slot, id: nextId++, visible: true, queue: [], inputAck: 0, receivedInput: 0,
     pendingSnapshots: [], lastPong: performance.now(),
-    active: false, revision: 0, lastInput: 0, windowStart: performance.now(), count: 0,
+    revision: 0, lastInput: 0, windowStart: performance.now(), count: 0,
   };
   players.set(peer.id, peer);
   send(socket, { type: 'welcome', protocol: protocolVersion, id: peer.id, slot, limit: playerLimit });
@@ -114,7 +115,8 @@ wsServer.on('connection', socket => {
       }
     } else if (message.type === 'presence') {
       peer.visible = message.visible === true;
-      peer.active = false;
+      peer.queue.length = 0;
+      peer.inputAck = peer.receivedInput;
       peer.pendingSnapshots.length = 0;
     } else if (message.type === 'setup') {
       if (!Number.isSafeInteger(message.revision) || message.revision <= peer.revision) return;
@@ -132,26 +134,20 @@ wsServer.on('connection', socket => {
         peer.vehicle.reset(gridSpawn((slot + offset) % playerLimit));
         if (!occupied.some(other => vehicleContact(peer.vehicle, other.vehicle))) break;
       }
-      peer.active = false;
-      peer.input = neutralInput;
-    } else if (peer.vehicle && message.revision === peer.revision) {
-      if (message.type === 'input') {
-        peer.lastInput = now;
-        peer.active = peer.visible && message.active === true;
-        peer.input = {
-          throttle: clamp(message.throttle, 0, 1), reverse: clamp(message.reverse, 0, 1),
-          steer: clamp(message.steer, -1, 1), handbrake: message.handbrake === true,
-        };
-      } else if (message.type === 'shift' && (message.direction === -1 || message.direction === 1)) {
-        peer.vehicle.shift(message.direction);
-      } else if (message.type === 'options') {
-        peer.vehicle.stability = message.stability !== false;
-        peer.vehicle.transmission = message.transmission === 'manual' ? 'manual' : 'auto';
-        if (peer.vehicle.transmission === 'auto' && peer.vehicle.selectedGear < 1) {
-          peer.vehicle.selectedGear = 1;
-          peer.vehicle.gear = 1;
-        }
-      }
+      peer.queue.length = 0;
+      peer.inputAck = 0;
+      peer.receivedInput = 0;
+      peer.lastInput = 0;
+    } else if (peer.visible && peer.vehicle && message.revision === peer.revision && message.type === 'input') {
+      const { first, steps } = message;
+      if (!Number.isSafeInteger(first) || !Array.isArray(steps) || !steps.length || steps.length > commandBatch ||
+          first <= peer.receivedInput || !Number.isSafeInteger(first + steps.length - 1)) return;
+      const commands = steps.map(decodeCommand);
+      if (commands.some(command => !command)) return;
+      commands.forEach((command, i) => peer.queue.push({ sequence: first + i, command }));
+      if (peer.queue.length > maxPending) peer.queue.splice(0, peer.queue.length - maxPending);
+      peer.receivedInput = first + steps.length - 1;
+      peer.lastInput = now;
     }
   });
 });
@@ -166,8 +162,13 @@ const simulation = setInterval(() => {
   const racers = [...players.values()].filter(peer => peer.vehicle);
   while (accumulator >= stepTime) {
     for (const peer of racers) {
-      const input = peer.active && now - peer.lastInput <= 500 ? peer.input : neutralInput;
-      peer.vehicle.step(input, course);
+      const next = peer.queue.shift();
+      if (next) {
+        stepCommand(peer.vehicle, next.command);
+        peer.inputAck = next.sequence;
+      } else if (!peer.visible || now - peer.lastInput > 350) {
+        peer.vehicle.step(neutralInput, course);
+      }
     }
     for (let pass = 0; pass < 2; pass++) {
       const touched = new Set();
@@ -195,7 +196,8 @@ const simulation = setInterval(() => {
   if (!players.size) return;
   const state = [...players.values()].filter(peer => peer.vehicle).map(peer => ({
     id: peer.id, slot: peer.slot, revision: peer.revision, car: peer.car, tire: peer.tire,
-    front: peer.front, rear: peer.rear, ...vehicleState(peer.vehicle),
+    front: peer.front, rear: peer.rear, inputAck: peer.inputAck,
+    physics: physicsState(peer.vehicle), ...vehicleState(peer.vehicle),
   }));
   const sequence = ++snapshotSequence;
   const snapshot = JSON.stringify({ type: 'state', sequence, time: Math.round(now), players: state });

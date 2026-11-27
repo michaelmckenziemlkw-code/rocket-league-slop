@@ -1,6 +1,7 @@
 import { cars, compounds, Vehicle } from './physics.js';
 import { applyVehicleState, gridSpawn, protocolVersion, sampleVehicleState } from './network-state.js';
 import { SnapshotTimeline, trimSnapshots } from './snapshot-timeline.js';
+import { LocalPrediction } from './prediction.js';
 
 function websocketUrl(address) {
   const entered = address.trim();
@@ -43,7 +44,7 @@ export class OnlineSession {
     this.retries = 0;
     this.visible = !document.hidden;
     this.timeline = new SnapshotTimeline();
-    this.selfFrames = [];
+    this.prediction = new LocalPrediction();
     this.peers = new Map();
     this.id = null;
     this.revision = 0;
@@ -93,9 +94,6 @@ export class OnlineSession {
           this.connectedAt = performance.now();
           this.send('presence', { visible: this.visible });
           this.onStatus('online');
-          this.keepalive = setInterval(() => {
-            if (this.lastInput) this.controls(performance.now(), this.lastInput.active, this.lastInput);
-          }, 160);
         } else if (message.type === 'state' && this.connected) {
           if (!Number.isSafeInteger(message.sequence) || !Number.isFinite(message.time)) {
             throw new Error('Invalid snapshot timestamp');
@@ -114,7 +112,6 @@ export class OnlineSession {
     socket.addEventListener('close', event => {
       if (socket !== this.socket) return;
       clearTimeout(this.timeout);
-      clearInterval(this.keepalive);
       const wasConnected = this.connected;
       const transient = !this.closeMessage && [1006, 1011, 1012, 1013].includes(event.code);
       if (wasConnected && performance.now() - this.connectedAt > 30000) this.retries = 0;
@@ -123,7 +120,7 @@ export class OnlineSession {
       this.id = null;
       this.self = null;
       this.peers.clear();
-      this.selfFrames.length = 0;
+      this.prediction.reset();
       this.timeline.reset();
       if (this.autoReconnect && transient && (wasConnected || retrying || event.code === 1012) && this.retries < 3) {
         const delay = 1000 * (2 ** this.retries++);
@@ -143,9 +140,8 @@ export class OnlineSession {
     if (this.visible === visible) return;
     this.visible = visible;
     this.timeline.reset();
-    this.selfFrames.length = 0;
+    this.prediction.suspend();
     for (const peer of this.peers.values()) peer.frames.length = 0;
-    this.lastInput = null;
     this.lastSent = -Infinity;
     if (this.connected) this.send('presence', { visible });
   }
@@ -161,8 +157,11 @@ export class OnlineSession {
       }
       if (state.id === this.id) {
         if (state.revision === this.revision) {
+          if (!Number.isSafeInteger(state.inputAck) || state.inputAck < 0 ||
+              !Array.isArray(state.physics) || state.physics.length !== 14 || !state.physics.every(Number.isFinite)) {
+            throw new Error('Invalid prediction state');
+          }
           this.self = state;
-          record(this.selfFrames, time, state);
         }
         continue;
       }
@@ -186,39 +185,47 @@ export class OnlineSession {
   send(type, data) {
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify({ type, revision: this.revision, ...data }));
+      return true;
     }
+    return false;
   }
 
   reset(setup) {
     this.revision++;
     this.self = null;
-    this.selfFrames.length = 0;
+    this.appliedSelf = null;
+    this.prediction.reset();
+    this.pendingShift = 0;
     this.waitingForSpawn = true;
-    this.lastInput = null;
     this.lastSent = -Infinity;
     this.send('setup', setup);
   }
 
-  controls(now, active, input) {
-    if (!this.visible || this.socket?.bufferedAmount > 16384) return;
-    const value = { active, ...input };
-    const changed = Object.keys(value).some(key => value[key] !== this.lastInput?.[key]);
-    const since = now - this.lastSent;
-    if (active === this.lastInput?.active && since < (changed ? 32 : 160)) return;
+  shift(direction) {
+    this.pendingShift = direction;
+  }
+
+  predict(vehicle, input, transmission, stability) {
+    this.prediction.step(vehicle, input, transmission, stability, this.pendingShift || 0);
+    this.pendingShift = 0;
+  }
+
+  flush(now) {
+    if (!this.visible || this.socket?.bufferedAmount > 16384 || now - this.lastSent < 32) return;
     this.lastSent = now;
-    this.lastInput = value;
-    this.send('input', value);
+    this.prediction.flush((first, steps) => this.send('input', { first, steps }));
   }
 
   interpolate(vehicle, now) {
     const at = this.timeline.advance(now);
-    if (at === undefined) return false;
-    const spawned = Boolean(this.self && this.waitingForSpawn);
-    if (this.selfFrames.length) {
-      drawSnapshot(vehicle, this.selfFrames, spawned ? this.selfFrames[0].time : at);
-      this.waitingForSpawn = false;
+    if (at !== undefined) {
+      for (const peer of this.peers.values()) drawSnapshot(peer.vehicle, peer.frames, at);
     }
-    for (const peer of this.peers.values()) drawSnapshot(peer.vehicle, peer.frames, at);
+    if (!this.self || this.self === this.appliedSelf) return false;
+    const spawned = this.waitingForSpawn;
+    this.prediction.reconcile(vehicle, this.self, spawned);
+    this.appliedSelf = this.self;
+    this.waitingForSpawn = false;
     return spawned;
   }
 }

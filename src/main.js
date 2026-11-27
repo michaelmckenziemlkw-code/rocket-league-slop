@@ -407,7 +407,6 @@ document.querySelectorAll('.race-settings [data-mode]').forEach(button => button
     option.setAttribute('aria-pressed', option === button));
   get('gear-mode').textContent = transmission === 'auto' ? 'АВТО' : 'РУЧ.';
   get('touch-shift').hidden = transmission !== 'manual';
-  if (online.connected) online.send('options', { transmission, stability: tuning.stability });
 }));
 
 get('stability').addEventListener('click', () => {
@@ -415,7 +414,6 @@ get('stability').addEventListener('click', () => {
   vehicle.stability = tuning.stability;
   get('stability').textContent = tuning.stability ? 'Вкл.' : 'Выкл.';
   get('stability').setAttribute('aria-pressed', tuning.stability);
-  if (online.connected) online.send('options', { transmission, stability: tuning.stability });
 });
 
 document.querySelectorAll('[data-track]').forEach(button => button.addEventListener('click', () => {
@@ -441,7 +439,7 @@ document.querySelectorAll('[data-difficulty]').forEach(button => button.addEvent
 
 function shift(direction) {
   if (mode !== 'running' && mode !== 'countdown') return;
-  if (online.connected) online.send('shift', { direction });
+  if (online.connected) online.shift(direction);
   else vehicle.shift(direction);
 }
 
@@ -484,7 +482,6 @@ window.addEventListener('keydown', (event) => {
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 window.addEventListener('blur', () => {
   keys.clear();
-  if (online.connected) online.controls(performance.now(), false, neutralInput);
   if (!online.connected && (mode === 'running' || mode === 'countdown')) togglePause();
 });
 document.addEventListener('visibilitychange', () => {
@@ -664,15 +661,19 @@ function frame(now) {
   }
   const running = mode === 'running';
   if (online.connected) {
-    accumulator = 0;
-    online.controls(now, running, input);
     if (online.interpolate(vehicle, now)) {
       const { point } = nearest(vehicle.x, vehicle.z);
       previousSample = point.index;
       progress = sampleDelta(point.index, start.index);
       view?.snap();
     }
-    if (running && online.self) updateLap(dt);
+    accumulator += dt;
+    while (accumulator >= stepTime) {
+      online.predict(vehicle, running ? input : neutralInput, transmission, tuning.stability);
+      if (running) updateLap(stepTime);
+      accumulator -= stepTime;
+    }
+    online.flush(now);
   } else if (running) {
     accumulator += dt;
     while (accumulator >= stepTime) {
@@ -686,7 +687,8 @@ function frame(now) {
   }
   if (running && notice > 0 && (notice -= dt) <= 0) message.hidden = true;
   audio.update(vehicle, running);
-  view?.draw(vehicle, cockpit, running && vehicle.braking, dt,
+  const renderVehicle = online.connected ? online.prediction.renderPose(vehicle, dt) : vehicle;
+  view?.draw(renderVehicle, cockpit, running && vehicle.braking, dt,
     running || online.connected || now < lookSettlesUntil,
     rival, online.peers, cameraLook);
   if ((hudWait -= dt) <= 0) {
