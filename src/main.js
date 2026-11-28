@@ -21,7 +21,7 @@ import gamepadIcon from 'lucide/icons/gamepad-2.svg?raw';
 import mountainIcon from 'lucide/icons/mountain.svg?raw';
 import leftIcon from 'lucide/icons/chevron-left.svg?raw';
 import rightIcon from 'lucide/icons/chevron-right.svg?raw';
-import { cars, compounds, stepTime, Vehicle } from './physics.js';
+import { cars, compounds, maxSteerAngle, stepTime, Vehicle } from './physics.js';
 import { course, finish, finishOffset, lapLength, nearest, samples, selectTrack, start, trackBounds, trackId, tracks } from './course.js';
 import { carImages, createView } from './scene.js';
 import { difficultyOptions, sampleDelta } from './rival.js';
@@ -31,6 +31,8 @@ import { actions, Bindings, steeringCurve } from './bindings.js';
 import { drivingMode, modes, selectMode } from './arcade.js';
 import { OnlineSession } from './online.js';
 import { gridSpawn, neutralInput, raceCountdownMs } from './network-state.js';
+import { enableSpeedometerPositioning } from './speedometer-position.js';
+import { SpinDetector } from './spin-detector.js';
 
 const app = document.querySelector('#app');
 const autoOnline = document.querySelector('meta[name="apex-online"]')?.content === 'same-origin';
@@ -52,9 +54,9 @@ const botLevels = ['easy', 'medium', 'hard'];
 let botCar = cars.length - 1;
 let botLevel = 'medium';
 const minimapControls = [
-  { key: 'minimapWindowed', label: 'Размер в окне', min: 60, max: 160, initial: 100, property: '--minimap-windowed' },
-  { key: 'minimapFullscreen', label: 'Размер на весь экран', min: 60, max: 160, initial: 100, property: '--minimap-fullscreen' },
-  { key: 'minimapTransparency', label: 'Прозрачность', min: 0, max: 100, initial: 0, property: '--minimap-opacity' },
+  { key: 'minimapWindowed', label: 'Размер в окне', min: 60, max: 300, initial: 100, property: '--minimap-windowed' },
+  { key: 'minimapFullscreen', label: 'Размер на весь экран', min: 60, max: 300, initial: 100, property: '--minimap-fullscreen' },
+  { key: 'minimapTransparency', label: 'Прозрачность фона', min: 0, max: 100, initial: 0, property: '--minimap-background-opacity' },
 ];
 const playerSettingsKey = 'apex-player-settings';
 
@@ -108,6 +110,7 @@ app.innerHTML = `
             <button type="button" id="fullscreen" title="Полноэкранный режим" aria-label="Полноэкранный режим">${icon(expandIcon)}</button>
           </div>
         </div>
+        <div class="spin-indicator" id="spin-indicator" aria-hidden="true" hidden></div>
         <aside class="race-results" id="race-results" aria-label="Результаты заезда" hidden>
           <h2>Финиш</h2>
           <ol id="finish-order" aria-live="polite"></ol>
@@ -115,10 +118,6 @@ app.innerHTML = `
         <div id="race-message" class="race-message" aria-live="polite" hidden></div>
         <div id="graphics-error" class="race-message" hidden>Для запуска 3D-трассы включите WebGL в браузере.</div>
         <div class="hud-bottom">
-          <div class="speedometer">
-            <div class="rpm" id="rpm" aria-hidden="true">${Array.from({ length: 24 }, (_, i) => `<i class="${i > 19 ? 'redline' : ''}"></i>`).join('')}</div>
-            <div class="speed-row"><div class="speed-value"><strong id="speed">000</strong> <span>КМ/Ч</span></div><div class="gear"><span id="gear-mode">АВТО</span><strong id="gear">N</strong></div></div>
-          </div>
           <div class="boost-hud" id="boost-hud" hidden>БУСТ <strong id="boost-level">100</strong></div>
           <div class="minimap" aria-label="Карта трассы">
             <svg viewBox="0 0 116 104" role="img" aria-label="Положение автомобиля на трассе">
@@ -128,6 +127,19 @@ app.innerHTML = `
               <circle id="map-dot" r="3.6"/>
             </svg>
             <span id="map-label">BLACKRIDGE</span>
+          </div>
+        </div>
+        <div class="speedometer" id="speedometer" role="group" tabindex="0" aria-label="Приборы. Перетащи мышью или перемещай стрелками" title="Перетащи приборы">
+          <div>
+            <div class="rpm" id="rpm" aria-hidden="true">${Array.from({ length: 24 }, (_, i) => `<i class="${i > 19 ? 'redline' : ''}"></i>`).join('')}</div>
+            <div class="speed-row"><div class="speed-value"><strong id="speed">000</strong> <span>КМ/Ч</span></div><div class="gear"><span id="gear-mode">АВТО</span><strong id="gear">N</strong></div></div>
+          </div>
+          <div class="driving-meters">
+            <div class="steering-meter" id="steering-meter" role="meter" aria-label="Поворот передних колёс" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0"></div>
+            <div class="pedal-meters">
+              <div class="pedal-meter brake-meter" id="brake-meter" role="meter" aria-label="Педаль тормоза" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><span aria-hidden="true">Т</span></div>
+              <div class="pedal-meter gas-meter" id="gas-meter" role="meter" aria-label="Педаль газа" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><span aria-hidden="true">Г</span></div>
+            </div>
           </div>
         </div>
         <div class="touch-shift" id="touch-shift" hidden><button type="button" data-shift="-1" aria-label="Понизить передачу">−</button><button type="button" data-shift="1" aria-label="Повысить передачу">+</button></div>
@@ -159,11 +171,9 @@ app.innerHTML = `
                   `<button type="button" data-rules="${id}" aria-pressed="${id === drivingMode}">${label}</button>`).join('')}</div>
               </div>
               <div class="room-settings" id="room-settings" hidden>
-                <div class="subheading"><span id="room-leader"></span></div>
                 <div class="room-buttons">
                   <button class="small-toggle" type="button" id="bot-open" aria-haspopup="dialog" aria-controls="bot-dialog">Управление ботами</button>
                 </div>
-                <div class="room-buttons" id="room-players"></div>
               </div>
             </section>
             <section class="pause-settings race-settings" id="pause-car" aria-labelledby="pause-car-title">
@@ -196,6 +206,9 @@ app.innerHTML = `
                     <label for="${key}">${label}</label><output id="${key}-value" for="${key}">${initial}%</output>
                     <input id="${key}" type="range" min="${min}" max="${max}" step="5" value="${initial}">
                   </div>`).join('')}</div>
+              </div>
+              <div>
+                <button type="button" class="small-toggle" id="speedometer-reset">Вернуть спидометр вниз</button>
               </div>
               <div>
                 <div class="subheading"><h4>ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ</h4></div>
@@ -253,7 +266,6 @@ app.innerHTML = `
             </section>
             <section aria-labelledby="bot-roster-title">
               <div class="bot-roster-heading"><h3 id="bot-roster-title">Боты в заезде</h3><span id="bot-count" role="status"></span></div>
-              <p class="bot-note" id="bot-permissions" hidden>Состав меняет ведущий лобби.</p>
               <p class="bot-note" id="bot-empty">Ботов пока нет.</p>
               <ul id="bot-list"></ul>
             </section>
@@ -323,10 +335,18 @@ app.innerHTML = `
 
 const get = (id) => document.getElementById(id);
 const viewport = get('viewport');
+const spinIndicator = get('spin-indicator');
+const spinDetector = new SpinDetector();
+let spinIndicatorUntil = 0;
+enableSpeedometerPositioning(viewport, get('speedometer'), get('speedometer-reset'), playerSettings.speedometerPosition,
+  position => savePlayerSettings({ speedometerPosition: position }));
 const startButton = get('start');
 const menuToggle = get('menu-toggle');
 const message = get('race-message');
 const rpmBars = [...get('rpm').children];
+const brakeMeter = get('brake-meter');
+const gasMeter = get('gas-meter');
+const steeringMeter = get('steering-meter');
 const loadBars = [...get('loads').children];
 const carButtons = [...document.querySelectorAll('[data-car]')];
 const tireButtons = [...document.querySelectorAll('[data-tire]')];
@@ -419,7 +439,6 @@ function loadBest() {
 
 function updateStartButton() {
   const onlineRace = online.connected;
-  const leading = online.lobby?.leader === online.id;
   const starting = mode === 'countdown' || (mode === 'paused' && pausedFrom === 'countdown');
   const action = onlineRace ? [playIcon, 'НАЧАТЬ ЗАЕЗД'] : {
     ready: [playIcon, 'НАЧАТЬ ЗАЕЗД'],
@@ -428,9 +447,8 @@ function updateStartButton() {
     paused: [playIcon, 'ПРОДОЛЖИТЬ'],
   }[mode];
   startButton.innerHTML = `${icon(action[0])} <span>${action[1]}</span> ${icon(arrowIcon)}`;
-  startButton.disabled = !view || (onlineRace ? !leading || starting : autoOnline && !hasJoinedOnline);
+  startButton.disabled = !view || (onlineRace ? starting : autoOnline && !hasJoinedOnline);
   const restart = get('restart');
-  restart.hidden = onlineRace && !leading;
   restart.disabled = onlineRace && starting;
   const label = onlineRace ? 'Начать заезд' : 'Перезапуск';
   restart.innerHTML = icon(onlineRace ? playIcon : rotateIcon);
@@ -454,6 +472,9 @@ function updateMode(next) {
 
 function reset(next = online.connected || mode === 'paused' ? mode : 'ready') {
   bindingEdit = null;
+  spinDetector.reset();
+  spinIndicator.hidden = true;
+  spinIndicatorUntil = 0;
   const spawn = online.connected ? gridSpawn(online.slot) : start;
   vehicle.reset(spawn);
   online.reset({ car: carIndex, tire: tireIndex, front: tuning.front, rear: tuning.rear });
@@ -503,9 +524,7 @@ function updateSettings(track, rules, restart = true) {
     }
     if (restart) reset();
   }
-  const canEdit = !online.connected || online.lobby?.leader === online.id;
   document.querySelectorAll('[data-course], [data-rules]').forEach(button => {
-    button.disabled = !canEdit;
     button.setAttribute('aria-pressed', (button.dataset.course ?? button.dataset.rules) ===
       (button.dataset.course ? trackId : drivingMode));
   });
@@ -538,14 +557,7 @@ function updateLobby(lobby) {
   }
   updateStartButton();
   updateFinishOrder(lobby.finishOrder);
-  const canEdit = lobby.leader === online.id;
-  get('room-leader').textContent = canEdit ? 'Ты ведущий' : `Ведущий · игрок ${lobby.leader}`;
-  updateBotDialog(lobby, canEdit);
-  const players = get('room-players');
-  players.replaceChildren();
-  if (canEdit) for (const id of lobby.players) {
-    if (id !== online.id) players.append(roomButton(`Передать лидерство игроку ${id}`, 'leader', id));
-  }
+  updateBotDialog(lobby);
 }
 
 function updateFinishOrder(entries) {
@@ -563,18 +575,15 @@ function updateFinishOrder(entries) {
   get('finish-order').replaceChildren(...rows);
 }
 
-function updateBotDialog(lobby, canEdit) {
+function updateBotDialog(lobby) {
   const list = get('bot-list');
-  const setup = get('bot-setup');
   const add = get('bot-add');
   const counter = get('bot-count');
   const focused = document.activeElement;
   const hadFocus = botDialog.contains(focused);
   const focusedBot = focused?.dataset.removeBot;
   const botLimit = Math.min(lobby.maxBots, online.limit - lobby.players.length);
-  setup.hidden = !canEdit;
-  get('bot-permissions').hidden = canEdit;
-  add.disabled = !canEdit || lobby.bots.length >= botLimit;
+  add.disabled = lobby.bots.length >= botLimit;
   get('bot-empty').hidden = lobby.bots.length > 0;
   const count = `${lobby.bots.length} / ${botLimit}`;
   if (counter.textContent !== count) counter.textContent = count;
@@ -586,31 +595,22 @@ function updateBotDialog(lobby, canEdit) {
     name.textContent = cars[bot.car]?.name ?? `Бот ${bot.id}`;
     detail.textContent = `Бот ${bot.id} · ${difficultyOptions[bot.difficulty]}`;
     name.append(detail);
-    row.append(name);
-    if (canEdit) {
-      const remove = roomButton('Убрать', 'remove-bot', bot.id);
-      remove.dataset.removeBot = bot.id;
-      remove.setAttribute('aria-label', `Убрать бота ${bot.id} (${cars[bot.car]?.name ?? 'машина не указана'})`);
-      row.append(remove);
-    }
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'small-toggle';
+    remove.textContent = 'Убрать';
+    remove.dataset.removeBot = bot.id;
+    remove.setAttribute('aria-label', `Убрать бота ${bot.id} (${cars[bot.car]?.name ?? 'машина не указана'})`);
+    remove.addEventListener('click', () => online.send('lobby', { action: 'remove-bot', target: bot.id }));
+    row.append(name, remove);
     rows.push(row);
   }
   list.replaceChildren(...rows);
-  if (botDialog.open && hadFocus &&
-      (!botDialog.contains(document.activeElement) || focused.disabled || (!canEdit && setup.contains(focused)))) {
+  if (botDialog.open && hadFocus && (!botDialog.contains(document.activeElement) || focused.disabled)) {
     const nextRemove = focusedBot && (list.querySelector(`[data-remove-bot="${focusedBot}"]`) ?? list.querySelector('[data-remove-bot]'));
-    const fallback = canEdit && !add.disabled ? add : get('bot-close');
+    const fallback = add.disabled ? get('bot-close') : add;
     (nextRemove || fallback).focus({ preventScroll: true });
   }
-}
-
-function roomButton(label, action, target) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'small-toggle';
-  button.textContent = label;
-  button.addEventListener('click', () => online.send('lobby', { action, target }));
-  return button;
 }
 
 document.querySelectorAll('[data-course], [data-rules]').forEach(button => button.addEventListener('click', () => {
@@ -1189,7 +1189,14 @@ function updatePeerMap() {
   }
 }
 
-function updateHud() {
+function updateMeter(meter, value) {
+  const percent = String(Math.round(value * 100));
+  if (meter.getAttribute('aria-valuenow') === percent) return;
+  meter.setAttribute('aria-valuenow', percent);
+  meter.style.setProperty('--meter-level', `${percent}%`);
+}
+
+function updateHud(input = neutralInput) {
   const diagnostic = online.diagnostics?.latest;
   if (diagnostic) get('diagnostic-summary').textContent =
     `RTT ${diagnostic.rttMs ?? '—'} мс · С последнего снимка: ${diagnostic.snapshotAgeMs === null ? '—' : Math.round(diagnostic.snapshotAgeMs) + ' мс'}`;
@@ -1202,6 +1209,10 @@ function updateHud() {
   get('accel').textContent = (vehicle.ax / 9.81).toFixed(2);
   get('lateral').textContent = (Math.abs(vehicle.ay) / 9.81).toFixed(2);
   rpmBars.forEach((bar, i) => bar.classList.toggle('lit', i < vehicle.rpm / 7900 * rpmBars.length));
+  updateMeter(brakeMeter, input.reverse);
+  updateMeter(gasMeter, input.throttle);
+  const steer = (vehicle.wheels[0].angle + vehicle.wheels[1].angle) / (2 * (vehicle.spec.steerLock ?? maxSteerAngle));
+  updateMeter(steeringMeter, Math.max(-1, Math.min(1, steer)));
   vehicle.wheels.forEach((wheel, i) => {
     loadBars[i].querySelector('b').style.width = `${Math.min(100, wheel.load / (vehicle.spec.mass * 9.81 * .45) * 100)}%`;
     loadBars[i].title = `${Math.round(wheel.load)} Н · ${Math.round(wheel.grip * 100)}% сцепления`;
@@ -1298,7 +1309,13 @@ function frame(now) {
     accumulator += dt;
     while (accumulator >= stepTime) {
       vehicle.step(running ? input : neutralInput, course);
-      if (running) updateLap(stepTime);
+      if (running) {
+        updateLap(stepTime);
+        if (spinDetector.step(vehicle, stepTime)) {
+          spinIndicator.hidden = false;
+          spinIndicatorUntil = now + 1600;
+        }
+      }
       accumulator -= stepTime;
     }
   } else {
@@ -1309,6 +1326,10 @@ function frame(now) {
     online.publish(vehicle, now);
   }
   if (running && notice > 0 && (notice -= dt) <= 0) message.hidden = true;
+  if (spinIndicatorUntil && now >= spinIndicatorUntil) {
+    spinIndicator.hidden = true;
+    spinIndicatorUntil = 0;
+  }
   if (online.diagnostics) {
     online.sampleDiagnostics(now, frameMs, { track: trackId, mode: drivingMode, car: carIndex,
       speedKmh: Math.round(vehicle.speed * 3.6), revision: online.revision });
@@ -1319,7 +1340,7 @@ function frame(now) {
     online.peers, cameraLook);
   if ((hudWait -= dt) <= 0) {
     hudWait = .06;
-    updateHud();
+    updateHud(running ? input : neutralInput);
   }
   requestAnimationFrame(frame);
 }

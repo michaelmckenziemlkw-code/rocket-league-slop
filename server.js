@@ -83,7 +83,6 @@ const players = new Map();
 const bots = new Map();
 const maxBots = 6;
 const diagnostics = new ServerDiagnostics();
-let leader = null;
 let nextId = 1;
 let snapshotSequence = 0;
 let rulesRevision = 0;
@@ -102,7 +101,7 @@ function send(socket, data) {
 function lobbyState() {
   return {
     type: 'lobby', track: trackId, mode: drivingMode, rulesRevision, startsAt: race?.startsAt ?? null,
-    serverTime: performance.now(), leader, maxBots, finishOrder,
+    serverTime: performance.now(), maxBots, finishOrder,
     players: [...players.keys()],
     bots: [...bots.values()].map(({ id, car, difficulty }) => ({ id, car, difficulty })),
   };
@@ -151,8 +150,6 @@ function changeLobby(message) {
   } else if (message.action === 'remove-bot') {
     if (!bots.delete(message.target)) return;
     race?.remove(message.target);
-  } else if (message.action === 'leader' && players.has(message.target)) {
-    leader = message.target;
   } else if (message.action === 'track' || message.action === 'mode') {
     const changed = message.action === 'track'
       ? Object.hasOwn(tracks, message.value) && selectTrack(message.value)
@@ -185,7 +182,6 @@ wsServer.on('connection', socket => {
   };
   players.set(peer.id, peer);
   if (race?.startsAt > performance.now()) race.add(peer);
-  leader ??= peer.id;
   send(socket, { type: 'welcome', protocol: protocolVersion, id: peer.id, slot, limit: playerLimit, lobby: lobbyState(),
     diagnostics: { boot: diagnostics.boot, build: process.env.APEX_BUILD ?? null } });
   diagnostics.event('connected', { player: peer.id, track: trackId, mode: drivingMode });
@@ -194,7 +190,6 @@ wsServer.on('connection', socket => {
     diagnostics.event('closed', { player: peer.id, code });
     players.delete(peer.id);
     race?.remove(peer.id);
-    if (leader === peer.id) leader = players.keys().next().value ?? null;
     diagnostics.setEnabled([...players.values()].some(player => player.diagnostics));
     broadcastLobby();
   });
@@ -227,7 +222,7 @@ wsServer.on('connection', socket => {
         send(socket, { type: 'diagnostics', id: message.id, report: diagnostics.report(peer.id) });
       }
     } else if (message.type === 'lobby') {
-      if (peer.id === leader) changeLobby(message);
+      changeLobby(message);
     } else if (message.type === 'ack') {
       if (Number.isSafeInteger(message.sequence)) {
         peer.pendingSnapshots = peer.pendingSnapshots.filter(sequence => sequence > message.sequence);
