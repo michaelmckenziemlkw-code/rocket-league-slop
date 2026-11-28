@@ -51,6 +51,27 @@ const lapDistance = () => (lapLength / 1000).toFixed(2).replace('.', ',') + ' к
 const botLevels = ['easy', 'medium', 'hard'];
 let botCar = cars.length - 1;
 let botLevel = 'medium';
+const minimapControls = [
+  { key: 'minimapWindowed', label: 'Размер в окне', min: 60, max: 160, initial: 100, property: '--minimap-windowed' },
+  { key: 'minimapFullscreen', label: 'Размер на весь экран', min: 60, max: 160, initial: 100, property: '--minimap-fullscreen' },
+  { key: 'minimapTransparency', label: 'Прозрачность', min: 0, max: 100, initial: 0, property: '--minimap-opacity' },
+];
+const playerSettingsKey = 'apex-player-settings';
+
+function readPlayerSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(playerSettingsKey));
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) return saved;
+  } catch { /* Session only */ }
+  return {};
+}
+
+function savePlayerSettings(patch) {
+  try { localStorage.setItem(playerSettingsKey, JSON.stringify({ ...readPlayerSettings(), ...patch })); }
+  catch { /* Session only */ }
+}
+
+const playerSettings = readPlayerSettings();
 
 app.innerHTML = `
 <header class="topbar">
@@ -168,6 +189,14 @@ app.innerHTML = `
             </section>
             <section class="pause-settings race-settings" id="pause-game" aria-labelledby="pause-game-title">
               <h3 id="pause-game-title">Настройки игры</h3>
+              <div>
+                <div class="subheading"><h4>МИНИ-КАРТА</h4></div>
+                <div class="minimap-controls">${minimapControls.map(({ key, label, min, max, initial }) => `
+                  <div class="minimap-control">
+                    <label for="${key}">${label}</label><output id="${key}-value" for="${key}">${initial}%</output>
+                    <input id="${key}" type="range" min="${min}" max="${max}" step="5" value="${initial}">
+                  </div>`).join('')}</div>
+              </div>
               <div>
                 <div class="subheading"><h4>ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ</h4></div>
                 <div class="sensitivity">
@@ -307,6 +336,7 @@ const botDialog = get('bot-dialog');
 const dialogs = [botDialog, pauseMenu];
 const keys = new Set();
 const audio = new RaceAudio();
+audio.enabled = playerSettings.sound !== false;
 const gamepad = new GamepadInput();
 const online = new OnlineSession(updateConnection, autoOnline, updateLobby);
 const bindings = new Bindings();
@@ -322,7 +352,7 @@ try {
   const savedLookSpeed = Number(localStorage.getItem('apex-look-speed'));
   if (savedLookSpeed >= .25 && savedLookSpeed <= 3) lookSpeed = savedLookSpeed;
 } catch { /* Session-only setting */ }
-const tuning = { stability: false, front: 0, rear: 0 };
+const tuning = { stability: playerSettings.stability === true, front: 0, rear: 0 };
 const trackWidthKey = 'apex-track-width';
 const clampTrackWidth = offset => Math.max(-.15, Math.min(.15, offset));
 try {
@@ -331,13 +361,13 @@ try {
     if (Number.isFinite(saved?.[axle])) tuning[axle] = clampTrackWidth(saved[axle]);
   }
 } catch { /* Session-only setting */ }
-let transmission = 'auto';
+let transmission = playerSettings.transmission === 'manual' ? 'manual' : 'auto';
 let lastAudioGear = 1;
-let carIndex = 0;
-let tireIndex = 0;
-let vehicle = new Vehicle(cars[0], compounds[0], start);
+let carIndex = Math.max(0, cars.findIndex(car => car.name === playerSettings.car));
+let tireIndex = Math.max(0, compounds.findIndex(tire => tire.name === playerSettings.tire));
+let vehicle = new Vehicle(cars[carIndex], compounds[tireIndex], start, transmission, tuning);
 let view;
-let cockpit = false;
+let cockpit = playerSettings.cockpit === true;
 let mode = 'ready';
 let countdown = 0;
 let raceDeadline = null;
@@ -715,6 +745,11 @@ async function refreshVersion() {
 
 function changeCamera() {
   cockpit = !cockpit;
+  savePlayerSettings({ cockpit });
+  showCameraSetting();
+}
+
+function showCameraSetting() {
   viewport.classList.toggle('cockpit', cockpit);
   get('camera').querySelector('span').textContent = cockpit ? 'ИЗНУТРИ' : 'СЗАДИ';
   view?.snap();
@@ -750,10 +785,15 @@ function restartRace() {
   else if (mode === 'ready') reset('ready');
   else startRace();
 }
-get('sound').addEventListener('click', () => {
-  audio.setEnabled(!audio.enabled);
+function showSoundSetting() {
   get('sound').setAttribute('aria-pressed', audio.enabled);
   get('sound').innerHTML = icon(audio.enabled ? volumeIcon : muteIcon);
+}
+
+get('sound').addEventListener('click', () => {
+  audio.setEnabled(!audio.enabled);
+  savePlayerSettings({ sound: audio.enabled });
+  showSoundSetting();
 });
 get('camera').addEventListener('click', changeCamera);
 const fullscreenButton = get('fullscreen');
@@ -788,28 +828,44 @@ async function toggleFullscreen() {
 fullscreenButton.addEventListener('click', toggleFullscreen);
 document.addEventListener('fullscreenchange', updateFullscreenButton);
 updateFullscreenButton();
-carButtons.forEach((button, i) => button.addEventListener('click', () => chooseSetup(i, tireIndex)));
-tireButtons.forEach((button, i) => button.addEventListener('click', () => chooseSetup(carIndex, i)));
+carButtons.forEach((button, i) => button.addEventListener('click', () => {
+  chooseSetup(i, tireIndex);
+  savePlayerSettings({ car: cars[i].name });
+}));
+tireButtons.forEach((button, i) => button.addEventListener('click', () => {
+  chooseSetup(carIndex, i);
+  savePlayerSettings({ tire: compounds[i].name });
+}));
 
-document.querySelectorAll('.race-settings [data-mode]').forEach(button => button.addEventListener('click', () => {
+const transmissionButtons = [...get('pause-car').querySelectorAll('[data-mode]')];
+transmissionButtons.forEach(button => button.addEventListener('click', () => {
   transmission = button.dataset.mode;
   vehicle.transmission = transmission;
   if (transmission === 'auto' && vehicle.selectedGear < 1) {
     vehicle.selectedGear = 1;
     vehicle.gear = 1;
   }
-  document.querySelectorAll('.race-settings [data-mode]').forEach(option =>
-    option.setAttribute('aria-pressed', option === button));
+  savePlayerSettings({ transmission });
+  showTransmissionSetting();
+}));
+
+function showTransmissionSetting() {
+  transmissionButtons.forEach(option => option.setAttribute('aria-pressed', option.dataset.mode === transmission));
   get('gear-mode').textContent = transmission === 'auto' ? 'АВТО' : 'РУЧ.';
   get('touch-shift').hidden = transmission !== 'manual';
-}));
+}
 
 get('stability').addEventListener('click', () => {
   tuning.stability = !tuning.stability;
   vehicle.stability = tuning.stability;
+  savePlayerSettings({ stability: tuning.stability });
+  showStabilitySetting();
+});
+
+function showStabilitySetting() {
   get('stability').textContent = tuning.stability ? 'Вкл.' : 'Выкл.';
   get('stability').setAttribute('aria-pressed', tuning.stability);
-});
+}
 
 document.querySelectorAll('[data-track]').forEach(button => button.addEventListener('click', () => {
   const axle = button.dataset.track;
@@ -836,6 +892,23 @@ document.querySelectorAll('[data-look]').forEach(button => button.addEventListen
   showLookSpeed();
   try { localStorage.setItem('apex-look-speed', String(lookSpeed)); } catch { /* Session-only setting */ }
 }));
+
+for (const { key, initial, min, max, property } of minimapControls) {
+  const control = get(key);
+  const saved = playerSettings[key];
+  if (Number.isFinite(saved)) control.valueAsNumber = Math.min(max, Math.max(min, saved));
+  else control.valueAsNumber = initial;
+  function applyMinimapControl() {
+    const value = control.valueAsNumber;
+    const percentage = key === 'minimapTransparency' ? 100 - value : value;
+    viewport.style.setProperty(property, percentage / 100);
+    get(`${key}-value`).textContent = `${value}%`;
+    control.setAttribute('aria-valuetext', `${value}%`);
+  }
+  control.addEventListener('input', applyMinimapControl);
+  control.addEventListener('change', () => savePlayerSettings({ [key]: control.valueAsNumber }));
+  applyMinimapControl();
+}
 
 document.querySelectorAll('[data-shift]').forEach(button => button.addEventListener('click', () => shift(Number(button.dataset.shift))));
 window.addEventListener('pointerdown', () => audio.unlock(), { passive: true });
@@ -981,7 +1054,7 @@ function controllerInput(now) {
   }
   if (modal) {
     if (pressed('b') || pressed('start')) modal.close();
-    else navigateButtons(modal, pad, modal.querySelector('[autofocus]'));
+    else navigateMenu(modal, pad, modal.querySelector('[autofocus]'));
     return { ...pad, values: {} };
   }
   if (bindings.padPressed('fullscreen', pad)) {
@@ -999,7 +1072,7 @@ function controllerInput(now) {
     return { ...pad, values: {} };
   }
   if (inGarage) {
-    navigateButtons(garage, pad, carButtons[carIndex]);
+    navigateMenu(garage, pad, carButtons[carIndex]);
     return { ...pad, values: {} };
   }
   if (bindings.padPressed('recenter', pad)) recenterCamera();
@@ -1009,7 +1082,7 @@ function controllerInput(now) {
     const viewportOnly = document.fullscreenElement || viewport.classList.contains('expanded');
     const menu = viewportOnly ? viewport : app;
     const fallback = viewportOnly ? get('restart') : startButton;
-    if (navigateButtons(menu, pad, fallback)) return { ...pad, values: {} };
+    if (navigateMenu(menu, pad, fallback)) return { ...pad, values: {} };
   } else {
     if (bindings.padPressed('down', pad)) shift(-1);
     if (bindings.padPressed('up', pad)) shift(1);
@@ -1017,19 +1090,31 @@ function controllerInput(now) {
   return pad;
 }
 
-function navigateButtons(menu, pad, fallback) {
+function navigateMenu(menu, pad, fallback) {
   const activate = pad.pressed('a');
   if (!pad.move && !activate) return false;
-  const options = [...menu.querySelectorAll('button:not(:disabled):not([data-key]):not([data-shift])')]
+  const focused = document.activeElement;
+  if (pad.horizontalMove && menu.contains(focused) && focused.matches('input[type="range"]:not(:disabled)')) {
+    const previous = focused.value;
+    if (pad.horizontalMove > 0) focused.stepUp();
+    else focused.stepDown();
+    if (previous !== focused.value) {
+      focused.dispatchEvent(new Event('input', { bubbles: true }));
+      focused.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    return false;
+  }
+  const options = [...menu.querySelectorAll('button:not(:disabled):not([data-key]):not([data-shift]), input[type="range"]:not(:disabled)')]
     .filter(button => button.getClientRects().length);
-  const current = options.indexOf(document.activeElement);
+  const current = options.indexOf(focused);
   if (pad.move && options.length) {
     const next = current < 0 ? 0 : (current + pad.move + options.length) % options.length;
     options[next].focus();
   }
   if (activate) {
     audio.unlock();
-    (options.includes(document.activeElement) ? document.activeElement : fallback).click();
+    const chosen = options.includes(document.activeElement) ? document.activeElement : fallback;
+    if (chosen instanceof HTMLButtonElement) chosen.click();
   }
   return activate;
 }
@@ -1137,15 +1222,20 @@ function markNetworkHitch() {
   get('diag-status').textContent = 'Момент отмечен. Скачай лог после заезда.';
 }
 
-get('diag-toggle').addEventListener('click', event => {
+get('diag-toggle').addEventListener('click', () => {
   const enabled = !online.diagnostics;
+  applyDiagnosticsSetting(enabled);
+  savePlayerSettings({ diagnostics: enabled });
+});
+
+function applyDiagnosticsSetting(enabled) {
   online.setDiagnostics(enabled);
-  event.currentTarget.setAttribute('aria-pressed', enabled);
-  event.currentTarget.textContent = `Сетевые логи · ${enabled ? 'Вкл.' : 'Выкл.'}`;
+  get('diag-toggle').setAttribute('aria-pressed', enabled);
+  get('diag-toggle').textContent = `Сетевые логи · ${enabled ? 'Вкл.' : 'Выкл.'}`;
   get('diag-details').hidden = !enabled;
   get('diagnostic-summary').textContent = '';
   get('diag-status').textContent = '';
-});
+}
 get('diag-mark').addEventListener('click', markNetworkHitch);
 get('diag-export').addEventListener('click', async event => {
   const button = event.currentTarget;
@@ -1234,6 +1324,11 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 chooseSetup(carIndex, tireIndex, true);
+showCameraSetting();
+showSoundSetting();
+showTransmissionSetting();
+showStabilitySetting();
+if (playerSettings.diagnostics === true) applyDiagnosticsSetting(true);
 refreshBindings();
 updateHud();
 if (autoOnline && view) online.connect('');

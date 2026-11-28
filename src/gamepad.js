@@ -53,6 +53,8 @@ export class GamepadInput {
     }
     this.direction = direction;
 
-    return { connected: Boolean(pad), pressed, captured, move, values };
+    const horizontal = !held.has('up') && !held.has('down') &&
+      (held.has('left') || held.has('right') || (Math.abs(y) <= .6 && Math.abs(x) > .7));
+    return { connected: Boolean(pad), pressed, captured, move, horizontalMove: horizontal ? move : 0, values };
   }
 }
