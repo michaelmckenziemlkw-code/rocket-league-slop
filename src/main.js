@@ -323,6 +323,14 @@ try {
   if (savedLookSpeed >= .25 && savedLookSpeed <= 3) lookSpeed = savedLookSpeed;
 } catch { /* Session-only setting */ }
 const tuning = { stability: false, front: 0, rear: 0 };
+const trackWidthKey = 'apex-track-width';
+const clampTrackWidth = offset => Math.max(-.15, Math.min(.15, offset));
+try {
+  const saved = JSON.parse(localStorage.getItem(trackWidthKey));
+  for (const axle of ['front', 'rear']) {
+    if (Number.isFinite(saved?.[axle])) tuning[axle] = clampTrackWidth(saved[axle]);
+  }
+} catch { /* Session-only setting */ }
 let transmission = 'auto';
 let lastAudioGear = 1;
 let carIndex = 0;
@@ -805,9 +813,12 @@ get('stability').addEventListener('click', () => {
 
 document.querySelectorAll('[data-track]').forEach(button => button.addEventListener('click', () => {
   const axle = button.dataset.track;
-  const offset = Math.max(-.15, Math.min(.15, tuning[axle] + Number(button.dataset.direction) * .025));
+  const offset = clampTrackWidth(tuning[axle] + Number(button.dataset.direction) * .025);
   if (tuning[axle] === offset) return;
   tuning[axle] = offset;
+  try {
+    localStorage.setItem(trackWidthKey, JSON.stringify({ front: tuning.front, rear: tuning.rear }));
+  } catch { /* Session-only setting */ }
   chooseSetup(carIndex, tireIndex, true);
 }));
 

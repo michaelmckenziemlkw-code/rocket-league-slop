@@ -27,6 +27,7 @@ const labels = { lx: 'Левый стик ↔', ly: 'Левый стик ↕', r
 const storageKey = 'apex-keys-v1';
 
 export const steeringDefaults = { curve: .60, deadZone: .16 };
+const steeringLimits = { curve: 1, deadZone: .35 };
 
 export function steeringCurve(value, curve = steeringDefaults.curve) {
   return (1 - curve) * value + curve * value ** 3;
@@ -34,21 +35,26 @@ export function steeringCurve(value, curve = steeringDefaults.curve) {
 
 export class Bindings {
   constructor() {
-    try { this.custom = JSON.parse(localStorage.getItem(storageKey)) ?? {}; }
-    catch { this.custom = {}; }
+    this.custom = {};
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey));
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) this.custom = saved;
+    } catch { /* Session only */ }
+    const { steering, race, stunt } = this.custom;
+    this.custom.steering = { ...steeringDefaults };
+    for (const [key, limit] of Object.entries(steeringLimits)) {
+      const saved = [steering?.[key], race?.steering?.[key], stunt?.steering?.[key]].find(Number.isFinite);
+      if (saved !== undefined) this.custom.steering[key] = Math.min(limit, Math.max(0, saved));
+    }
   }
 
   get steering() {
-    return { ...steeringDefaults, ...this.custom[drivingMode]?.steering };
+    return { ...this.custom.steering };
   }
 
   adjustSteering(key, step) {
-    const { curve, deadZone } = this.steering;
-    const value = key === 'curve' ? curve : deadZone;
-    const limit = key === 'curve' ? 1 : .35;
-    this.custom[drivingMode] ??= {};
-    this.custom[drivingMode].steering = { curve, deadZone,
-      [key]: Math.min(limit, Math.max(0, Math.round((value + step) * 100) / 100)) };
+    const value = this.custom.steering[key] + step;
+    this.custom.steering[key] = Math.min(steeringLimits[key], Math.max(0, Math.round(value * 100) / 100));
     this.save();
   }
 
