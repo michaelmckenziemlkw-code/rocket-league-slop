@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { course, elevation, finish, nearest, roadHalfWidth, samples, start, lapLength, trackBounds, trackId, tracks, wallDistance } from './course.js';
+import { barrierDistance, course, elevation, finish, nearest, roadHalfWidth, runoffWidth, samples, start, lapLength, trackBounds, trackId, tracks } from './course.js';
 
 const asphaltColor = 0x4b4b49;
 const ink = 0x1d2021;
@@ -32,13 +32,15 @@ function flatGeometry(vertices, colors, uv) {
 function ribbon(parent, material, from, to, y, skip = () => false) {
   const vertices = [];
   const uv = [];
+  const near = typeof from === 'function' ? from : () => from;
+  const far = typeof to === 'function' ? to : () => to;
   samples.forEach((p, index) => {
     if (skip(index)) return;
     const q = samples[(index + 1) % samples.length];
-    for (const [s, offset, row] of [[p, from, index], [q, from, index + 1], [p, to, index],
-      [p, to, index], [q, from, index + 1], [q, to, index + 1]]) {
+    for (const [s, offset, row] of [[p, near(p), index], [q, near(q), index + 1], [p, far(p), index],
+      [p, far(p), index], [q, near(q), index + 1], [q, far(q), index + 1]]) {
       vertices.push(s.x + s.nx * offset, s.y + y, s.z + s.nz * offset);
-      uv.push((offset - from) / 3, row / 1.7);
+      uv.push((offset - near(s)) / 3, row / 1.7);
     }
   });
   const trackMesh = mesh(flatGeometry(vertices, null, uv), material, parent);
@@ -140,7 +142,10 @@ function buildSpaLandscape(scene) {
     for (const side of [-1, 1]) {
       const distance = (18 + random() * 48) * side;
       const x = p.x + p.nx * distance, z = p.z + p.nz * distance;
-      if (nearest(x, z).distance < 15) continue;
+      const nearestTrack = nearest(x, z);
+      const point = nearestTrack.point;
+      const verge = Math.sign((x - point.x) * point.nx + (z - point.z) * point.nz);
+      if (nearestTrack.distance < Math.max(15, barrierDistance(point, verge) + 2)) continue;
       const row = Math.round((z - z0) / step), col = Math.round((x - x0) / step);
       positions.push([x, terrain[row][col][1], z, 6 + random() * 12]);
     }
@@ -280,19 +285,25 @@ function buildCircuit(scene) {
   const curbLight = trackId === 'spa' ? mat(0xe0bb45) : white;
   const rail = mat(0x9a9488);
   for (const side of [-1, 1]) {
+    const barrier = point => side * barrierDistance(point, side);
+    const apron = point => side * (7.05 + runoffWidth(point, side));
     ribbon(scene, white, side * (roadHalfWidth - .19), side * (roadHalfWidth - .04), .025);
-    if (trackId === 'spa') ribbon(scene, mat(0x61764e), side * 7.05, side * wallDistance, -.05);
+    if (trackId === 'spa') {
+      ribbon(scene, mat(0x61764e), apron, barrier, -.05);
+      if (side === -1) ribbon(scene, mat(0x55534f), -7.05, apron, -.024,
+        i => !runoffWidth(samples[i], side) && !runoffWidth(samples[(i + 1) % samples.length], side));
+    }
     ribbon(scene, curbLight, side * roadHalfWidth, side * (roadHalfWidth + .67), .017, (i) => i % 4 >= 2);
     ribbon(scene, red, side * roadHalfWidth, side * (roadHalfWidth + .67), .018, (i) => i % 4 < 2);
-    ribbon(scene, rail, side * wallDistance, side * (wallDistance + .08), .54);
+    ribbon(scene, rail, barrier, point => barrier(point) + side * .08, .54);
     const edge = mat(0x6c6861);
     const vertices = [];
     samples.forEach((a, i) => {
       const b = samples[(i + 1) % samples.length];
-      const x = a.x + a.nx * side * wallDistance;
-      const z = a.z + a.nz * side * wallDistance;
-      const bx = b.x + b.nx * side * wallDistance;
-      const bz = b.z + b.nz * side * wallDistance;
+      const x = a.x + a.nx * barrier(a);
+      const z = a.z + a.nz * barrier(a);
+      const bx = b.x + b.nx * barrier(b);
+      const bz = b.z + b.nz * barrier(b);
       vertices.push(x, a.y + .36, z, bx, b.y + .36, bz, x, a.y + .55, z, x, a.y + .55, z, bx, b.y + .36, bz, bx, b.y + .55, bz);
     });
     edge.side = T.DoubleSide;
@@ -301,7 +312,7 @@ function buildCircuit(scene) {
     const transform = new T.Matrix4();
     samples.forEach((p, i) => {
       if (i % 3) return;
-      transform.makeTranslation(p.x + p.nx * side * wallDistance, p.y + .25, p.z + p.nz * side * wallDistance);
+      transform.makeTranslation(p.x + p.nx * barrier(p), p.y + .25, p.z + p.nz * barrier(p));
       posts.setMatrixAt(i / 3, transform);
     });
     scene.add(posts);
@@ -600,15 +611,12 @@ export function createView(canvas) {
   }
   rebuildCircuit();
   const shadow = carShadow(scene);
-  const rivalShadow = carShadow(scene);
-  rivalShadow.visible = false;
   const backwards = new T.Vector3();
   const lookBack = new T.Vector3();
   const peerModels = new Map();
   const desired = new T.Vector3();
   const target = new T.Vector3();
   let model;
-  let rivalModel;
   let snap = true;
   let lastW;
   let lastH;
@@ -637,12 +645,6 @@ export function createView(canvas) {
     snap = true;
   }
 
-  function setRival(vehicle) {
-    rivalModel = replaceModel(rivalModel, vehicle);
-    rivalShadow.visible = Boolean(rivalModel);
-    snap = true;
-  }
-
   function positionModel(model, vehicle, braking, shadow) {
     const base = elevation(vehicle.x, vehicle.z);
     const grade = course.grade(vehicle.x, vehicle.z);
@@ -662,7 +664,7 @@ export function createView(canvas) {
     shadow.rotation.z = -vehicle.heading;
   }
 
-  function draw(vehicle, cockpit, braking, dt, active, rival, peers, look) {
+  function draw(vehicle, cockpit, braking, dt, active, peers, look) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     let resized = width !== lastW || height !== lastH;
@@ -689,7 +691,6 @@ export function createView(canvas) {
     model.cockpitRig.visible = cockpit;
     for (const { steer } of model.pivots) steer.visible = !cockpit;
     positionModel(model, vehicle, braking, shadow);
-    if (rivalModel && rival) positionModel(rivalModel, rival.vehicle, rival.braking, rivalShadow);
     for (const [id, entry] of peerModels) {
       if (peers.get(id)?.vehicle === entry.vehicle) continue;
       replaceModel(entry.model, null);
@@ -698,10 +699,9 @@ export function createView(canvas) {
     }
     for (const [id, peer] of peers) {
       if (!peerModels.has(id)) {
-        const shadow = rivalShadow.clone();
-        shadow.visible = true;
-        scene.add(shadow);
-        peerModels.set(id, { vehicle: peer.vehicle, model: replaceModel(null, peer.vehicle), shadow });
+        const peerShadow = shadow.clone();
+        scene.add(peerShadow);
+        peerModels.set(id, { vehicle: peer.vehicle, model: replaceModel(null, peer.vehicle), shadow: peerShadow });
       }
       const entry = peerModels.get(id);
       positionModel(entry.model, peer.vehicle, peer.vehicle.braking, entry.shadow);
@@ -726,7 +726,7 @@ export function createView(canvas) {
     renderer.render(scene, camera);
   }
 
-  return { setCar, setRival, draw, setTrack: () => { rebuildCircuit(); snap = true; }, snap: () => { snap = true; } };
+  return { setCar, draw, setTrack: () => { rebuildCircuit(); snap = true; }, snap: () => { snap = true; } };
 }
 
 export function carImages(canvas, vehicles) {

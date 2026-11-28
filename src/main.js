@@ -6,6 +6,7 @@ import checkIcon from 'lucide/icons/check.svg?raw';
 import targetIcon from 'lucide/icons/target.svg?raw';
 import videoIcon from 'lucide/icons/video.svg?raw';
 import expandIcon from 'lucide/icons/maximize.svg?raw';
+import collapseIcon from 'lucide/icons/minimize.svg?raw';
 import rotateIcon from 'lucide/icons/rotate-ccw.svg?raw';
 import pauseIcon from 'lucide/icons/pause.svg?raw';
 import playIcon from 'lucide/icons/play.svg?raw';
@@ -24,13 +25,13 @@ import rightIcon from 'lucide/icons/chevron-right.svg?raw';
 import { cars, compounds, stepTime, Vehicle } from './physics.js';
 import { course, finish, finishOffset, lapLength, nearest, samples, selectTrack, start, trackBounds, trackId, tracks } from './course.js';
 import { carImages, createView } from './scene.js';
-import { difficultyOptions, Rival, sampleDelta } from './rival.js';
+import { difficultyOptions, sampleDelta } from './rival.js';
 import { RaceAudio } from './audio.js';
 import { GamepadInput } from './gamepad.js';
 import { actions, Bindings, steeringCurve } from './bindings.js';
 import { drivingMode, modes, selectMode } from './arcade.js';
 import { OnlineSession } from './online.js';
-import { gridSpawn, neutralInput } from './network-state.js';
+import { gridSpawn, neutralInput, raceCountdownMs } from './network-state.js';
 
 const app = document.querySelector('#app');
 const autoOnline = document.querySelector('meta[name="apex-online"]')?.content === 'same-origin';
@@ -76,14 +77,13 @@ app.innerHTML = `
         <div class="hud-top">
           <div class="lap-clock">
             <div><span class="eyebrow">КРУГ <b id="lap">01</b></span><strong id="time">00:00.000</strong></div>
-            <div id="race-position" hidden><span class="eyebrow">ПОЗИЦИЯ</span><strong id="position">1 / 2</strong></div>
             <div class="best"><span class="eyebrow">ЛУЧШИЙ</span><strong id="best">—</strong></div>
           </div>
           <div class="view-tools">
             <button type="button" id="camera" title="Сменить камеру (C)" aria-label="Сменить камеру">${icon(videoIcon)} <span>СЗАДИ</span></button>
             <button type="button" id="restart" title="Перезапуск (R)" aria-label="Перезапуск">${icon(rotateIcon)}</button>
             <button type="button" id="sound" title="Звук" aria-label="Звук" aria-pressed="true">${icon(volumeIcon)}</button>
-            <button type="button" id="settings-open" title="Настройки заезда" aria-label="Настройки заезда" aria-haspopup="dialog" aria-controls="settings-dialog">${icon(settingsIcon)}</button>
+            <button type="button" id="settings-open" title="Настройки игры" aria-label="Настройки игры" aria-haspopup="dialog" aria-controls="settings-dialog">${icon(settingsIcon)}</button>
             <button type="button" id="fullscreen" title="Полноэкранный режим" aria-label="Полноэкранный режим">${icon(expandIcon)}</button>
           </div>
         </div>
@@ -100,7 +100,6 @@ app.innerHTML = `
               <path id="map-outer" class="map-outer" d="${trackPath()}"/><path id="map-path" class="map-path" d="${trackPath()}"/>
               <circle id="map-start" cx="${trackMap(finish.x, finish.z)[0]}" cy="${trackMap(finish.x, finish.z)[1]}" r="2.2" fill="#f5eee8"/>
               <g id="peer-dots"></g>
-              <circle id="rival-dot" r="3.6" hidden/>
               <circle id="map-dot" r="3.6"/>
             </svg>
             <span id="map-label">BLACKRIDGE</span>
@@ -111,45 +110,14 @@ app.innerHTML = `
           <div><button type="button" data-key="ArrowLeft" aria-label="Влево">${icon(leftIcon)}</button><button type="button" data-key="ArrowRight" aria-label="Вправо">${icon(rightIcon)}</button></div>
           <div><button type="button" data-key="ArrowDown">ТОРМОЗ</button><button type="button" data-key="ArrowUp">ГАЗ</button></div>
         </div>
-        <dialog id="settings-dialog" class="game-dialog" aria-labelledby="settings-title">
+        <dialog id="settings-dialog" class="game-dialog" aria-labelledby="settings-dialog-title">
           <header class="game-dialog-header">
-            <h2 id="settings-title">Настройки заезда</h2>
-            <button type="button" class="small-toggle" id="settings-close" autofocus>Закрыть</button>
+            <h2 id="settings-dialog-title">Настройки игры</h2>
+            <button type="button" class="small-toggle" autofocus>Закрыть</button>
           </header>
           <section class="race-settings" id="race-config">
             <div>
-              <div class="subheading"><h3>ТРАССА</h3></div>
-              <div class="tire-options">${Object.entries(tracks).map(([id, track]) =>
-                `<button type="button" data-course="${id}" aria-pressed="${id === trackId}">${track.title}</button>`).join('')}</div>
-            </div>
-            <div>
-              <div class="subheading"><h3>РЕЖИМ</h3></div>
-              <div class="tire-options">${Object.entries(modes).map(([id, label]) =>
-                `<button type="button" data-rules="${id}" aria-pressed="${id === drivingMode}">${label}</button>`).join('')}</div>
-            </div>
-            <div>
-              <div class="subheading"><h3>КОРОБКА ПЕРЕДАЧ</h3></div>
-              <div class="tire-options" aria-label="Коробка передач">
-                <button type="button" data-mode="auto" aria-pressed="true">Автомат</button>
-                <button type="button" data-mode="manual" aria-pressed="false">Ручная</button>
-              </div>
-            </div>
-            <div>
-              <div class="subheading"><h3>СОПЕРНИК В ОДИНОЧНОМ ЗАЕЗДЕ</h3></div>
-              <div class="difficulty-options" aria-label="Сложность соперника">${Object.entries(difficultyOptions).map(([value, label]) =>
-                `<button type="button" data-difficulty="${value}" aria-pressed="${value === 'off'}">${label}</button>`).join('')}</div>
-            </div>
-            <div>
-              <div class="subheading"><h3>ШИРИНА КОЛЕИ</h3></div>
-              <div class="axle-controls">${[['front', 'Передняя'], ['rear', 'Задняя']].map(([axle, label]) => `
-                <div class="axle-row"><span>${label}</span><button type="button" data-track="${axle}" data-direction="-1" aria-label="${label} колея: сузить">−</button>
-                <output id="${axle}-track">—</output><button type="button" data-track="${axle}" data-direction="1" aria-label="${label} колея: расширить">+</button></div>`).join('')}
-              </div>
-            </div>
-            <div>
-              <div class="subheading"><h3>СТАБИЛИЗАЦИЯ РУЛЯ</h3></div>
-              <button type="button" class="small-toggle" id="stability" aria-pressed="true" aria-label="Стабилизация">Вкл.</button>
-              <div class="subheading look-setting"><h3>ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ</h3></div>
+              <div class="subheading"><h3>ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ</h3></div>
               <div class="sensitivity">
                 <button type="button" data-look="-1" aria-label="Уменьшить чувствительность камеры">−</button>
                 <output id="look-speed">1,0×</output>
@@ -171,7 +139,94 @@ app.innerHTML = `
                 <button class="small-toggle" type="button" id="bindings-reset">Сбросить управление режима</button>
               </div>
             </div>
+            <div class="binding-area">
+              <button class="small-toggle" type="button" id="diag-toggle" aria-pressed="false">Сетевые логи · Выкл.</button>
+              <div class="network-diag" id="diag-details" hidden aria-label="Сетевая диагностика">
+                <div class="subheading"><h3>ДИАГНОСТИКА</h3><span id="diagnostic-summary"></span></div>
+                <div class="room-buttons">
+                  <button type="button" class="small-toggle" id="diag-mark" title="F8">Отметить рывок</button>
+                  <button type="button" class="small-toggle" id="diag-export">Скачать сетевой лог</button>
+                </div>
+                <p id="diag-status" class="diagnostic-caption" role="status"></p>
+              </div>
+            </div>
           </section>
+        </dialog>
+        <dialog id="lobby-dialog" class="game-dialog" aria-labelledby="lobby-dialog-title">
+          <header class="game-dialog-header">
+            <h2 id="lobby-dialog-title">Настройки лобби</h2>
+            <button type="button" class="small-toggle" autofocus>Закрыть</button>
+          </header>
+          <section class="race-settings">
+            <div>
+              <div class="subheading"><h3>ТРАССА</h3></div>
+              <div class="tire-options">${Object.entries(tracks).map(([id, track]) =>
+                `<button type="button" data-course="${id}" aria-pressed="${id === trackId}">${track.title}</button>`).join('')}</div>
+            </div>
+            <div>
+              <div class="subheading"><h3>РЕЖИМ</h3></div>
+              <div class="tire-options">${Object.entries(modes).map(([id, label]) =>
+                `<button type="button" data-rules="${id}" aria-pressed="${id === drivingMode}">${label}</button>`).join('')}</div>
+            </div>
+            <div class="room-settings" id="room-settings" hidden>
+              <div class="subheading"><h3>ЛОББИ</h3><span id="room-leader"></span></div>
+              <div class="room-buttons">
+                <button class="small-toggle" type="button" id="bot-open" aria-haspopup="dialog" aria-controls="bot-dialog">Управление ботами</button>
+              </div>
+              <div class="room-buttons" id="room-players"></div>
+            </div>
+          </section>
+        </dialog>
+        <dialog id="car-dialog" class="game-dialog" aria-labelledby="car-dialog-title">
+          <header class="game-dialog-header">
+            <h2 id="car-dialog-title">Настройка болида</h2>
+            <button type="button" class="small-toggle" autofocus>Закрыть</button>
+          </header>
+          <section class="race-settings">
+            <div>
+              <div class="subheading"><h3>КОРОБКА ПЕРЕДАЧ</h3></div>
+              <div class="tire-options" aria-label="Коробка передач">
+                <button type="button" data-mode="auto" aria-pressed="true">Автомат</button>
+                <button type="button" data-mode="manual" aria-pressed="false">Ручная</button>
+              </div>
+            </div>
+            <div>
+              <div class="subheading"><h3>ШИРИНА КОЛЕИ</h3></div>
+              <div class="axle-controls">${[['front', 'Передняя'], ['rear', 'Задняя']].map(([axle, label]) => `
+                <div class="axle-row"><span>${label}</span><button type="button" data-track="${axle}" data-direction="-1" aria-label="${label} колея: сузить">−</button>
+                <output id="${axle}-track">—</output><button type="button" data-track="${axle}" data-direction="1" aria-label="${label} колея: расширить">+</button></div>`).join('')}
+              </div>
+            </div>
+            <div>
+              <div class="subheading"><h3>СТАБИЛИЗАЦИЯ РУЛЯ</h3></div>
+              <button type="button" class="small-toggle" id="stability" aria-pressed="false" aria-label="Стабилизация">Выкл.</button>
+            </div>
+          </section>
+        </dialog>
+        <dialog id="bot-dialog" class="game-dialog bot-dialog" aria-labelledby="bot-title">
+          <header class="game-dialog-header">
+            <h2 id="bot-title">Управление ботами</h2>
+            <button type="button" class="small-toggle" id="bot-close" autofocus>Закрыть</button>
+          </header>
+          <div class="bot-dialog-body">
+            <section id="bot-setup" aria-label="Настройки нового бота">
+              <h3 id="bot-car-label">Автомобиль</h3>
+              <div class="bot-options bot-car-options" role="group" aria-labelledby="bot-car-label">${cars.map((car, i) => `
+                <button type="button" class="small-toggle" data-bot-car="${i}" aria-pressed="${i === botCar}">${car.name}</button>`).join('')}
+              </div>
+              <h3 id="bot-level-label">Сложность</h3>
+              <div class="bot-options bot-level-options" role="group" aria-labelledby="bot-level-label">${botLevels.map(level => `
+                <button type="button" class="small-toggle" data-bot-level="${level}" aria-pressed="${level === botLevel}">${difficultyOptions[level]}</button>`).join('')}
+              </div>
+              <button type="button" class="primary" id="bot-add">Добавить бота</button>
+            </section>
+            <section aria-labelledby="bot-roster-title">
+              <div class="bot-roster-heading"><h3 id="bot-roster-title">Боты в заезде</h3><span id="bot-count" role="status"></span></div>
+              <p class="bot-note" id="bot-permissions" hidden>Состав меняет ведущий лобби.</p>
+              <p class="bot-note" id="bot-empty">Ботов пока нет.</p>
+              <ul id="bot-list"></ul>
+            </section>
+          </div>
         </dialog>
       </div>
       <div class="telemetry">
@@ -186,21 +241,6 @@ app.innerHTML = `
           <input id="net-address" ${autoOnline ? 'hidden' : ''} type="text" inputmode="url" autocapitalize="off" spellcheck="false" aria-label="Адрес сервера" placeholder="Адрес сервера или текущий сайт">
           <button type="submit" id="net-action">Подключиться</button>
         </form>
-        <div class="network-diag" aria-label="Сетевая диагностика">
-          <div class="subheading"><h3>ДИАГНОСТИКА</h3><span id="diagnostic-summary"></span></div>
-          <div class="room-buttons">
-            <button type="button" class="small-toggle" id="diag-mark" title="F8">Отметить рывок</button>
-            <button type="button" class="small-toggle" id="diag-export">Скачать сетевой лог</button>
-          </div>
-          <p id="diag-status" class="diagnostic-caption" role="status"></p>
-        </div>
-        <div class="room-settings" id="room-settings" hidden>
-          <div class="subheading"><h3>ЛОББИ</h3><span id="room-leader"></span></div>
-          <div class="room-buttons">
-            <button class="small-toggle" type="button" id="bot-open" aria-haspopup="dialog" aria-controls="bot-dialog">Управление ботами</button>
-          </div>
-          <div class="room-buttons" id="room-players"></div>
-        </div>
       </section>
     </section>
     <aside class="garage" aria-label="Гараж">
@@ -214,6 +254,7 @@ app.innerHTML = `
             <span class="option-state">${icon(checkIcon)}</span>
           </button>`).join('')}
         </div>
+        <button type="button" class="small-toggle" id="car-settings-open" aria-haspopup="dialog" aria-controls="car-dialog">Настройка болида</button>
         <div class="car-specs">
           <div><span>МОЩНОСТЬ</span><strong id="power">340 <small>л.с.</small></strong></div>
           <div><span>МАССА</span><strong id="mass">1280 <small>кг</small></strong></div>
@@ -247,32 +288,7 @@ app.innerHTML = `
   <div class="pad-info" id="pad-info" hidden>
     ${icon(gamepadIcon)} <b>ГЕЙМПАД</b><span>Левый стик — руль · Правый — обзор (нажать для сброса) · RT/LT — газ/тормоз · A — ручник · X — камера · Y — рестарт · LB/RB — передачи · B/Menu — пауза · View — гараж · Крестовина и A — меню</span>
   </div>
-</main>
-<dialog id="bot-dialog" class="game-dialog bot-dialog" aria-labelledby="bot-title">
-  <header class="game-dialog-header">
-    <h2 id="bot-title">Управление ботами</h2>
-    <button type="button" class="small-toggle" id="bot-close" autofocus>Закрыть</button>
-  </header>
-  <div class="bot-dialog-body">
-    <section id="bot-setup" aria-label="Настройки нового бота">
-      <h3 id="bot-car-label">Автомобиль</h3>
-      <div class="bot-options bot-car-options" role="group" aria-labelledby="bot-car-label">${cars.map((car, i) => `
-        <button type="button" class="small-toggle" data-bot-car="${i}" aria-pressed="${i === botCar}">${car.name}</button>`).join('')}
-      </div>
-      <h3 id="bot-level-label">Сложность</h3>
-      <div class="bot-options bot-level-options" role="group" aria-labelledby="bot-level-label">${botLevels.map(level => `
-        <button type="button" class="small-toggle" data-bot-level="${level}" aria-pressed="${level === botLevel}">${difficultyOptions[level]}</button>`).join('')}
-      </div>
-      <button type="button" class="primary" id="bot-add">Добавить бота</button>
-    </section>
-    <section aria-labelledby="bot-roster-title">
-      <div class="bot-roster-heading"><h3 id="bot-roster-title">Боты в заезде</h3><span id="bot-count" role="status"></span></div>
-      <p class="bot-note" id="bot-permissions" hidden>Состав меняет ведущий лобби.</p>
-      <p class="bot-note" id="bot-empty">Ботов пока нет.</p>
-      <ul id="bot-list"></ul>
-    </section>
-  </div>
-</dialog>`;
+</main>`;
 
 const get = (id) => document.getElementById(id);
 const viewport = get('viewport');
@@ -283,7 +299,10 @@ const loadBars = [...get('loads').children];
 const carButtons = [...document.querySelectorAll('[data-car]')];
 const tireButtons = [...document.querySelectorAll('[data-tire]')];
 const settingsDialog = get('settings-dialog');
+const lobbyDialog = get('lobby-dialog');
+const carDialog = get('car-dialog');
 const botDialog = get('bot-dialog');
+const dialogs = [botDialog, lobbyDialog, settingsDialog, carDialog];
 const keys = new Set();
 const audio = new RaceAudio();
 const gamepad = new GamepadInput();
@@ -300,11 +319,8 @@ try {
   const savedLookSpeed = Number(localStorage.getItem('apex-look-speed'));
   if (savedLookSpeed >= .25 && savedLookSpeed <= 3) lookSpeed = savedLookSpeed;
 } catch { /* Session-only setting */ }
-const tuning = { stability: true, front: 0, rear: 0 };
+const tuning = { stability: false, front: 0, rear: 0 };
 let transmission = 'auto';
-let difficulty = 'off';
-let rival = null;
-let gridProgress = 0;
 let lastAudioGear = 1;
 let carIndex = 0;
 let tireIndex = 0;
@@ -313,6 +329,8 @@ let view;
 let cockpit = false;
 let mode = 'ready';
 let countdown = 0;
+let raceDeadline = null;
+let raceRevision;
 let lap = 1;
 let elapsed = 0;
 let progress = 0;
@@ -358,37 +376,54 @@ function loadBest() {
   }
 }
 
-function updateMode(next) {
-  if (!view || (autoOnline && !online.connected && !hasJoinedOnline && next !== 'ready')) return;
-  mode = next;
-  const action = {
+function updateStartButton() {
+  const onlineRace = online.connected;
+  const leading = online.lobby?.leader === online.id;
+  const starting = mode === 'countdown' || (mode === 'paused' && pausedFrom === 'countdown');
+  const action = onlineRace ? [playIcon, 'НАЧАТЬ ЗАЕЗД'] : {
     ready: [playIcon, 'НАЧАТЬ ЗАЕЗД'],
     countdown: [pauseIcon, 'ПАУЗА'],
     running: [pauseIcon, 'ПАУЗА'],
     paused: [playIcon, 'ПРОДОЛЖИТЬ'],
   }[mode];
   startButton.innerHTML = `${icon(action[0])} <span>${action[1]}</span> ${icon(arrowIcon)}`;
+  startButton.disabled = !view || (onlineRace ? !leading || starting : autoOnline && !hasJoinedOnline);
+  const restart = get('restart');
+  restart.hidden = onlineRace && !leading;
+  restart.disabled = onlineRace && starting;
+  const label = onlineRace ? 'Начать заезд' : 'Перезапуск';
+  restart.innerHTML = icon(onlineRace ? playIcon : rotateIcon);
+  restart.title = label;
+  restart.setAttribute('aria-label', label);
+}
+
+function updateMode(next) {
+  if (!view || (autoOnline && !online.connected && !hasJoinedOnline && next !== 'ready')) return;
+  mode = next;
+  updateStartButton();
   viewport.dataset.mode = mode;
-  message.hidden = mode === 'ready' || mode === 'running';
+  message.hidden = mode === 'running' || (mode === 'ready' && !online.connected);
+  if (mode === 'ready' && online.connected) message.innerHTML = '<span>ОЖИДАНИЕ СТАРТА</span>';
   if (mode === 'paused') {
     message.innerHTML = `<strong>ПАУЗА</strong><div class="pause-actions">
       <button type="button" data-pause="resume">Продолжить</button>
-      <button type="button" data-pause="settings" aria-haspopup="dialog" aria-controls="settings-dialog">Настройки</button>
+      <button type="button" data-pause="settings-dialog" aria-haspopup="dialog" aria-controls="settings-dialog">Настройки игры</button>
+      <button type="button" data-pause="lobby-dialog" aria-haspopup="dialog" aria-controls="lobby-dialog">Настройки лобби</button>
+      <button type="button" data-pause="car-dialog" aria-haspopup="dialog" aria-controls="car-dialog">Настройка болида</button>
     </div>`;
   }
   if (mode === 'countdown') {
     lastCount = -1;
+    if (raceDeadline !== null) countdown = (raceDeadline - performance.now()) / 1000;
     refreshCountdown();
   }
 }
 
-function reset(next = 'ready') {
+function reset(next = online.connected || mode === 'paused' ? mode : 'ready') {
   bindingEdit = null;
   const spawn = online.connected ? gridSpawn(online.slot) : start;
   vehicle.reset(spawn);
   online.reset({ car: carIndex, tire: tireIndex, front: tuning.front, rear: tuning.rear });
-  rival?.reset();
-  gridProgress = 0;
   lastAudioGear = vehicle.gear;
   view?.snap();
   elapsed = 0;
@@ -397,10 +432,8 @@ function reset(next = 'ready') {
   previousSample = spawn.index;
   lap = 1;
   notice = 0;
-  countdown = 2.8;
-  const nextMode = online.connected && autoOnline ? 'running' : next;
-  if (settingsDialog.open && mode === 'paused') pausedFrom = nextMode === 'ready' ? 'countdown' : nextMode;
-  else updateMode(nextMode);
+  countdown = raceCountdownMs / 1000;
+  if (next !== 'paused' || mode !== 'paused') updateMode(next);
 }
 
 function updateTrackLabels() {
@@ -452,7 +485,23 @@ function updateLobby(lobby) {
     updateSettings(trackId, drivingMode, false);
     return;
   }
-  updateSettings(lobby.track, lobby.mode);
+  updateSettings(lobby.track, lobby.mode, false);
+  const revision = `${online.boot}:${lobby.rulesRevision}`;
+  if (revision !== raceRevision) {
+    raceRevision = revision;
+    raceDeadline = online.raceDeadline();
+    online.peers.clear();
+    keys.clear();
+    touchKeys.clear();
+    if (raceDeadline === null && mode === 'paused') {
+      pausedFrom = 'ready';
+      reset('paused');
+    } else {
+      const phase = raceDeadline === null ? 'ready' : raceDeadline > performance.now() ? 'countdown' : 'running';
+      reset(phase);
+    }
+  } else if (mode === 'ready' && message.hidden) updateMode('ready');
+  updateStartButton();
   const canEdit = lobby.leader === online.id;
   get('room-leader').textContent = canEdit ? 'Ты ведущий' : `Ведущий · игрок ${lobby.leader}`;
   updateBotDialog(lobby, canEdit);
@@ -539,21 +588,24 @@ for (const button of botDialog.querySelectorAll('[data-bot-car], [data-bot-level
 get('bot-add').addEventListener('click', () => online.send('lobby', {
   action: 'add-bot', car: botCar, difficulty: botLevel,
 }));
-function openSettings(trigger) {
+function openSettings(trigger, dialog) {
   if (mode === 'running' || mode === 'countdown') togglePause();
   keys.clear();
   touchKeys.clear();
   trigger.focus({ preventScroll: true });
-  settingsDialog.showModal();
+  dialog.showModal();
 }
 
 message.addEventListener('click', event => {
   const button = event.target.closest('[data-pause]');
   if (button?.dataset.pause === 'resume') togglePause();
-  if (button?.dataset.pause === 'settings') openSettings(button);
+  else if (button) openSettings(button, get(button.dataset.pause));
 });
-get('settings-open').addEventListener('click', event => openSettings(event.currentTarget));
-get('settings-close').addEventListener('click', () => settingsDialog.close());
+get('settings-open').addEventListener('click', event => openSettings(event.currentTarget, settingsDialog));
+get('car-settings-open').addEventListener('click', event => openSettings(event.currentTarget, carDialog));
+for (const dialog of [settingsDialog, lobbyDialog, carDialog]) {
+  dialog.querySelector('[autofocus]').addEventListener('click', () => dialog.close());
+}
 settingsDialog.addEventListener('close', () => {
   if (bindingEdit) {
     bindingEdit = null;
@@ -568,25 +620,20 @@ function updateConnection(state, message) {
     connecting ? 'Отменить' : online.connected ? 'Выйти' : 'Подключиться';
   if (autoOnline) {
     get('net-form').hidden = state !== 'offline';
-    startButton.disabled = !view || (!online.connected && !hasJoinedOnline);
     if (!online.connected && !hasJoinedOnline) keys.clear();
   }
   get('net-status').textContent = connecting ? 'Подключение…' : online.connected ? 'На сервере' : message;
   if (connecting || (!online.connected && !wasOnline)) return;
   wasOnline = online.connected;
   if (online.connected) {
-    const { track, mode: rules } = online.lobby;
-    const needsSpawn = !hasJoinedOnline || track !== trackId || rules !== drivingMode;
     hasJoinedOnline = true;
-    updateSettings(track, rules, false);
-    if (needsSpawn) reset();
-  } else updateLobby(null);
-  get('race-type').textContent = online.connected ? 'СЕТЕВОЙ ЗАЕЗД' : rival ? 'ЗАЕЗД С СОПЕРНИКОМ' : 'ЗАЕЗД НА ВРЕМЯ';
-  get('race-position').hidden = online.connected || !rival;
-  get('rival-dot').toggleAttribute('hidden', online.connected || !rival);
-  document.querySelectorAll('[data-difficulty]').forEach(button => { button.disabled = online.connected; });
-  view?.setRival(online.connected ? null : rival?.vehicle);
-  if (!online.connected) get('peer-dots').replaceChildren();
+  } else {
+    updateLobby(null);
+    get('peer-dots').replaceChildren();
+    if (mode === 'ready') updateMode('ready');
+  }
+  updateStartButton();
+  get('race-type').textContent = online.connected ? 'СЕТЕВОЙ ЗАЕЗД' : 'ЗАЕЗД НА ВРЕМЯ';
 }
 
 get('net-form').addEventListener('submit', event => {
@@ -623,7 +670,7 @@ function chooseSetup(nextCar, nextTire, tuningChanged = false) {
 
 function togglePause() {
   if (mode === 'paused') updateMode(pausedFrom);
-  else if (mode === 'countdown' || mode === 'running') {
+  else if (view && (!autoOnline || hasJoinedOnline)) {
     pausedFrom = mode;
     updateMode('paused');
     message.querySelector('[data-pause="resume"]').focus({ preventScroll: true });
@@ -639,29 +686,70 @@ function changeCamera() {
 
 let lastCount = -1;
 function refreshCountdown() {
-  const count = Math.ceil(Math.max(0, countdown));
+  const count = Math.ceil(Math.max(0, Math.min(raceCountdownMs / 1000, countdown)));
   if (count === lastCount) return;
   lastCount = count;
   message.innerHTML = `<strong>${count}</strong><span>ПРИГОТОВЬТЕСЬ</span>`;
   audio.note(440);
 }
 
-startButton.addEventListener('click', () => mode === 'ready' ? reset('countdown') : togglePause());
-get('restart').addEventListener('click', () => reset(mode === 'ready' ? 'ready' : 'countdown'));
+function startRace() {
+  if (online.connected) {
+    if (!startButton.disabled) online.send('lobby', { action: 'start-race' });
+  } else if (!startButton.disabled) {
+    raceDeadline = null;
+    raceRevision = undefined;
+    reset('countdown');
+  }
+}
+
+startButton.addEventListener('click', () => {
+  if (online.connected || mode === 'ready') startRace();
+  else togglePause();
+});
+get('restart').addEventListener('click', restartRace);
+
+function restartRace() {
+  if (online.connected) startRace();
+  else if (mode === 'ready') reset('ready');
+  else startRace();
+}
 get('sound').addEventListener('click', () => {
   audio.setEnabled(!audio.enabled);
   get('sound').setAttribute('aria-pressed', audio.enabled);
   get('sound').innerHTML = icon(audio.enabled ? volumeIcon : muteIcon);
 });
 get('camera').addEventListener('click', changeCamera);
-get('fullscreen').addEventListener('click', async () => {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await viewport.requestFullscreen();
-  } catch {
-    viewport.classList.toggle('expanded');
+const fullscreenButton = get('fullscreen');
+function updateFullscreenButton() {
+  const expanded = document.fullscreenElement === viewport || viewport.classList.contains('expanded');
+  const label = expanded ? 'Выйти из полноэкранного режима' : 'Войти в полноэкранный режим';
+  fullscreenButton.title = label;
+  fullscreenButton.setAttribute('aria-label', label);
+  fullscreenButton.setAttribute('aria-pressed', expanded);
+  fullscreenButton.innerHTML = icon(expanded ? collapseIcon : expandIcon);
+}
+
+async function exitFullscreen() {
+  if (document.fullscreenElement === viewport) await document.exitFullscreen().catch(() => {});
+  viewport.classList.remove('expanded');
+  updateFullscreenButton();
+}
+
+fullscreenButton.addEventListener('click', async () => {
+  if (document.fullscreenElement === viewport || viewport.classList.contains('expanded')) {
+    await exitFullscreen();
+    return;
   }
+  try {
+    await viewport.requestFullscreen();
+  } catch {
+    viewport.classList.add('expanded');
+  }
+  updateFullscreenButton();
 });
+document.addEventListener('fullscreenchange', updateFullscreenButton);
+updateFullscreenButton();
 carButtons.forEach((button, i) => button.addEventListener('click', () => chooseSetup(i, tireIndex)));
 tireButtons.forEach((button, i) => button.addEventListener('click', () => chooseSetup(carIndex, i)));
 
@@ -693,21 +781,8 @@ document.querySelectorAll('[data-track]').forEach(button => button.addEventListe
   chooseSetup(carIndex, tireIndex, true);
 }));
 
-document.querySelectorAll('[data-difficulty]').forEach(button => button.addEventListener('click', () => {
-  if (difficulty === button.dataset.difficulty) return;
-  difficulty = button.dataset.difficulty;
-  rival = difficulty === 'off' ? null : new Rival(difficulty);
-  view?.setRival(rival?.vehicle);
-  document.querySelectorAll('[data-difficulty]').forEach(option =>
-    option.setAttribute('aria-pressed', option === button));
-  get('race-position').hidden = !rival;
-  get('rival-dot').toggleAttribute('hidden', !rival);
-  get('race-type').textContent = rival ? 'ЗАЕЗД С СОПЕРНИКОМ' : 'ЗАЕЗД НА ВРЕМЯ';
-  reset();
-}));
-
 function shift(direction) {
-  if (mode !== 'running' && mode !== 'countdown') return;
+  if (mode !== 'running') return;
   vehicle.shift(direction);
 }
 
@@ -795,13 +870,12 @@ function recenterCamera() {
 }
 
 window.addEventListener('keydown', event => {
-  if (botDialog.open) return;
   if (bindingEdit && (bindingEdit.device === 'key' || event.code === 'Escape')) {
     event.preventDefault();
     if (!event.repeat) finishBinding(event.code === 'Escape' ? null : event.code);
     return;
   }
-  if (settingsDialog.open) return;
+  if (dialogs.some(dialog => dialog.open)) return;
   if (event.metaKey || event.ctrlKey || event.altKey || event.target instanceof HTMLInputElement) return;
   const { code } = event;
   if (code === 'F8') {
@@ -813,18 +887,17 @@ window.addEventListener('keydown', event => {
   if (drivingActions.some(action => bindings.uses(action, code))) {
     event.preventDefault();
     keys.add(code);
-    if (mode === 'ready' && bindings.uses('gas', code)) reset('countdown');
+    if (!online.connected && mode === 'ready' && bindings.uses('gas', code)) startRace();
   }
   if (event.repeat) return;
   if (bindings.uses('down', code)) shift(-1);
   if (bindings.uses('up', code)) shift(1);
   if (bindings.uses('camera', code)) changeCamera();
-  if (bindings.uses('reset', code)) reset(mode === 'ready' ? 'ready' : 'countdown');
+  if (bindings.uses('reset', code)) restartRace();
   if (bindings.uses('recenter', code)) recenterCamera();
   if (bindings.uses('pause', code) || code === 'Escape') {
     event.preventDefault();
-    if (viewport.classList.contains('expanded')) viewport.classList.remove('expanded');
-    else togglePause();
+    togglePause();
   }
 });
 window.addEventListener('keyup', event => keys.delete(event.code));
@@ -844,7 +917,7 @@ document.querySelectorAll('[data-key]').forEach(button => {
     event.preventDefault();
     button.setPointerCapture(event.pointerId);
     touchKeys.add(button.dataset.key);
-    if (mode === 'ready' && button.dataset.key === 'ArrowUp') reset('countdown');
+    if (!online.connected && mode === 'ready' && button.dataset.key === 'ArrowUp') startRace();
   });
   button.addEventListener('lostpointercapture', () => touchKeys.delete(button.dataset.key));
 });
@@ -852,7 +925,7 @@ document.querySelectorAll('[data-key]').forEach(button => {
 function controllerInput(now) {
   const pad = gamepad.poll(now, bindings.steering.deadZone);
   get('pad-info').hidden = !pad.connected;
-  const modal = botDialog.open ? botDialog : settingsDialog.open ? settingsDialog : null;
+  const modal = dialogs.find(dialog => dialog.open);
   app.classList.toggle('gamepad-navigation', pad.connected && (modal || mode === 'ready' || mode === 'paused'));
   if (!pad.connected) return pad;
   const pressed = pad.pressed;
@@ -869,11 +942,10 @@ function controllerInput(now) {
   if (bindings.padPressed('pause', pad) || pressed('back') || (pressed('b') && !Object.keys(bindings.defaults).some(action => bindings.get(action, 'pad') === 'b'))) {
     audio.unlock();
     if (pressed('back') && (document.fullscreenElement || viewport.classList.contains('expanded'))) {
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      viewport.classList.remove('expanded');
+      exitFullscreen();
     }
-    if (mode === 'ready' && bindings.padPressed('pause', pad)) reset('countdown');
-    else if (mode !== 'ready') togglePause();
+    if (!online.connected && mode === 'ready' && bindings.padPressed('pause', pad)) startRace();
+    else togglePause();
     if (mode === 'ready' || mode === 'paused') {
       const focus = pressed('back') ? carButtons[carIndex] : message.querySelector('[data-pause]') ?? startButton;
       focus.focus();
@@ -882,10 +954,12 @@ function controllerInput(now) {
   }
 
   if (bindings.padPressed('camera', pad)) changeCamera();
-  if (bindings.padPressed('reset', pad)) reset(mode === 'ready' ? 'ready' : 'countdown');
+  if (bindings.padPressed('reset', pad)) restartRace();
   if (mode === 'ready' || mode === 'paused') {
-    const menu = document.fullscreenElement || (viewport.classList.contains('expanded') ? viewport : app);
-    if (navigateButtons(menu, pad, startButton)) return { ...pad, values: {} };
+    const viewportOnly = document.fullscreenElement || viewport.classList.contains('expanded');
+    const menu = mode === 'paused' ? message : viewportOnly ? viewport : app;
+    const fallback = mode === 'paused' ? message.querySelector('[data-pause="resume"]') : viewportOnly ? get('restart') : startButton;
+    if (navigateButtons(menu, pad, fallback)) return { ...pad, values: {} };
   } else {
     if (bindings.padPressed('down', pad)) shift(-1);
     if (bindings.padPressed('up', pad)) shift(1);
@@ -911,7 +985,7 @@ function navigateButtons(menu, pad, fallback) {
 }
 
 function readInputs(pad) {
-  if (settingsDialog.open || botDialog.open) return neutralInput;
+  if (dialogs.some(dialog => dialog.open)) return neutralInput;
   const key = action => bindings.keyActive(action, keys);
   const padValue = action => bindings.padValue(action, pad);
   const value = action => Math.max(Number(key(action)), padValue(action));
@@ -939,7 +1013,6 @@ function updateLap(dt) {
   const delta = sampleDelta(point.index, previousSample);
   if (Math.abs(delta) < 10) {
     progress += delta;
-    gridProgress += delta;
   }
   previousSample = point.index;
   if (!timing && progress >= finishOffset) {
@@ -982,7 +1055,7 @@ function updatePeerMap() {
 }
 
 function updateHud() {
-  const diagnostic = online.diagnostics.latest;
+  const diagnostic = online.diagnostics?.latest;
   if (diagnostic) get('diagnostic-summary').textContent =
     `RTT ${diagnostic.rttMs ?? '—'} мс · С последнего снимка: ${diagnostic.snapshotAgeMs === null ? '—' : Math.round(diagnostic.snapshotAgeMs) + ' мс'}`;
   get('boost-level').textContent = Math.round(vehicle.boost);
@@ -1002,22 +1075,27 @@ function updateHud() {
   get('map-dot').setAttribute('cx', x);
   get('map-dot').setAttribute('cy', y);
   updatePeerMap();
-  if (rival && !online.connected) {
-    const [rx, ry] = trackMap(rival.vehicle.x, rival.vehicle.z);
-    get('rival-dot').setAttribute('cx', rx);
-    get('rival-dot').setAttribute('cy', ry);
-    get('position').textContent = gridProgress >= rival.progress ? '1 / 2' : '2 / 2';
-  }
 }
 
 function markNetworkHitch() {
-  const latest = online.diagnostics.snapshot;
-  online.diagnostics.event('player-mark', {
+  const diagnostics = online.diagnostics;
+  if (!diagnostics) return;
+  const latest = diagnostics.snapshot;
+  diagnostics.event('player-mark', {
     sequence: latest?.sequence, serverMs: latest?.time, speedKmh: Math.round(vehicle.speed * 3.6),
   });
   get('diag-status').textContent = 'Момент отмечен. Скачай лог после заезда.';
 }
 
+get('diag-toggle').addEventListener('click', event => {
+  const enabled = !online.diagnostics;
+  online.setDiagnostics(enabled);
+  event.currentTarget.setAttribute('aria-pressed', enabled);
+  event.currentTarget.textContent = `Сетевые логи · ${enabled ? 'Вкл.' : 'Выкл.'}`;
+  get('diag-details').hidden = !enabled;
+  get('diagnostic-summary').textContent = '';
+  get('diag-status').textContent = '';
+});
 get('diag-mark').addEventListener('click', markNetworkHitch);
 get('diag-export').addEventListener('click', async event => {
   const button = event.currentTarget;
@@ -1025,7 +1103,9 @@ get('diag-export').addEventListener('click', async event => {
   const status = get('diag-status');
   status.textContent = 'Собираю данные клиента и сервера…';
   try {
-    const { report, included } = await online.exportDiagnostics();
+    const result = await online.exportDiagnostics();
+    if (!result) return;
+    const { report, included } = result;
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
     const download = document.createElement('a');
     download.href = url;
@@ -1057,25 +1137,28 @@ function frame(now) {
     cameraLook.yaw = (cameraLook.yaw + input.lookX * 2.35 * lookSpeed * dt) % (2 * Math.PI);
     cameraLook.pitch = Math.max(-.52, Math.min(.52, cameraLook.pitch - input.lookY * 1.7 * lookSpeed * dt));
   }
-  if (mode === 'countdown') {
-    countdown -= dt;
+  if (mode === 'countdown' || (mode === 'paused' && pausedFrom === 'countdown' && raceDeadline !== null)) {
+    raceDeadline = online.raceDeadline() ?? raceDeadline;
+    countdown = raceDeadline === null ? countdown - dt : (raceDeadline - now) / 1000;
     if (countdown <= 0) {
-      updateMode('running');
-      message.innerHTML = '<strong>СТАРТ</strong>';
-      message.hidden = false;
-      notice = .65;
-      audio.note(880, .22);
+      if (mode === 'paused') {
+        pausedFrom = 'running';
+        updateStartButton();
+      } else {
+        updateMode('running');
+        message.innerHTML = '<strong>СТАРТ</strong>';
+        message.hidden = false;
+        notice = .65;
+        audio.note(880, .22);
+      }
     } else refreshCountdown();
   }
   const running = mode === 'running';
-  if (running || online.connected) {
+  if (running || (online.connected && mode === 'paused' && pausedFrom === 'running')) {
     accumulator += dt;
     while (accumulator >= stepTime) {
       vehicle.step(running ? input : neutralInput, course);
-      if (running) {
-        if (!online.connected) rival?.step();
-        updateLap(stepTime);
-      }
+      if (running) updateLap(stepTime);
       accumulator -= stepTime;
     }
   } else {
@@ -1086,14 +1169,14 @@ function frame(now) {
     online.publish(vehicle, now);
   }
   if (running && notice > 0 && (notice -= dt) <= 0) message.hidden = true;
-  if (online.connected || online.diagnostics.player !== undefined) {
+  if (online.diagnostics) {
     online.sampleDiagnostics(now, frameMs, { track: trackId, mode: drivingMode, car: carIndex,
       speedKmh: Math.round(vehicle.speed * 3.6), revision: online.revision });
   }
   audio.update(vehicle, running);
   view?.draw(vehicle, cockpit, running && vehicle.braking, dt,
     running || online.connected || now < lookSettlesUntil,
-    rival, online.peers, cameraLook);
+    online.peers, cameraLook);
   if ((hudWait -= dt) <= 0) {
     hudWait = .06;
     updateHud();

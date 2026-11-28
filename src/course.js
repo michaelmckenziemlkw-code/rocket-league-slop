@@ -76,6 +76,17 @@ export let finish = current.finish;
 export let trackBounds = current.bounds;
 export let wallDistance = tracks.blackridge.wall;
 
+export function runoffWidth(point, side) {
+  if (trackId !== 'spa' || side !== -1) return 0;
+  // Outside the approach to the first apex of the Bus Stop chicane.
+  const rise = Math.max(0, Math.min(1, (point.index - 3286) / 12, (3322 - point.index) / 14));
+  return 22 * rise * rise * (3 - 2 * rise);
+}
+
+export function barrierDistance(point, side) {
+  return wallDistance + runoffWidth(point, side);
+}
+
 export function selectTrack(id) {
   if (!Object.hasOwn(tracks, id) || id === trackId) return false;
   if (!layouts.has(id)) layouts.set(id, createCourse(spaLayout, true));
@@ -99,8 +110,12 @@ export function elevation(x, z) {
 
 export const course = {
   surface(x, z) {
-    const { distance } = nearest(x, z, false);
-    return distance < roadHalfWidth ? asphalt : distance < roadHalfWidth + .85 ? curb : grass;
+    const { point, distance } = nearest(x, z, false);
+    if (distance < roadHalfWidth) return asphalt;
+    if (distance < roadHalfWidth + .85) return curb;
+    const side = point && Math.sign((x - point.x) * point.nx + (z - point.z) * point.nz);
+    const runoff = runoffWidth(point, side);
+    return runoff > 0 && distance < 7.05 + runoff ? asphalt : grass;
   },
   grade(x, z) {
     return trackId === 'spa' ? nearest(x, z).point : null;
@@ -108,11 +123,11 @@ export const course = {
   constrain(car) {
     const { point } = nearest(car.x, car.z);
     const distance = (car.x - point.x) * point.nx + (car.z - point.z) * point.nz;
+    const side = Math.sign(distance);
     const headingDifference = car.heading - point.heading;
-    const limit = wallDistance - (car.spec.width * Math.abs(Math.cos(headingDifference)) +
+    const limit = barrierDistance(point, side) - (car.spec.width * Math.abs(Math.cos(headingDifference)) +
       car.spec.length * Math.abs(Math.sin(headingDifference))) / 2;
     if (Math.abs(distance) <= limit) return;
-    const side = Math.sign(distance);
     const push = distance - side * limit;
     car.x -= point.nx * push;
     car.z -= point.nz * push;

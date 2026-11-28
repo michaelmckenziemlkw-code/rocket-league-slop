@@ -34,6 +34,22 @@ export class ServerDiagnostics {
     this.samples = [];
     this.events = [];
     this.histogram = monitorEventLoopDelay({ resolution: 10 });
+    this.enabled = false;
+    this.generation = 0;
+  }
+
+  setEnabled(enabled) {
+    if (this.enabled === enabled) return;
+    this.enabled = enabled;
+    this.generation++;
+    this.histogram.reset();
+    this.samples.length = 0;
+    this.events.length = 0;
+    this.kernel = this.previousKernel = null;
+    if (!enabled) {
+      this.histogram.disable();
+      return;
+    }
     this.histogram.enable();
     this.previousCpu = process.cpuUsage();
     this.previousLoop = performance.eventLoopUtilization();
@@ -42,6 +58,7 @@ export class ServerDiagnostics {
   }
 
   event(type, data = {}) {
+    if (!this.enabled) return;
     boundedPush(this.events, { type, at: Date.now(), serverMs: Math.round(performance.now()), ...data });
   }
 
@@ -71,7 +88,10 @@ export class ServerDiagnostics {
     this.previousKernel = current;
     if (!this.readingKernel) {
       this.readingKernel = true;
-      readKernel().then(value => { this.kernel = value; }).finally(() => { this.readingKernel = false; });
+      const generation = this.generation;
+      readKernel().then(value => {
+        if (this.generation === generation) this.kernel = value;
+      }).finally(() => { this.readingKernel = false; });
     }
     const snapshot = {
       at: Date.now(), serverMs: Math.round(now), durationMs: rounded(duration),

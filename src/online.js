@@ -36,7 +36,7 @@ export class OnlineSession {
     this.retries = 0;
     this.visible = !document.hidden;
     this.timeline = new SnapshotTimeline();
-    this.diagnostics = new ClientDiagnostics();
+    this.diagnostics = null;
     this.probeId = 0;
     this.reportId = 0;
     this.peers = new Map();
@@ -63,7 +63,7 @@ export class OnlineSession {
       return;
     }
     this.socket = socket;
-    this.diagnostics.event('connect-attempt', { retry: retrying });
+    this.diagnostics?.event('connect-attempt', { retry: retrying });
     this.probe = null;
     this.closeMessage = '';
     this.connectedAt = 0;
@@ -73,7 +73,7 @@ export class OnlineSession {
       socket.close();
     }, 7000);
 
-    socket.addEventListener('error', () => this.diagnostics.event('websocket-error'));
+    socket.addEventListener('error', () => this.diagnostics?.event('websocket-error'));
     socket.addEventListener('message', event => {
       if (socket !== this.socket) return;
       try {
@@ -88,30 +88,35 @@ export class OnlineSession {
             return;
           }
           clearTimeout(this.timeout);
-          this.diagnostics.join(message);
+          this.welcome = message;
+          this.boot = message.diagnostics.boot;
+          this.diagnostics?.join(message);
+          if (this.diagnostics) this.send('diagnostics-enabled', { enabled: true });
           this.id = message.id;
           this.slot = message.slot;
           this.limit = message.limit;
           this.connectedAt = performance.now();
           this.send('presence', { visible: this.visible });
           this.lobby = message.lobby;
+          this.lobbyArrival = performance.now();
           this.onStatus('online');
           this.onLobby(this.lobby);
         } else if (message.type === 'lobby' && this.connected) {
           this.lobby = message;
+          this.lobbyArrival = performance.now();
           this.onLobby(message);
-        } else if (message.type === 'probe' && this.probe?.id === message.id) {
+        } else if (message.type === 'probe' && this.diagnostics && this.probe?.id === message.id) {
           const now = performance.now();
           this.diagnostics.rtt = Math.round(now - this.probe.sent);
-          if (this.diagnostics.rtt >= 150) this.diagnostics.event('slow-probe', {
+          if (this.diagnostics.rtt >= 150) this.diagnostics?.event('slow-probe', {
             rttMs: this.diagnostics.rtt, serverMs: message.serverMs, serverAt: message.at,
           });
           this.probe = null;
-        } else if (message.type === 'server-sample' && message.sample) {
+        } else if (message.type === 'server-sample' && this.diagnostics && message.sample) {
           const rows = this.diagnostics.serverSamples;
           rows.push({ boot: this.diagnostics.boot, ...message.sample });
           if (rows.length > 600) rows.shift();
-        } else if (message.type === 'diagnostics' && this.reportRequest?.id === message.id) {
+        } else if (message.type === 'diagnostics' && this.diagnostics && this.reportRequest?.id === message.id) {
           this.diagnostics.retain(message.report);
           this.reportRequest.finish(true);
         } else if (message.type === 'state' && this.connected) {
@@ -123,7 +128,7 @@ export class OnlineSession {
           if (Number.isSafeInteger(poseAck) && poseAck <= this.poseSequence) this.poseAck = Math.max(this.poseAck, poseAck);
           if (this.visible && message.rulesRevision === this.lobby.rulesRevision) {
             const arrival = performance.now();
-            this.diagnostics.received(message, arrival);
+            this.diagnostics?.received(message, arrival);
             this.timeline.receive(message.time, arrival);
             this.receive(message.players, message.time);
           }
@@ -139,7 +144,7 @@ export class OnlineSession {
       const wasConnected = this.connected;
       const transient = !this.closeMessage && [1006, 1011, 1012, 1013].includes(event.code);
       if (wasConnected && performance.now() - this.connectedAt > 30000) this.retries = 0;
-      this.diagnostics.event('websocket-close', { code: event.code, clean: event.wasClean, transient, wasConnected });
+      this.diagnostics?.event('websocket-close', { code: event.code, clean: event.wasClean, transient, wasConnected });
       this.reportRequest?.finish(false);
       this.closeMessage ||= event.reason || (wasConnected ? 'Связь с сервером потеряна' : 'Не удалось подключиться');
       this.socket = null;
@@ -167,8 +172,8 @@ export class OnlineSession {
   setVisibility(visible) {
     if (this.visible === visible) return;
     this.visible = visible;
-    this.diagnostics.event('visibility', { visible });
-    this.diagnostics.snapshot = null;
+    this.diagnostics?.event('visibility', { visible });
+    if (this.diagnostics) this.diagnostics.snapshot = null;
     this.timeline.reset();
     for (const peer of this.peers.values()) {
       peer.frames.length = 0;
@@ -232,9 +237,27 @@ export class OnlineSession {
     }
   }
 
+  raceDeadline() {
+    if (!Number.isFinite(this.lobby?.startsAt)) return null;
+    const offset = this.timeline.offset ?? (this.lobbyArrival - this.lobby.serverTime);
+    return this.lobby.startsAt + offset;
+  }
+
+  setDiagnostics(enabled) {
+    this.reportRequest?.finish(false);
+    this.diagnostics = enabled ? new ClientDiagnostics() : null;
+    this.probe = null;
+    this.lastProbe = -Infinity;
+    if (this.connected) {
+      if (this.diagnostics) this.diagnostics.join(this.welcome);
+      this.send('diagnostics-enabled', { enabled });
+    }
+  }
+
   sampleDiagnostics(now, frameMs, context) {
+    if (!this.diagnostics) return;
     if (this.connected && now - (this.lastProbe ?? -Infinity) >= 1000) {
-      if (this.probe) this.diagnostics.event('probe-timeout', { ageMs: Math.round(now - this.probe.sent) });
+      if (this.probe) this.diagnostics?.event('probe-timeout', { ageMs: Math.round(now - this.probe.sent) });
       const id = ++this.probeId;
       if (this.send('probe', { id })) this.probe = { id, sent: now };
       this.lastProbe = now;
@@ -247,6 +270,7 @@ export class OnlineSession {
   }
 
   async exportDiagnostics() {
+    const diagnostics = this.diagnostics;
     let included = false;
     if (this.connected && !this.reportRequest) {
       const id = ++this.reportId;
@@ -260,7 +284,7 @@ export class OnlineSession {
         if (!this.send('diagnostics', { id })) this.reportRequest.finish(false);
       });
     }
-    return { included, report: this.diagnostics.export() };
+    return diagnostics === this.diagnostics && diagnostics ? { included, report: diagnostics.export() } : null;
   }
 
   interpolate(now) {

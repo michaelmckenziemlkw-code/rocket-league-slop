@@ -9,7 +9,7 @@ import { cars, compounds, stepTime } from './src/physics.js';
 import { selectTrack, trackId, tracks } from './src/course.js';
 import { drivingMode, modes, selectMode } from './src/arcade.js';
 import { Rival, difficultyOptions } from './src/rival.js';
-import { gridSpawn, playerLimit, protocolVersion, validVehicleState, vehicleState } from './src/network-state.js';
+import { gridSpawn, playerLimit, protocolVersion, raceCountdownMs, validVehicleState, vehicleState } from './src/network-state.js';
 
 const webRoot = fileURLToPath(new URL('./dist/', import.meta.url));
 await access(resolve(webRoot, 'index.html')).catch(() => {
@@ -64,6 +64,7 @@ let leader = null;
 let nextId = 1;
 let snapshotSequence = 0;
 let rulesRevision = 0;
+let startsAt = null;
 const snapshotWindow = 8;
 const clamp = (value, min, max, fallback = 0) => Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 const index = (value, list) => Number.isInteger(value) && value >= 0 && value < list.length ? value : 0;
@@ -76,14 +77,15 @@ function send(socket, data) {
 
 function lobbyState() {
   return {
-    type: 'lobby', track: trackId, mode: drivingMode, rulesRevision, leader, maxBots,
+    type: 'lobby', track: trackId, mode: drivingMode, rulesRevision, startsAt, serverTime: performance.now(), leader, maxBots,
     players: [...players.keys()],
     bots: [...bots.values()].map(({ id, car, difficulty }) => ({ id, car, difficulty })),
   };
 }
 
 function broadcastLobby() {
-  for (const { socket } of players.values()) send(socket, lobbyState());
+  const message = JSON.stringify(lobbyState());
+  for (const peer of players.values()) peer.lobbyPending = !send(peer.socket, message);
 }
 
 function freeSlot() {
@@ -91,8 +93,22 @@ function freeSlot() {
   return Array.from({ length: playerLimit }, (_, i) => i).find(i => !slots.has(i));
 }
 
+function resetGrid(deadline) {
+  startsAt = deadline;
+  rulesRevision++;
+  for (const peer of players.values()) peer.pose = null;
+  for (const bot of bots.values()) {
+    bot.rival.reset(gridSpawn(bot.slot));
+    bot.revision++;
+  }
+}
+
 function changeLobby(message) {
-  if (message.action === 'add-bot' && bots.size < maxBots &&
+  if (message.action === 'start-race') {
+    const now = performance.now();
+    if (startsAt !== null && startsAt > now) return;
+    resetGrid(now + raceCountdownMs);
+  } else if (message.action === 'add-bot' && bots.size < maxBots &&
       Number.isInteger(message.car) && cars[message.car] &&
       Object.hasOwn(difficultyOptions, message.difficulty) && message.difficulty !== 'off') {
     const slot = freeSlot();
@@ -109,12 +125,7 @@ function changeLobby(message) {
       ? Object.hasOwn(tracks, message.value) && selectTrack(message.value)
       : Object.hasOwn(modes, message.value) && selectMode(message.value);
     if (!changed) return;
-    rulesRevision++;
-    for (const peer of players.values()) peer.pose = null;
-    for (const bot of bots.values()) {
-      bot.rival.reset(gridSpawn(bot.slot));
-      bot.revision++;
-    }
+    resetGrid(null);
   } else return;
   broadcastLobby();
 }
@@ -145,12 +156,12 @@ wsServer.on('connection', socket => {
     diagnostics: { boot: diagnostics.boot, build: process.env.APEX_BUILD ?? null } });
   diagnostics.event('connected', { player: peer.id, track: trackId, mode: drivingMode });
   broadcastLobby();
-  socket.on('close', (code, reason) => {
+  socket.on('close', code => {
     diagnostics.event('closed', { player: peer.id, code });
     players.delete(peer.id);
     if (leader === peer.id) leader = players.keys().next().value ?? null;
+    diagnostics.setEnabled([...players.values()].some(player => player.diagnostics));
     broadcastLobby();
-    if (code !== 1000 && code !== 1001) console.warn(`Player ${peer.id} disconnected: ${code} ${reason}`);
   });
   socket.on('pong', () => { peer.lastPong = performance.now(); });
   socket.on('message', text => {
@@ -167,12 +178,15 @@ wsServer.on('connection', socket => {
     if (!message || typeof message !== 'object') return;
     if (overloaded && peer.count === 151) diagnostics.event('message-limit', { player: peer.id });
     if (overloaded && !['ack', 'presence', 'pose'].includes(message.type)) return;
-    if (message.type === 'probe' && Number.isSafeInteger(message.id)) {
+    if (message.type === 'diagnostics-enabled') {
+      peer.diagnostics = message.enabled === true;
+      diagnostics.setEnabled([...players.values()].some(player => player.diagnostics));
+    } else if (message.type === 'probe' && peer.diagnostics && Number.isSafeInteger(message.id)) {
       if (now - (peer.lastProbe ?? -Infinity) >= 450) {
         peer.lastProbe = now;
         send(socket, { type: 'probe', id: message.id, serverMs: Math.round(now), at: Date.now() });
       }
-    } else if (message.type === 'diagnostics' && Number.isSafeInteger(message.id)) {
+    } else if (message.type === 'diagnostics' && peer.diagnostics && Number.isSafeInteger(message.id)) {
       if (now - (peer.lastReport ?? -Infinity) >= 2000) {
         peer.lastReport = now;
         send(socket, { type: 'diagnostics', id: message.id, report: diagnostics.report(peer.id) });
@@ -211,16 +225,20 @@ let ticks = 0;
 const simulation = setInterval(() => {
   const now = performance.now();
   const elapsed = now - previous;
-  diagnostics.counters.maxTickGapMs = Math.max(diagnostics.counters.maxTickGapMs, Math.round(elapsed));
-  diagnostics.counters.skippedSimulationMs += Math.round(Math.max(0, elapsed - 100));
-  if (elapsed >= 180) diagnostics.event('server-tick-gap', { gapMs: Math.round(elapsed) });
+  if (diagnostics.enabled) {
+    diagnostics.counters.maxTickGapMs = Math.max(diagnostics.counters.maxTickGapMs, Math.round(elapsed));
+    diagnostics.counters.skippedSimulationMs += Math.round(Math.max(0, elapsed - 100));
+    if (elapsed >= 180) diagnostics.event('server-tick-gap', { gapMs: Math.round(elapsed) });
+  }
   accumulator += Math.min(.1, elapsed / 1000);
   previous = now;
   while (accumulator >= stepTime) {
-    if (players.size) for (const bot of bots.values()) bot.rival.step();
     accumulator -= stepTime;
+    if (players.size && startsAt !== null && now - accumulator * 1000 >= startsAt) {
+      for (const bot of bots.values()) bot.rival.step();
+    }
     ticks++;
-    diagnostics.counters.ticks++;
+    if (diagnostics.enabled) diagnostics.counters.ticks++;
   }
   if (ticks < 4) return;
   ticks %= 4;
@@ -231,9 +249,10 @@ const simulation = setInterval(() => {
     state.push({ id, slot, revision, car, tire, bot: true, ...vehicleState(vehicle) });
   }
   const sequence = ++snapshotSequence;
-  diagnostics.counters.snapshots++;
+  if (diagnostics.enabled) diagnostics.counters.snapshots++;
   const snapshot = JSON.stringify({ type: 'state', sequence, rulesRevision, time: now, players: state });
   for (const peer of players.values()) {
+    if (peer.lobbyPending) peer.lobbyPending = !send(peer.socket, lobbyState());
     if (!peer.visible) continue;
     const connection = {
       poseAck: peer.poseAck,
@@ -247,17 +266,17 @@ const simulation = setInterval(() => {
 }, 8);
 
 const diagnosticsTimer = setInterval(() => {
+  if (!diagnostics.enabled) return;
   diagnostics.sample(players.size, bots.size);
   const message = JSON.stringify({ type: 'server-sample', sample: diagnostics.samples.at(-1) });
   for (const peer of players.values()) {
-    if (peer.visible && peer.pendingSnapshots.length < snapshotWindow) send(peer.socket, message);
+    if (peer.diagnostics && peer.visible && peer.pendingSnapshots.length < snapshotWindow) send(peer.socket, message);
   }
 }, 1000);
 diagnosticsTimer.unref();
 const heartbeat = setInterval(() => {
   for (const peer of players.values()) {
     if (performance.now() - peer.lastPong > 60000) {
-      console.warn(`Player ${peer.id}: no WebSocket pong for 60 seconds`);
       diagnostics.event('heartbeat-timeout', { player: peer.id });
       peer.socket.terminate();
     } else if (peer.socket.readyState === WebSocket.OPEN) {

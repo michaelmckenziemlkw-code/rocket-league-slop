@@ -25,6 +25,30 @@ test('Spa is a full GP loop with a height profile and driveable AI line', () => 
   }
 });
 
+test('Spa Bus Stop has paved runoff and a barrier beyond the end of the escape route', () => {
+  circuit.selectTrack('spa');
+  try {
+    const approach = circuit.samples[3290];
+    const vehicle = new Vehicle(cars[5], compounds[0], approach);
+    const place = distance => {
+      const x = approach.x + distance * Math.sin(approach.heading);
+      const z = approach.z - distance * Math.cos(approach.heading);
+      vehicle.x = x;
+      vehicle.z = z;
+      circuit.course.constrain(vehicle);
+      return { x, z, deflection: Math.hypot(vehicle.x - x, vehicle.z - z) };
+    };
+    const open = place(47);
+    assert.equal(open.deflection, 0);
+    assert.equal(circuit.course.surface(open.x, open.z).grip, 1);
+    assert.ok(place(58).deflection > 1);
+    const point = circuit.nearest(open.x, open.z).point;
+    assert.equal(circuit.barrierDistance(point, 1), circuit.wallDistance);
+  } finally {
+    circuit.selectTrack('blackridge');
+  }
+});
+
 test('stunt mode jumps, rolls, boosts and lands', () => {
   const vehicle = new Vehicle(cars[0], compounds[0], circuit.start);
   vehicle.step({ ...neutralInput, jump: true, boost: true }, circuit.course);
