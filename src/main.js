@@ -286,6 +286,7 @@ const cameraLook = { yaw: 0, pitch: 0 };
 let lookSpeed = 1;
 let lookSettlesUntil = 0;
 let wasOnline = false;
+let hasJoinedOnline = false;
 try {
   const savedLookSpeed = Number(localStorage.getItem('apex-look-speed'));
   if (savedLookSpeed >= .25 && savedLookSpeed <= 3) lookSpeed = savedLookSpeed;
@@ -349,7 +350,7 @@ function loadBest() {
 }
 
 function updateMode(next) {
-  if (!view || (autoOnline && !online.connected && next !== 'ready')) return;
+  if (!view || (autoOnline && !online.connected && !hasJoinedOnline && next !== 'ready')) return;
   mode = next;
   const action = {
     ready: [playIcon, 'НАЧАТЬ ЗАЕЗД'],
@@ -371,7 +372,7 @@ function reset(next = 'ready') {
   bindingEdit = null;
   const spawn = online.connected ? gridSpawn(online.slot) : start;
   vehicle.reset(spawn);
-  if (online.connected) online.reset({ car: carIndex, tire: tireIndex, transmission, ...tuning });
+  online.reset({ car: carIndex, tire: tireIndex, front: tuning.front, rear: tuning.rear });
   rival?.reset();
   gridProgress = 0;
   lastAudioGear = vehicle.gear;
@@ -540,21 +541,25 @@ function updateConnection(state, message) {
     connecting ? 'Отменить' : online.connected ? 'Выйти' : 'Подключиться';
   if (autoOnline) {
     get('net-form').hidden = state !== 'offline';
-    startButton.disabled = !view || !online.connected;
-    if (!online.connected) keys.clear();
+    startButton.disabled = !view || (!online.connected && !hasJoinedOnline);
+    if (!online.connected && !hasJoinedOnline) keys.clear();
   }
   get('net-status').textContent = connecting ? 'Подключение…' : online.connected ? 'На сервере' : message;
   if (connecting || (!online.connected && !wasOnline)) return;
   wasOnline = online.connected;
-  if (online.connected) updateSettings(online.lobby?.track, online.lobby?.mode, false);
-  else updateLobby(null);
+  if (online.connected) {
+    const { track, mode: rules } = online.lobby;
+    const needsSpawn = !hasJoinedOnline || track !== trackId || rules !== drivingMode;
+    hasJoinedOnline = true;
+    updateSettings(track, rules, false);
+    if (needsSpawn) reset();
+  } else updateLobby(null);
   get('race-type').textContent = online.connected ? 'СЕТЕВОЙ ЗАЕЗД' : rival ? 'ЗАЕЗД С СОПЕРНИКОМ' : 'ЗАЕЗД НА ВРЕМЯ';
   get('race-position').hidden = online.connected || !rival;
   get('rival-dot').toggleAttribute('hidden', online.connected || !rival);
   document.querySelectorAll('[data-difficulty]').forEach(button => { button.disabled = online.connected; });
   view?.setRival(online.connected ? null : rival?.vehicle);
   if (!online.connected) get('peer-dots').replaceChildren();
-  reset();
 }
 
 get('net-form').addEventListener('submit', event => {
@@ -675,8 +680,7 @@ document.querySelectorAll('[data-difficulty]').forEach(button => button.addEvent
 
 function shift(direction) {
   if (mode !== 'running' && mode !== 'countdown') return;
-  if (online.connected) online.shift(direction);
-  else vehicle.shift(direction);
+  vehicle.shift(direction);
 }
 
 const showLookSpeed = () => {
@@ -950,7 +954,7 @@ function updatePeerMap() {
 function updateHud() {
   const diagnostic = online.diagnostics.latest;
   if (diagnostic) get('diagnostic-summary').textContent =
-    `RTT ${diagnostic.rttMs ?? '—'} мс · Скачки за 1 с: ${diagnostic.snaps}`;
+    `RTT ${diagnostic.rttMs ?? '—'} мс · С последнего снимка: ${diagnostic.snapshotAgeMs === null ? '—' : Math.round(diagnostic.snapshotAgeMs) + ' мс'}`;
   get('boost-level').textContent = Math.round(vehicle.boost);
   get('speed').textContent = String(Math.round(vehicle.speed * 3.6)).padStart(3, '0');
   get('gear').textContent = vehicle.gear < 0 ? 'R' : vehicle.gear === 0 || (transmission === 'auto' && vehicle.speed < .35) ? 'N' : vehicle.gear;
@@ -1034,30 +1038,22 @@ function frame(now) {
     } else refreshCountdown();
   }
   const running = mode === 'running';
-  if (online.connected) {
-    if (online.interpolate(vehicle, now)) {
-      const { point } = nearest(vehicle.x, vehicle.z);
-      previousSample = point.index;
-      progress = sampleDelta(point.index, start.index);
-      view?.snap();
-    }
+  if (running || online.connected) {
     accumulator += dt;
     while (accumulator >= stepTime) {
-      online.predict(vehicle, running ? input : neutralInput, transmission, tuning.stability);
-      if (running) updateLap(stepTime);
-      accumulator -= stepTime;
-    }
-    online.flush(now);
-  } else if (running) {
-    accumulator += dt;
-    while (accumulator >= stepTime) {
-      vehicle.step(input, course);
-      rival?.step();
-      updateLap(stepTime);
+      vehicle.step(running ? input : neutralInput, course);
+      if (running) {
+        if (!online.connected) rival?.step();
+        updateLap(stepTime);
+      }
       accumulator -= stepTime;
     }
   } else {
     accumulator = 0;
+  }
+  if (online.connected) {
+    online.interpolate(now);
+    online.publish(vehicle, now);
   }
   if (running && notice > 0 && (notice -= dt) <= 0) message.hidden = true;
   if (online.connected || online.diagnostics.player !== undefined) {
@@ -1065,8 +1061,7 @@ function frame(now) {
       speedKmh: Math.round(vehicle.speed * 3.6), revision: online.revision });
   }
   audio.update(vehicle, running);
-  const renderVehicle = online.connected ? online.prediction.renderPose(vehicle, now) : vehicle;
-  view?.draw(renderVehicle, cockpit, running && vehicle.braking, dt,
+  view?.draw(vehicle, cockpit, running && vehicle.braking, dt,
     running || online.connected || now < lookSettlesUntil,
     rival, online.peers, cameraLook);
   if ((hudWait -= dt) <= 0) {

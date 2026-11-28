@@ -26,16 +26,16 @@ export class PoseSmoothing {
     };
   }
 
-  retarget(before, after, now, { distanceLimit = maxCorrectionDistance, duration = correctionMs } = {}) {
+  retarget(before, after, now) {
     const x = before.x - after.x;
     const z = before.z - after.z;
     const angle = before.heading - after.heading;
     const heading = Math.atan2(Math.sin(angle), Math.cos(angle));
-    if (Math.hypot(x, z) > distanceLimit || Math.abs(heading) > maxCorrectionTurn) {
+    if (Math.hypot(x, z) > maxCorrectionDistance || Math.abs(heading) > maxCorrectionTurn) {
       this.clear();
       return true;
     }
-    this.offset = { x, z, heading, time: now, duration };
+    this.offset = { x, z, heading, time: now, duration: correctionMs };
     return false;
   }
 }
@@ -52,8 +52,7 @@ export function sampleRemote(vehicle, frames, at) {
   }
 
   applyVehicleState(vehicle, latest.state, 1);
-  // The first three physics fields are the server's world velocities and yaw rate.
-  const [vx, vz, yaw] = latest.state.physics ?? [];
+  const [vx, vz, yaw] = latest.state.velocity;
   const dt = Math.min(maxExtrapolationMs, at - latest.time) / 1000;
   if (dt <= 0 || ![vx, vz, yaw].every(Number.isFinite) || (vx === 0 && vz === 0 && yaw === 0)) return false;
   vehicle.x += vx * dt;

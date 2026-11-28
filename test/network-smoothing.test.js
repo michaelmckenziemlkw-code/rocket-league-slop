@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { gridSpawn, vehicleState } from '../src/network-state.js';
+import { gridSpawn, validVehicleState, vehicleState } from '../src/network-state.js';
 import { drawRemote, poseOf, PoseSmoothing, sampleRemote } from '../src/network-smoothing.js';
-import { LocalPrediction, physicsState } from '../src/prediction.js';
+import { OnlineSession } from '../src/online.js';
 import { cars, compounds, Vehicle } from '../src/physics.js';
 
 const makeCar = () => new Vehicle(cars[0], compounds[0], gridSpawn(0));
 
-function snapshot(car, time, inputAck = 0) {
-  return { time, state: { ...vehicleState(car), physics: physicsState(car), inputAck } };
+function snapshot(car, time) {
+  return { time, state: vehicleState(car) };
 }
 
 test('remote cars interpolate between snapshots and stop after the 150 ms forecast', () => {
@@ -54,37 +54,45 @@ test('a fresh snapshot eases a small error after extrapolation', () => {
   assert.ok(Math.abs(peer.vehicle.z - car.z) < .001);
 });
 
-test('local reconciliation immediately updates physics and smooths only the rendered pose', () => {
-  const car = makeCar();
-  const authoritative = makeCar();
-  const client = new LocalPrediction();
-  authoritative.z -= .8;
-  const before = poseOf(car);
-  client.reconcile(car, snapshot(authoritative, 0).state, false, 1000);
-  assert.ok(Math.abs(car.z - authoritative.z) < .001);
-  assert.deepEqual(poseOf(client.renderPose(car, 1000)), before);
-  assert.ok(Math.abs(client.renderPose(car, 1060).z - (before.z - .4)) < .001);
-  assert.equal(client.renderPose(car, 1120).z, car.z);
-  authoritative.z -= 4;
-  client.reconcile(car, snapshot(authoritative, 100).state, false, 1130);
-  assert.equal(client.renderPose(car, 1130).z, car.z);
+function makeSession(t) {
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { hidden: false } });
+  t.after(() => delete globalThis.document);
+  const client = new OnlineSession();
+  client.id = 1;
+  client.limit = 12;
+  client.lobby = { rulesRevision: 0 };
+  return client;
+}
+
+test('relayed own poses are ignored and stale opponent poses do not restart extrapolation', t => {
+  const client = makeSession(t);
+  const opponent = makeCar();
+  opponent.vz = -20;
+  const state = { ...vehicleState(opponent), id: 2, slot: 1, car: 0, tire: 0, revision: 1, poseTime: 1000 };
+  client.receive([{ id: 1 }, state], 1050);
+  client.receive([{ id: 1 }, state], 1080);
+  const [peer] = client.peers.values();
+  assert.equal(client.peers.size, 1);
+  assert.equal(peer.frames.length, 1);
+  assert.equal(sampleRemote(peer.vehicle, peer.frames, 3000), true);
+  assert.ok(Math.abs(peer.vehicle.z - (state.motion[1] - 3)) < .001);
 });
 
-test('a medium correction eases during free driving and stays quick after an impact', () => {
-  const local = makeCar();
-  const server = makeCar();
-  const prediction = new LocalPrediction();
-  const oldZ = local.z;
-  server.z -= 5;
-  const first = { ...snapshot(server, 100).state, contactSerial: 0 };
-  assert.equal(prediction.reconcile(local, first, false, 1000).snap, false);
-  assert.ok(Math.abs(prediction.renderPose(local, 1000).z - oldZ) < .001);
-  assert.ok(Math.abs(prediction.renderPose(local, 1140).z - (oldZ - 2.5)) < .001);
-  assert.equal(prediction.renderPose(local, 1280).z, local.z);
-  server.z -= 5;
-  const hit = { ...snapshot(server, 200).state, contactSerial: 1 };
-  const result = prediction.reconcile(local, hit, false, 1300);
-  assert.equal(result.impact, true);
-  assert.equal(result.snap, true);
-  assert.equal(prediction.renderPose(local, 1300).z, local.z);
+test('a blocked sender resumes with the current local pose and skips obsolete positions', t => {
+  const client = makeSession(t);
+  client.socket = { bufferedAmount: 0 };
+  client.reset({ car: 0, tire: 0, front: 0, rear: 0 });
+  const sent = [];
+  client.send = (type, message) => Boolean(sent.push({ type, ...message }));
+  const car = makeCar();
+  for (let now = 0; now < 1000; now += 40) client.publish(car, now);
+  assert.equal(sent.length, 6);
+  car.z -= 100;
+  client.poseAck = 6;
+  client.publish(car, 1000);
+  assert.equal(sent.length, 7);
+  assert.equal(sent.at(-1).type, 'pose');
+  assert.equal(sent.at(-1).state.motion[1], vehicleState(car).motion[1]);
+  assert.ok(validVehicleState(sent.at(-1).state));
+  assert.equal(validVehicleState({ ...sent.at(-1).state, velocity: [0, null, 0] }), false);
 });

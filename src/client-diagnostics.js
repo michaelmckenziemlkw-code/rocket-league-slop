@@ -16,7 +16,7 @@ export class ClientDiagnostics {
 
   resetWindow() {
     this.window = { snapshots: 0, snapshotSequenceGaps: 0, maxArrivalGapMs: 0, maxServerGapMs: 0,
-      maxFrameMs: 0, frames: 0, frameTotalMs: 0, corrections: 0, snaps: 0, maxCorrectionM: 0 };
+      maxFrameMs: 0, frames: 0, frameTotalMs: 0 };
   }
 
   event(type, data = {}) {
@@ -50,20 +50,6 @@ export class ClientDiagnostics {
     this.serverPeer = message.connection ?? null;
   }
 
-  correction(result, snapshot, prediction) {
-    if (!result || result.distance < .05 && Math.abs(result.turn) < .025) return;
-    this.window.corrections++;
-    if (result.snap) this.window.snaps++;
-    this.window.maxCorrectionM = Math.max(this.window.maxCorrectionM, result.distance);
-    if (result.snap || result.distance >= .45) {
-      this.event('correction', {
-        distanceM: rounded(result.distance), turnRad: rounded(result.turn), snap: result.snap, impact: result.impact,
-        sequence: this.snapshot?.sequence, serverMs: this.snapshot?.time, inputAck: snapshot.inputAck,
-        pending: prediction.history.length, serverPeer: this.serverPeer,
-      });
-    }
-  }
-
   frame(now, frameMs, state) {
     if (frameMs > 0) {
       this.window.frames++;
@@ -91,7 +77,7 @@ export class ClientDiagnostics {
 
   export() {
     return {
-      format: 1, createdAt: new Date().toISOString(), startedAt: this.startedAt, client: { events: this.events, samples: this.samples },
+      format: 2, createdAt: new Date().toISOString(), startedAt: this.startedAt, client: { events: this.events, samples: this.samples },
       server: this.serverReports, serverSamplesReceived: this.serverSamples,
     };
   }

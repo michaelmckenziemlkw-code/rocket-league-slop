@@ -61,7 +61,6 @@ export class Vehicle {
     this.selectedGear = 1;
     this.shiftTime = 0;
     this.braking = false;
-    this.contactSerial = 0;
     this.bodyPitch = 0;
     this.bodyRoll = 0;
     this.pitchRate = 0;

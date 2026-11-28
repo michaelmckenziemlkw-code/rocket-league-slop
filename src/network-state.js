@@ -1,9 +1,10 @@
 import { samples, start } from './course.js';
 
-export const protocolVersion = 5;
+export const protocolVersion = 6;
 export const playerLimit = 12;
 export const neutralInput = { throttle: 0, reverse: 0, steer: 0, handbrake: false };
-export const motionFields = ['x', 'z', 'heading', 'speed', 'rpm', 'ax', 'ay', 'bodyPitch', 'bodyRoll', 'throttle', 'airHeight', 'airPitch', 'airRoll', 'boost'];
+const motionFields = ['x', 'z', 'heading', 'speed', 'rpm', 'ax', 'ay', 'bodyPitch', 'bodyRoll', 'throttle', 'airHeight', 'airPitch', 'airRoll', 'boost'];
+const velocityFields = ['vx', 'vz', 'yaw'];
 const wheelFields = ['angle', 'spin', 'load', 'grip', 'demand'];
 const precise = value => Math.round(value * 1000) / 1000;
 
@@ -16,9 +17,20 @@ export function gridSpawn(slot) {
 export function vehicleState(vehicle) {
   return {
     motion: motionFields.map(key => precise(vehicle[key])),
+    velocity: velocityFields.map(key => precise(vehicle[key])),
     gear: vehicle.gear, braking: vehicle.braking,
     wheels: vehicle.wheels.map(wheel => wheelFields.map(key => precise(wheel[key]))),
   };
+}
+
+function validVector(vector, length) {
+  return Array.isArray(vector) && vector.length === length && vector.every(value => Number.isFinite(value) && Math.abs(value) <= 1e6);
+}
+
+export function validVehicleState(state) {
+  return Boolean(state && validVector(state.motion, motionFields.length) && validVector(state.velocity, velocityFields.length) &&
+    Array.isArray(state.wheels) && state.wheels.length === 4 && state.wheels.every(wheel => validVector(wheel, wheelFields.length)) &&
+    Number.isInteger(state.gear) && state.gear >= -1 && state.gear <= 8 && typeof state.braking === 'boolean');
 }
 
 function interpolate(from, to, alpha, wraps) {
