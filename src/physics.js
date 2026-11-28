@@ -6,8 +6,10 @@ export const cars = [
   { name: 'Monarch R', type: 'ТРЕКОВЫЙ', paint: 0xc7bc9a, power: 285, mass: 1040, drive: 'RWD', loadFront: .46, wheelbase: 2.4, width: 1.79, height: 1.1, length: 3.96, center: .44, rearGrip: 1.08, tire: .314, gears: [63, 97, 138, 186, 232, 280] },
   { name: 'Rivet SX', type: 'РАЛЛИЙНЫЙ ХЭТЧБЕК', body: 'hatch', paint: 0x56b79b, power: 245, mass: 1160, drive: 'FWD', loadFront: .61, wheelbase: 2.48, width: 1.77, height: 1.43, length: 3.83, center: .52, tire: .33, gears: [58, 93, 132, 177, 229] },
   { name: 'Dustjack R', type: 'СПОРТИВНЫЙ БАГГИ', body: 'buggy', paint: 0xe0aa48, power: 320, mass: 995, drive: 'AWD', loadFront: .44, wheelbase: 2.54, width: 1.93, height: 1.46, length: 3.64, center: .57, tire: .39, track: 1.83, gears: [62, 99, 138, 185, 238] },
-  { name: 'Apex F1', type: 'ФОРМУЛА-1', body: 'formula', paint: 0xc92d42, accent: 0xf3c65a, power: 985, mass: 798, drive: 'RWD', loadFront: .46, wheelbase: 3.59, width: 2, height: 1.03, length: 5.38, center: .31, tire: .36, track: 1.72, aero: 2.15, drag: .55, launch: 13, steerLock: .44, steerResponse: 7.4, rearGrip: 1.17, gears: [95, 132, 172, 213, 253, 289, 321, 355] },
-  { name: 'Apex F4', type: 'ФОРМУЛА-4', body: 'formula', paint: 0x526fc1, accent: 0xe1e7ed, power: 180, mass: 570, drive: 'RWD', loadFront: .47, wheelbase: 2.75, width: 1.75, height: .99, length: 4.53, center: .34, tire: .295, track: 1.50, aero: .55, drag: .44, launch: 11, steerLock: .49, steerResponse: 7.4, rearGrip: 1.12, gears: [65, 94, 123, 151, 180, 230] },
+  { name: 'Apex F1', type: 'ФОРМУЛА-1', body: 'formula', paint: 0xc92d42, accent: 0xf3c65a, power: 985, mass: 798, drive: 'RWD', loadFront: .46, wheelbase: 3.59, width: 2, height: 1.03, length: 5.38, center: .31, tire: .36, track: 1.72, aero: 2.15, drag: .55, launch: 13, steerLock: .44, steerResponse: 7.4, rearGrip: 1.17,
+    brakes: { forcePerMass: 26, frontBias: .57 }, gears: [95, 132, 172, 213, 253, 289, 321, 355] },
+  { name: 'Apex F4', type: 'ФОРМУЛА-4', body: 'formula', paint: 0x526fc1, accent: 0xe1e7ed, power: 180, mass: 570, drive: 'RWD', loadFront: .47, wheelbase: 2.75, width: 1.75, height: .99, length: 4.53, center: .34, tire: .295, track: 1.50, aero: .55, drag: .44, launch: 11, steerLock: .49, steerResponse: 7.4, rearGrip: 1.12,
+    brakes: { forcePerMass: 17, frontBias: .60 }, gears: [65, 94, 123, 151, 180, 230] },
 ];
 
 export const compounds = [
@@ -61,6 +63,8 @@ export class Vehicle {
     this.selectedGear = 1;
     this.shiftTime = 0;
     this.braking = false;
+    this.brakePressure = 0;
+    this.reverseArmed = true;
     this.bodyPitch = 0;
     this.bodyRoll = 0;
     this.pitchRate = 0;
@@ -102,9 +106,14 @@ export class Vehicle {
     this.throttle = move(this.throttle, input.throttle, dt * 3.8);
 
     const automatic = this.transmission === 'auto';
+    const brakes = drivingMode === 'race' ? car.brakes : null;
+    const brakePedal = clamp(Number(input.reverse) || 0, 0, 1);
     const kmh = Math.abs(longitudinal) * 3.6;
-    const reverseRequested = automatic && input.reverse && !input.throttle &&
-      (this.speed < .55 || (this.gear === -1 && longitudinal < .15));
+    if (brakes && (this.speed >= .55 || !brakePedal || input.throttle)) {
+      this.reverseArmed = this.speed < .55 && !input.throttle;
+    }
+    const reverseRequested = automatic && brakePedal && !input.throttle &&
+      ((this.speed < .55 && (!brakes || this.reverseArmed)) || (this.gear === -1 && longitudinal < .15));
     if (automatic && !reverseRequested) {
       const previousGear = this.selectedGear;
       if (previousGear < car.gears.length && kmh >= car.gears[previousGear - 1] * .93) {
@@ -116,8 +125,9 @@ export class Vehicle {
     }
     this.gear = reverseRequested ? -1 : this.selectedGear;
     this.shiftTime = Math.max(0, this.shiftTime - dt);
-    const braking = reverseRequested ? 0 : Number(input.reverse) || 0;
-    this.braking = braking > .04;
+    const brakeTarget = reverseRequested ? 0 : brakePedal;
+    this.brakePressure = brakes ? move(this.brakePressure, brakeTarget, dt / (brakeTarget > this.brakePressure ? .16 : .09)) : brakeTarget;
+    this.braking = this.brakePressure > .04;
     const rearAxle = Math.abs(this.wheels[2].omega + this.wheels[3].omega) * .5;
     const frontAxle = Math.abs(this.wheels[0].omega + this.wheels[1].omega) * .5;
     const drivenAxle = car.drive === 'AWD' ? (rearAxle + frontAxle) * .5 : car.drive === 'FWD' ? frontAxle : rearAxle;
@@ -129,10 +139,10 @@ export class Vehicle {
     this.rpm += (targetRpm - this.rpm) * (1 - Math.exp(-dt * 17));
     const torqueCurve = .55 + .45 * Math.sin((this.rpm / 8200) ** .7 * Math.PI * .8);
     const limiter = clamp((7875 - Math.max(targetRpm, this.rpm)) / 480, 0, 1);
-    const engaged = !braking && this.shiftTime === 0 && this.gear !== 0;
+    const engaged = !brakeTarget && this.shiftTime === 0 && this.gear !== 0;
     let force = 0;
     if (engaged && this.gear < 0) {
-      force = -(automatic ? Number(input.reverse) : this.throttle) * car.mass * 2.6 * limiter;
+      force = -(automatic ? brakePedal : this.throttle) * car.mass * 2.6 * limiter;
     } else if (engaged) {
       force = this.throttle * torqueCurve * limiter *
         Math.min(car.power * 735.5 * .84 / Math.max(4, transmissionSpeed), car.mass * (car.launch ?? 9.6) * (1 - (this.gear - 1) * .1));
@@ -149,6 +159,7 @@ export class Vehicle {
       ? clamp(1 - oversteer * 5.5, .28, 1) : 1;
     const frontLoad = clamp(car.mass * gravity * car.loadFront - transferF, car.mass * gravity * .12, car.mass * gravity * .88);
     const wheelInertia = 1.65;
+    const brakeTorquePerWheel = brakes ? this.brakePressure * brakes.forcePerMass * car.mass * car.tire / 2 : 0;
     let totalF = -longitudinal * (9 + (car.drag ?? .48) * Math.abs(longitudinal));
     if (arcade?.boost) totalF += car.mass * stuntPhysics.groundBoost;
     let totalL = -lateral * 12;
@@ -176,9 +187,12 @@ export class Vehicle {
 
       const driveFraction = car.drive === 'AWD' ? (wheel.front ? .21 : .29) : wheel.front === (car.drive === 'FWD') ? .5 : 0;
       const driveTorque = force * driveFraction * car.tire;
-      const brakeTorque = (braking * car.mass * (wheel.front ? 1.11 : .68)) +
-        (input.handbrake && !wheel.front ? car.mass * 1.27 : 0);
-      const nextOmega = move(wheel.omega + driveTorque * dt / wheelInertia, 0, brakeTorque * dt / wheelInertia);
+      const serviceTorque = brakes ? brakeTorquePerWheel * (wheel.front ? brakes.frontBias : 1 - brakes.frontBias) :
+        this.brakePressure * car.mass * (wheel.front ? 1.11 : .68);
+      const brakeTorque = serviceTorque + (input.handbrake && !wheel.front ? car.mass * 1.27 : 0);
+      const drivenOmega = wheel.omega + driveTorque * dt / wheelInertia;
+      const brakeStep = brakeTorque * dt / wheelInertia;
+      const nextOmega = move(drivenOmega, 0, brakeStep);
       // Ackermann geometry gives the inside front wheel a tighter radius.
       const tangent = Math.tan(this.steer);
       const requested = wheel.front ? Math.atan(tangent / (1 - wheel.x * tangent / car.wheelbase)) : 0;
@@ -196,12 +210,25 @@ export class Vehicle {
       const demand = Math.hypot(longDemand, sideDemand);
       const fade = 1 - (wheel.front ? .22 : .18) * Math.tanh(Math.max(0, demand - peakTireDemand) * .85);
       const scale = peak * fade / Math.max(1, demand);
+      let longForce = longDemand * scale;
+      let fy = sideDemand * scale;
+      if (brakes && brakeTorque) {
+        // A locked tire slides against its direction of travel, regardless of its steering angle.
+        const brakingSlip = -slip * Math.sign(wheelF) / Math.max(3.5, Math.abs(wheelF));
+        const locked = clamp((brakingSlip - .18) / .68, 0, 1);
+        if (locked > 0) {
+          const slide = locked * .78 * peak / Math.max(2.4, Math.hypot(wheelF, wheelL));
+          longForce = longForce * (1 - locked) - wheelF * slide;
+          fy = fy * (1 - locked) - wheelL * slide;
+        }
+      }
       const matchingForce = slip / (dt * (car.tire ** 2 / wheelInertia + 1 / car.mass));
-      const fx = clamp(longDemand * scale, Math.min(0, matchingForce), Math.max(0, matchingForce));
-      const fy = sideDemand * scale;
+      const fx = clamp(longForce, Math.min(0, matchingForce), Math.max(0, matchingForce));
       wheel.omega = nextOmega - fx * car.tire * dt / wheelInertia;
       if (brakeTorque && Math.abs(nextOmega) < .01) {
-        wheel.omega = move(wheel.omega, 0, brakeTorque * dt / wheelInertia);
+        // Only the torque left after stopping the wheel can keep it locked against the road.
+        const holdingStep = brakes ? Math.max(0, brakeStep - Math.abs(drivenOmega)) : brakeStep;
+        wheel.omega = move(wheel.omega, 0, holdingStep);
       }
       wheel.spin = (wheel.spin + wheel.omega * dt) % (2 * Math.PI);
       wheel.demand = demand;

@@ -87,6 +87,10 @@ app.innerHTML = `
             <button type="button" id="fullscreen" title="Полноэкранный режим" aria-label="Полноэкранный режим">${icon(expandIcon)}</button>
           </div>
         </div>
+        <aside class="race-results" id="race-results" aria-label="Результаты заезда" hidden>
+          <h2>Финиш</h2>
+          <ol id="finish-order" aria-live="polite"></ol>
+        </aside>
         <div id="race-message" class="race-message" aria-live="polite" hidden></div>
         <div id="graphics-error" class="race-message" hidden>Для запуска 3D-трассы включите WebGL в браузере.</div>
         <div class="hud-bottom">
@@ -402,8 +406,7 @@ function updateMode(next) {
   mode = next;
   updateStartButton();
   viewport.dataset.mode = mode;
-  message.hidden = mode === 'running' || (mode === 'ready' && !online.connected);
-  if (mode === 'ready' && online.connected) message.innerHTML = '<span>ОЖИДАНИЕ СТАРТА</span>';
+  message.hidden = mode === 'running' || mode === 'ready';
   if (mode === 'paused') {
     message.innerHTML = `<strong>ПАУЗА</strong><div class="pause-actions">
       <button type="button" data-pause="resume">Продолжить</button>
@@ -494,14 +497,15 @@ function updateLobby(lobby) {
     keys.clear();
     touchKeys.clear();
     if (raceDeadline === null && mode === 'paused') {
-      pausedFrom = 'ready';
+      pausedFrom = 'running';
       reset('paused');
     } else {
-      const phase = raceDeadline === null ? 'ready' : raceDeadline > performance.now() ? 'countdown' : 'running';
+      const phase = raceDeadline !== null && raceDeadline > performance.now() ? 'countdown' : 'running';
       reset(phase);
     }
-  } else if (mode === 'ready' && message.hidden) updateMode('ready');
+  }
   updateStartButton();
+  updateFinishOrder(lobby.finishOrder);
   const canEdit = lobby.leader === online.id;
   get('room-leader').textContent = canEdit ? 'Ты ведущий' : `Ведущий · игрок ${lobby.leader}`;
   updateBotDialog(lobby, canEdit);
@@ -510,6 +514,21 @@ function updateLobby(lobby) {
   if (canEdit) for (const id of lobby.players) {
     if (id !== online.id) players.append(roomButton(`Передать лидерство игроку ${id}`, 'leader', id));
   }
+}
+
+function updateFinishOrder(entries) {
+  get('race-results').hidden = entries.length === 0;
+  const rows = entries.map(({ id, bot, elapsedMs }) => {
+    const row = document.createElement('li');
+    const time = document.createElement('time');
+    const self = id === online.id;
+    row.classList.toggle('self', self);
+    row.textContent = self ? 'Ты' : `${bot ? 'Бот' : 'Игрок'} ${id}`;
+    time.textContent = timeFormat(elapsedMs / 1000);
+    row.append(time);
+    return row;
+  });
+  get('finish-order').replaceChildren(...rows);
 }
 
 function updateBotDialog(lobby, canEdit) {
@@ -736,7 +755,7 @@ async function exitFullscreen() {
   updateFullscreenButton();
 }
 
-fullscreenButton.addEventListener('click', async () => {
+async function toggleFullscreen() {
   if (document.fullscreenElement === viewport || viewport.classList.contains('expanded')) {
     await exitFullscreen();
     return;
@@ -747,7 +766,9 @@ fullscreenButton.addEventListener('click', async () => {
     viewport.classList.add('expanded');
   }
   updateFullscreenButton();
-});
+}
+
+fullscreenButton.addEventListener('click', toggleFullscreen);
 document.addEventListener('fullscreenchange', updateFullscreenButton);
 updateFullscreenButton();
 carButtons.forEach((button, i) => button.addEventListener('click', () => chooseSetup(i, tireIndex)));
@@ -893,6 +914,10 @@ window.addEventListener('keydown', event => {
   if (bindings.uses('down', code)) shift(-1);
   if (bindings.uses('up', code)) shift(1);
   if (bindings.uses('camera', code)) changeCamera();
+  if (bindings.uses('fullscreen', code)) {
+    event.preventDefault();
+    toggleFullscreen();
+  }
   if (bindings.uses('reset', code)) restartRace();
   if (bindings.uses('recenter', code)) recenterCamera();
   if (bindings.uses('pause', code) || code === 'Escape') {
@@ -936,6 +961,10 @@ function controllerInput(now) {
   if (modal) {
     if (pressed('b') || pressed('start')) modal.close();
     else navigateButtons(modal, pad, modal.querySelector('[autofocus]'));
+    return { ...pad, values: {} };
+  }
+  if (bindings.padPressed('fullscreen', pad)) {
+    toggleFullscreen();
     return { ...pad, values: {} };
   }
   if (bindings.padPressed('recenter', pad)) recenterCamera();
@@ -1151,7 +1180,7 @@ function frame(now) {
         notice = .65;
         audio.note(880, .22);
       }
-    } else refreshCountdown();
+    } else if (mode === 'countdown') refreshCountdown();
   }
   const running = mode === 'running';
   if (running || (online.connected && mode === 'paused' && pausedFrom === 'running')) {

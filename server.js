@@ -9,6 +9,7 @@ import { cars, compounds, stepTime } from './src/physics.js';
 import { selectTrack, trackId, tracks } from './src/course.js';
 import { drivingMode, modes, selectMode } from './src/arcade.js';
 import { Rival, difficultyOptions } from './src/rival.js';
+import { RaceResults } from './src/race-results.js';
 import { gridSpawn, playerLimit, protocolVersion, raceCountdownMs, validVehicleState, vehicleState } from './src/network-state.js';
 
 const webRoot = fileURLToPath(new URL('./dist/', import.meta.url));
@@ -64,7 +65,8 @@ let leader = null;
 let nextId = 1;
 let snapshotSequence = 0;
 let rulesRevision = 0;
-let startsAt = null;
+let race = null;
+let finishOrder = [];
 const snapshotWindow = 8;
 const clamp = (value, min, max, fallback = 0) => Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 const index = (value, list) => Number.isInteger(value) && value >= 0 && value < list.length ? value : 0;
@@ -77,7 +79,8 @@ function send(socket, data) {
 
 function lobbyState() {
   return {
-    type: 'lobby', track: trackId, mode: drivingMode, rulesRevision, startsAt, serverTime: performance.now(), leader, maxBots,
+    type: 'lobby', track: trackId, mode: drivingMode, rulesRevision, startsAt: race?.startsAt ?? null,
+    serverTime: performance.now(), leader, maxBots, finishOrder,
     players: [...players.keys()],
     bots: [...bots.values()].map(({ id, car, difficulty }) => ({ id, car, difficulty })),
   };
@@ -94,19 +97,24 @@ function freeSlot() {
 }
 
 function resetGrid(deadline) {
-  startsAt = deadline;
+  race = deadline === null ? null : new RaceResults(deadline);
+  if (race) finishOrder = race.entries;
   rulesRevision++;
-  for (const peer of players.values()) peer.pose = null;
+  for (const peer of players.values()) {
+    peer.pose = null;
+    race?.add(peer);
+  }
   for (const bot of bots.values()) {
     bot.rival.reset(gridSpawn(bot.slot));
     bot.revision++;
+    race?.add(bot, true);
   }
 }
 
 function changeLobby(message) {
   if (message.action === 'start-race') {
     const now = performance.now();
-    if (startsAt !== null && startsAt > now) return;
+    if (race?.startsAt > now) return;
     resetGrid(now + raceCountdownMs);
   } else if (message.action === 'add-bot' && bots.size < maxBots &&
       Number.isInteger(message.car) && cars[message.car] &&
@@ -115,9 +123,12 @@ function changeLobby(message) {
     if (slot === undefined) return;
     const id = nextId++;
     const rival = new Rival(message.difficulty, cars[message.car], gridSpawn(slot));
-    bots.set(id, { id, slot, car: message.car, difficulty: message.difficulty, rival, vehicle: rival.vehicle, revision: 1, tire: 1 });
+    const bot = { id, slot, car: message.car, difficulty: message.difficulty, rival, vehicle: rival.vehicle, revision: 1, tire: 1 };
+    bots.set(id, bot);
+    if (race?.startsAt > performance.now()) race.add(bot, true);
   } else if (message.action === 'remove-bot') {
     if (!bots.delete(message.target)) return;
+    race?.remove(message.target);
   } else if (message.action === 'leader' && players.has(message.target)) {
     leader = message.target;
   } else if (message.action === 'track' || message.action === 'mode') {
@@ -151,6 +162,7 @@ wsServer.on('connection', socket => {
     pendingSnapshots: [], lastPong: performance.now(), snapshotsSkipped: 0, windowStart: performance.now(), count: 0,
   };
   players.set(peer.id, peer);
+  if (race?.startsAt > performance.now()) race.add(peer);
   leader ??= peer.id;
   send(socket, { type: 'welcome', protocol: protocolVersion, id: peer.id, slot, limit: playerLimit, lobby: lobbyState(),
     diagnostics: { boot: diagnostics.boot, build: process.env.APEX_BUILD ?? null } });
@@ -159,6 +171,7 @@ wsServer.on('connection', socket => {
   socket.on('close', code => {
     diagnostics.event('closed', { player: peer.id, code });
     players.delete(peer.id);
+    race?.remove(peer.id);
     if (leader === peer.id) leader = players.keys().next().value ?? null;
     diagnostics.setEnabled([...players.values()].some(player => player.diagnostics));
     broadcastLobby();
@@ -215,6 +228,7 @@ wsServer.on('connection', socket => {
       peer.pose = { id: peer.id, slot, revision, car, tire: index(message.tire, compounds),
         front: clamp(message.front, -.15, .15), rear: clamp(message.rear, -.15, .15), poseTime: now,
         motion, velocity, gear, braking, wheels };
+      if (race?.observe(peer.id, motion[0], motion[1], revision, now)) broadcastLobby();
     }
   });
 });
@@ -234,7 +248,7 @@ const simulation = setInterval(() => {
   previous = now;
   while (accumulator >= stepTime) {
     accumulator -= stepTime;
-    if (players.size && startsAt !== null && now - accumulator * 1000 >= startsAt) {
+    if (players.size && now - accumulator * 1000 >= (race?.startsAt ?? -Infinity)) {
       for (const bot of bots.values()) bot.rival.step();
     }
     ticks++;
@@ -246,6 +260,7 @@ const simulation = setInterval(() => {
   const state = [...players.values()].flatMap(peer => peer.pose ? [peer.pose] : []);
   for (const bot of bots.values()) {
     const { id, slot, revision, car, tire, vehicle } = bot;
+    if (race?.observe(id, vehicle.x, vehicle.z, revision, now)) broadcastLobby();
     state.push({ id, slot, revision, car, tire, bot: true, ...vehicleState(vehicle) });
   }
   const sequence = ++snapshotSequence;

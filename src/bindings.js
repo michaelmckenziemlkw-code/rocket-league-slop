@@ -3,7 +3,7 @@ import { drivingMode } from './arcade.js';
 export const actions = {
   gas: 'Газ', brake: 'Тормоз / задний ход', left: 'Руль влево', right: 'Руль вправо',
   slide: 'Ручник / powerslide', down: 'Передача вниз', up: 'Передача вверх',
-  camera: 'Смена камеры', reset: 'Перезапуск', pause: 'Пауза',
+  camera: 'Смена камеры', fullscreen: 'Полноэкранный режим', reset: 'Перезапуск', pause: 'Пауза',
   lookLeft: 'Взгляд влево', lookRight: 'Взгляд вправо', lookUp: 'Взгляд вверх', lookDown: 'Взгляд вниз', recenter: 'Взгляд вперёд',
   jump: 'Прыжок / флип', boost: 'Ускорение', pitchUp: 'Нос вверх / флип назад', pitchDown: 'Нос вниз / флип вперёд',
   rollLeft: 'Крен влево', rollRight: 'Крен вправо', freeRoll: 'Свободный air roll',
@@ -12,7 +12,7 @@ const common = {
   gas: [['KeyW', 'ArrowUp'], 'rt'], brake: [['KeyS', 'ArrowDown'], 'lt'],
   left: [['KeyA', 'ArrowLeft'], 'lx-'], right: [['KeyD', 'ArrowRight'], 'lx+'],
   slide: [['Space'], 'a'], down: [['KeyQ'], 'lb'], up: [['KeyE'], 'rb'],
-  camera: [['KeyC'], 'x'], reset: [['KeyR'], 'y'], pause: [['Escape'], 'start'],
+  camera: [['KeyC'], 'x'], fullscreen: [['KeyF'], null], reset: [['KeyR'], 'y'], pause: [['Escape'], 'start'],
   lookLeft: [[], 'rx-'], lookRight: [[], 'rx+'], lookUp: [[], 'ry-'], lookDown: [[], 'ry+'], recenter: [[], 'rs'],
 };
 const stunt = {

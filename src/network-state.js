@@ -1,6 +1,6 @@
 import { samples, start } from './course.js';
 
-export const protocolVersion = 7;
+export const protocolVersion = 8;
 export const raceCountdownMs = 5000;
 export const playerLimit = 12;
 export const neutralInput = { throttle: 0, reverse: 0, steer: 0, handbrake: false };

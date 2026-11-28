@@ -116,3 +116,38 @@ test('formula cars hold a moderate fast turn without the rear spinning out', () 
     }
   }
 });
+
+test('locked front tires give up turn-in until the brake pedal is released', () => {
+  const dry = { surface: () => ({ grip: 1, drag: .014 }), constrain() {} };
+  const spec = cars.at(-2);
+  const entry = brake => {
+    const vehicle = new Vehicle(spec, compounds[1], { x: 0, z: 0, heading: 0 }, 'auto', { stability: false });
+    vehicle.vz = -120 / 3.6;
+    for (const wheel of vehicle.wheels) wheel.omega = -vehicle.vz / spec.tire;
+    for (let i = 0; i < 66; i++) vehicle.step({ ...neutralInput, reverse: 1 }, dry);
+    for (let i = 0; i < 48; i++) vehicle.step({ ...neutralInput, reverse: brake, steer: .35 }, dry);
+    return vehicle;
+  };
+  const locked = entry(1);
+  const released = entry(0);
+  assert.ok(locked.wheels[0].omega * spec.tire < locked.speed * .1);
+  assert.ok(released.wheels[0].omega * spec.tire > released.speed * .7);
+  assert.ok(released.heading > locked.heading + .09);
+});
+
+test('the formula brake stays a brake through a stop, then reverses on a fresh press', () => {
+  const dry = { surface: () => ({ grip: 1, drag: .014 }), constrain() {} };
+  for (const spec of cars.slice(-2)) {
+    const vehicle = new Vehicle(spec, compounds[0], { x: 0, z: 0, heading: 0 });
+    vehicle.vz = -8;
+    for (const wheel of vehicle.wheels) wheel.omega = 8 / spec.tire;
+    for (let i = 0; i < 360; i++) vehicle.step({ ...neutralInput, reverse: 1 }, dry);
+    assert.ok(vehicle.speed < .02);
+    assert.equal(vehicle.gear, 1);
+    assert.ok(vehicle.braking);
+    vehicle.step(neutralInput, dry);
+    for (let i = 0; i < 45; i++) vehicle.step({ ...neutralInput, reverse: 1 }, dry);
+    assert.equal(vehicle.gear, -1);
+    assert.ok(vehicle.vz > .5);
+  }
+});
