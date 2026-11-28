@@ -31,7 +31,8 @@ const server = createServer(async (request, response) => {
     const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
     if (pathname === '/api/session') {
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      response.end(JSON.stringify({ protocol: protocolVersion, players: players.size, bots: bots.size, track: trackId, mode: drivingMode, limit: playerLimit }));
+      response.end(JSON.stringify({ protocol: protocolVersion, players: players.size, bots: bots.size, track: trackId, mode: drivingMode, limit: playerLimit,
+        build: process.env.APEX_BUILD ?? null }));
       return;
     }
     const file = resolve(webRoot, '.' + (pathname === '/' ? '/index.html' : pathname));
