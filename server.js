@@ -21,6 +21,19 @@ const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml',
 };
+const commitPattern = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+const build = process.env.APEX_BUILD ?? null;
+const deployedAt = Number.isFinite(Date.parse(process.env.APEX_DEPLOYED_AT)) ? process.env.APEX_DEPLOYED_AT : null;
+const historyPath = process.env.APEX_DEPLOY_HISTORY;
+
+async function deploymentHistory() {
+  const history = historyPath ? await readFile(historyPath, 'utf8').catch(() => '') : '';
+  return history.trim().split('\n').slice(-12).reverse().flatMap(line => {
+    const [deployedAt, build] = line.split('\t');
+    return commitPattern.test(build) && Number.isFinite(Date.parse(deployedAt)) ? [{ build, deployedAt }] : [];
+  });
+}
+
 const server = createServer(async (request, response) => {
   try {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -28,22 +41,31 @@ const server = createServer(async (request, response) => {
       return;
     }
     const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    if (pathname === '/api/version') {
+      const data = JSON.stringify({ build, deployedAt, history: await deploymentHistory() });
+      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      response.end(request.method === 'HEAD' ? undefined : data);
+      return;
+    }
     if (pathname === '/api/session') {
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       response.end(JSON.stringify({ protocol: protocolVersion, players: players.size, bots: bots.size, track: trackId, mode: drivingMode, limit: playerLimit,
-        build: process.env.APEX_BUILD ?? null }));
+        build, deployedAt }));
       return;
     }
-    const file = resolve(webRoot, '.' + (pathname === '/' ? '/index.html' : pathname));
+    const page = pathname === '/' ? '/index.html' : pathname === '/version' ? '/version.html' : pathname;
+    const file = resolve(webRoot, '.' + page);
     const type = types[extname(file)];
     if (!file.startsWith(resolve(webRoot) + sep) || !type) {
       response.writeHead(404).end();
       return;
     }
     const source = await readFile(file);
-    const body = file === resolve(webRoot, 'index.html')
-      ? Buffer.from(source.toString().replace('</head>', '<meta name="apex-online" content="same-origin"></head>'))
-      : source;
+    let body = source;
+    if (file === resolve(webRoot, 'index.html')) {
+      const clientBuild = commitPattern.test(build) ? `<meta name="apex-client-build" content="${build}">` : '';
+      body = Buffer.from(source.toString().replace('</head>', `<meta name="apex-online" content="same-origin">${clientBuild}</head>`));
+    }
     response.writeHead(200, {
       'Content-Type': type,
       'Content-Length': body.length,

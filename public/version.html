@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Версия сервера · Apex Circuit</title>
+  <style>
+    :root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #111113; color: #f1eeeb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(680px, calc(100% - 32px)); margin: 40px auto; }
+    header, .current, li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    header { border-bottom: 1px solid #2b2a2d; padding-bottom: 12px; }
+    header strong { font-style: italic; letter-spacing: .04em; }
+    a { color: #ffa38a; text-underline-offset: 3px; }
+    h1 { font-size: clamp(27px, 7vw, 39px); margin: 26px 0 12px; }
+    h2 { font-size: 18px; margin: 26px 0 8px; }
+    .current { flex-wrap: wrap; background: #18181b; border: 1px solid #3b383d; border-radius: 8px; padding: 14px; }
+    .current code { font-size: 16px; }
+    time, [role="status"] { color: #aca5a7; font-size: 13px; }
+    [role="status"]:empty { display: none; }
+    ol { list-style: none; margin: 0; padding: 0; }
+    li { padding: 10px 0; border-bottom: 1px solid #2b2a2d; }
+  </style>
+</head>
+<body>
+  <main>
+    <header><strong>APEX CIRCUIT</strong><a href="/">Открыть игру</a></header>
+    <h1>Версия сервера</h1>
+    <div class="current">
+      <code id="current-build">—</code>
+      <time id="current-time">—</time>
+    </div>
+    <p id="status" role="status">Загрузка версии…</p>
+    <section id="history-section" hidden aria-labelledby="history-title">
+      <h2 id="history-title">Последние развёртывания</h2>
+      <ol id="history"></ol>
+    </section>
+  </main>
+  <script>
+    const get = id => document.getElementById(id);
+    const commitUrl = 'https://github.com/michaelmckenziemlkw-code/rocket-league-slop/commit/';
+    const hashPattern = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+    const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
+
+    function showBuild(element, build) {
+      element.textContent = '—';
+      if (!hashPattern.test(build)) return;
+      const link = document.createElement('a');
+      link.href = commitUrl + build;
+      link.textContent = build.slice(0, 12);
+      link.title = build;
+      element.replaceChildren(link);
+    }
+
+    function showTime(element, value) {
+      element.dateTime = value ?? '';
+      element.textContent = value ? dateFormat.format(new Date(value)) : 'Время развёртывания неизвестно';
+    }
+
+    async function refresh() {
+      const status = get('status');
+      try {
+        const response = await fetch('/api/version', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+        if (!response.ok) throw new Error('Version request failed');
+        const { build, deployedAt, history } = await response.json();
+        showBuild(get('current-build'), build);
+        showTime(get('current-time'), deployedAt);
+        status.textContent = build ? '' : 'Метаданные сборки недоступны';
+        const list = get('history');
+        get('history-section').hidden = history.length === 0;
+        list.replaceChildren(...history.map(entry => {
+          const row = document.createElement('li');
+          const revision = document.createElement('code');
+          const time = document.createElement('time');
+          showBuild(revision, entry.build);
+          showTime(time, entry.deployedAt);
+          row.append(revision, time);
+          return row;
+        }));
+      } catch {
+        status.textContent = 'Сервер временно недоступен. Повторяю проверку.';
+      } finally {
+        setTimeout(refresh, 12000);
+      }
+    }
+    refresh();
+  </script>
+</body>
+</html>

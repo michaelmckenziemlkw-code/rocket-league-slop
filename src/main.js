@@ -34,6 +34,7 @@ import { gridSpawn, neutralInput, raceCountdownMs } from './network-state.js';
 
 const app = document.querySelector('#app');
 const autoOnline = document.querySelector('meta[name="apex-online"]')?.content === 'same-origin';
+const clientBuild = document.querySelector('meta[name="apex-client-build"]')?.content;
 const icon = (svg) => svg.replace('<svg', '<svg aria-hidden="true"');
 const apexMark = '<svg class="apex-mark" aria-hidden="true" viewBox="0 0 35 31"><path fill="currentColor" d="M0 28 15.7 2h8.4L8.4 28zm14 0 8.1-13.4L30.3 28zM24.2 4l10.4 18.2h-7.3l-6.8-12z"/></svg>';
 let projectMap;
@@ -117,6 +118,11 @@ app.innerHTML = `
           <header class="game-dialog-header">
             <h2 id="pause-title">Пауза</h2>
             <button type="button" class="primary" id="pause-resume" autofocus>Продолжить</button>
+            <p class="pause-version" ${autoOnline ? '' : 'hidden'}>
+              <a href="/version" target="_blank" rel="noopener">Версия сервера <code id="server-build"></code></a>
+              <time id="deployment-time" hidden></time>
+              <span id="old-client-build" hidden></span>
+            </p>
           </header>
           <div class="pause-menu-body">
             <section class="pause-settings race-settings" id="pause-lobby" aria-labelledby="pause-lobby-title">
@@ -677,6 +683,28 @@ function togglePause() {
   }
 }
 
+async function refreshVersion() {
+  const buildLabel = get('server-build');
+  try {
+    const response = await fetch('/api/version', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+    if (!response.ok) throw new Error('Version request failed');
+    const { build, deployedAt } = await response.json();
+    buildLabel.textContent = build?.slice(0, 8) ?? '—';
+    buildLabel.title = build ?? '';
+    const time = get('deployment-time');
+    time.hidden = !deployedAt;
+    time.dateTime = deployedAt ?? '';
+    if (deployedAt) time.textContent = new Date(deployedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+    const notice = get('old-client-build');
+    notice.hidden = !(clientBuild && build && clientBuild !== build);
+    if (!notice.hidden) notice.textContent = `Вкладка ${clientBuild.slice(0, 8)} · обнови страницу`;
+  } catch {
+    buildLabel.textContent ||= '—';
+  } finally {
+    setTimeout(refreshVersion, 12000);
+  }
+}
+
 function changeCamera() {
   cockpit = !cockpit;
   viewport.classList.toggle('cockpit', cockpit);
@@ -1198,4 +1226,5 @@ chooseSetup(carIndex, tireIndex, true);
 refreshBindings();
 updateHud();
 if (autoOnline && view) online.connect('');
+if (autoOnline) refreshVersion();
 requestAnimationFrame(frame);

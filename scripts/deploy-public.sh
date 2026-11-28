@@ -20,6 +20,7 @@ repo=${APEX_DEPLOY_REPO:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}
 commit=$(git -C "$repo" rev-parse --verify "${APEX_DEPLOY_REF:-HEAD}^{commit}")
 releases="$HOME/.$session"
 current="$releases/current"
+history="$releases/deployments.tsv"
 build_marker='"build":"'"$commit"'"'
 
 if [[ ! "$host" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ || "$host" == 0.0.0.0 ]]; then
@@ -39,10 +40,16 @@ if [[ -s "$HOME/.nvm/nvm.sh" ]]; then
 fi
 node_bin=$(command -v node)
 mkdir -p -- "$releases"
+exec 8>"$releases/deploy.lock"
+if ! flock -n 8; then
+  echo "A deployment is already running for $session." >&2
+  exit 1
+fi
 old_release=$(readlink "$current" || true)
 release=$(mktemp -d "$releases/release.XXXXXXXX")
 keep_release=false
-trap 'if ! $keep_release; then rm -rf -- "$release"; fi' EXIT
+history_tmp=
+trap 'if ! $keep_release; then rm -rf -- "$release"; fi; if [[ -n "$history_tmp" ]]; then rm -f -- "$history_tmp"; fi' EXIT
 
 git -C "$repo" archive "$commit" | tar -x -C "$release"
 (
@@ -54,8 +61,10 @@ git -C "$repo" archive "$commit" | tar -x -C "$release"
 if tmux has-session -t "=$session" 2>/dev/null; then
   tmux kill-session -t "=$session"
 fi
+deployed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 tmux new-session -d -s "$session" -c "$release" \
-  env "HOST=$host" "PORT=$port" "APEX_BUILD=$commit" "$node_bin" server.js
+  env "HOST=$host" "PORT=$port" "APEX_BUILD=$commit" "APEX_DEPLOYED_AT=$deployed_at" \
+  "APEX_DEPLOY_HISTORY=$history" "$node_bin" server.js 8>&-
 
 for attempt in {1..12}; do
   if tmux has-session -t "=$session" 2>/dev/null &&
@@ -64,6 +73,12 @@ for attempt in {1..12}; do
     echo "$response"
     keep_release=true
     ln -sfn -- "$release" "$current"
+    history_tmp=$(mktemp "$releases/.deployments.XXXXXXXX")
+    {
+      if [[ -f "$history" ]]; then tail -n 11 "$history"; fi
+      printf '%s\t%s\n' "$deployed_at" "$commit"
+    } > "$history_tmp"
+    mv -f -- "$history_tmp" "$history"
     if [[ "$old_release" == "$releases"/release.* && "$old_release" != "$release" ]]; then
       rm -rf -- "$old_release"
     fi
