@@ -46,6 +46,9 @@ const trackMap = (x, z) => projectMap(x, z);
 const trackPath = () => samples.filter((_, i) => i % (trackId === 'spa' ? 9 : 4) === 0).map(({ x, z }, i) =>
   `${i ? 'L' : 'M'}${trackMap(x, z).map(p => p.toFixed(1)).join(' ')}`).join(' ') + 'Z';
 const lapDistance = () => (lapLength / 1000).toFixed(2).replace('.', ',') + ' км';
+const botLevels = ['easy', 'medium', 'hard'];
+let botCar = cars.length - 1;
+let botLevel = 'medium';
 
 app.innerHTML = `
 <header class="topbar">
@@ -184,13 +187,10 @@ app.innerHTML = `
           <p id="diag-status" class="diagnostic-caption" role="status"></p>
         </div>
         <div class="room-settings" id="room-settings" hidden>
-          <div class="subheading"><h3>БОТЫ</h3><span id="room-leader"></span></div>
+          <div class="subheading"><h3>ЛОББИ</h3><span id="room-leader"></span></div>
           <div class="room-buttons">
-            <button class="small-toggle" type="button" id="bot-car"></button>
-            <button class="small-toggle" type="button" id="bot-level"></button>
-            <button class="small-toggle" type="button" id="bot-add">Добавить бота</button>
+            <button class="small-toggle" type="button" id="bot-open" aria-haspopup="dialog" aria-controls="bot-dialog">Управление ботами</button>
           </div>
-          <ul id="bot-list"></ul>
           <div class="room-buttons" id="room-players"></div>
         </div>
       </section>
@@ -239,7 +239,32 @@ app.innerHTML = `
   <div class="pad-info" id="pad-info" hidden>
     ${icon(gamepadIcon)} <b>ГЕЙМПАД</b><span>Левый стик — руль · Правый — обзор (нажать для сброса) · RT/LT — газ/тормоз · A — ручник · X — камера · Y — рестарт · LB/RB — передачи · B/Menu — пауза · View — гараж · Крестовина и A — меню</span>
   </div>
-</main>`;
+</main>
+<dialog id="bot-dialog" class="bot-dialog" aria-labelledby="bot-title">
+  <header class="bot-dialog-header">
+    <h2 id="bot-title">Управление ботами</h2>
+    <button type="button" class="small-toggle" id="bot-close" autofocus>Закрыть</button>
+  </header>
+  <div class="bot-dialog-body">
+    <section id="bot-setup" aria-label="Настройки нового бота">
+      <h3 id="bot-car-label">Автомобиль</h3>
+      <div class="bot-options bot-car-options" role="group" aria-labelledby="bot-car-label">${cars.map((car, i) => `
+        <button type="button" class="small-toggle" data-bot-car="${i}" aria-pressed="${i === botCar}">${car.name}</button>`).join('')}
+      </div>
+      <h3 id="bot-level-label">Сложность</h3>
+      <div class="bot-options bot-level-options" role="group" aria-labelledby="bot-level-label">${botLevels.map(level => `
+        <button type="button" class="small-toggle" data-bot-level="${level}" aria-pressed="${level === botLevel}">${difficultyOptions[level]}</button>`).join('')}
+      </div>
+      <button type="button" class="primary" id="bot-add">Добавить бота</button>
+    </section>
+    <section aria-labelledby="bot-roster-title">
+      <div class="bot-roster-heading"><h3 id="bot-roster-title">Боты в заезде</h3><span id="bot-count" role="status"></span></div>
+      <p class="bot-note" id="bot-permissions" hidden>Состав меняет ведущий лобби.</p>
+      <p class="bot-note" id="bot-empty">Ботов пока нет.</p>
+      <ul id="bot-list"></ul>
+    </section>
+  </div>
+</dialog>`;
 
 const get = (id) => document.getElementById(id);
 const viewport = get('viewport');
@@ -249,15 +274,13 @@ const rpmBars = [...get('rpm').children];
 const loadBars = [...get('loads').children];
 const carButtons = [...document.querySelectorAll('[data-car]')];
 const tireButtons = [...document.querySelectorAll('[data-tire]')];
+const botDialog = get('bot-dialog');
 const keys = new Set();
 const audio = new RaceAudio();
 const gamepad = new GamepadInput();
 const online = new OnlineSession(updateConnection, autoOnline, updateLobby);
 const bindings = new Bindings();
 const touchKeys = new Set();
-const botLevels = ['easy', 'medium', 'hard'];
-let botCar = cars.length - 1;
-let botLevel = 1;
 let bindingEdit = null;
 const cameraLook = { yaw: 0, pitch: 0 };
 let lookSpeed = 1;
@@ -408,31 +431,59 @@ function updateSettings(track, rules, restart = true) {
 function updateLobby(lobby) {
   get('room-settings').hidden = !lobby;
   if (!lobby) {
+    if (botDialog.open) botDialog.close();
     updateSettings(trackId, drivingMode, false);
     return;
   }
   updateSettings(lobby.track, lobby.mode);
   const canEdit = lobby.leader === online.id;
   get('room-leader').textContent = canEdit ? 'Ты ведущий' : `Ведущий · игрок ${lobby.leader}`;
-  get('bot-car').textContent = cars[botCar].name;
-  get('bot-level').textContent = difficultyOptions[botLevels[botLevel]];
-  get('bot-car').disabled = get('bot-level').disabled = !canEdit;
-  get('bot-add').disabled = !canEdit || lobby.bots.length >= lobby.maxBots ||
-    lobby.bots.length + lobby.players.length >= online.limit;
-  const list = get('bot-list');
-  list.replaceChildren();
-  for (const bot of lobby.bots) {
-    const row = document.createElement('li');
-    const name = document.createElement('span');
-    name.textContent = `Бот ${bot.id} · ${cars[bot.car]?.name} · ${difficultyOptions[bot.difficulty]}`;
-    row.append(name);
-    if (canEdit) row.append(roomButton('Убрать', 'remove-bot', bot.id));
-    list.append(row);
-  }
+  updateBotDialog(lobby, canEdit);
   const players = get('room-players');
   players.replaceChildren();
   if (canEdit) for (const id of lobby.players) {
     if (id !== online.id) players.append(roomButton(`Передать лидерство игроку ${id}`, 'leader', id));
+  }
+}
+
+function updateBotDialog(lobby, canEdit) {
+  const list = get('bot-list');
+  const setup = get('bot-setup');
+  const add = get('bot-add');
+  const counter = get('bot-count');
+  const focused = document.activeElement;
+  const hadFocus = botDialog.contains(focused);
+  const focusedBot = focused?.dataset.removeBot;
+  const botLimit = Math.min(lobby.maxBots, online.limit - lobby.players.length);
+  setup.hidden = !canEdit;
+  get('bot-permissions').hidden = canEdit;
+  add.disabled = !canEdit || lobby.bots.length >= botLimit;
+  get('bot-empty').hidden = lobby.bots.length > 0;
+  const count = `${lobby.bots.length} / ${botLimit}`;
+  if (counter.textContent !== count) counter.textContent = count;
+  const rows = [];
+  for (const bot of lobby.bots) {
+    const row = document.createElement('li');
+    const name = document.createElement('span');
+    const detail = document.createElement('small');
+    name.textContent = cars[bot.car]?.name ?? `Бот ${bot.id}`;
+    detail.textContent = `Бот ${bot.id} · ${difficultyOptions[bot.difficulty]}`;
+    name.append(detail);
+    row.append(name);
+    if (canEdit) {
+      const remove = roomButton('Убрать', 'remove-bot', bot.id);
+      remove.dataset.removeBot = bot.id;
+      remove.setAttribute('aria-label', `Убрать бота ${bot.id} (${cars[bot.car]?.name ?? 'машина не указана'})`);
+      row.append(remove);
+    }
+    rows.push(row);
+  }
+  list.replaceChildren(...rows);
+  if (botDialog.open && hadFocus &&
+      (!botDialog.contains(document.activeElement) || focused.disabled || (!canEdit && setup.contains(focused)))) {
+    const nextRemove = focusedBot && (list.querySelector(`[data-remove-bot="${focusedBot}"]`) ?? list.querySelector('[data-remove-bot]'));
+    const fallback = canEdit && !add.disabled ? add : get('bot-close');
+    (nextRemove || fallback).focus({ preventScroll: true });
   }
 }
 
@@ -452,16 +503,24 @@ document.querySelectorAll('[data-course], [data-rules]').forEach(button => butto
   else updateSettings(track ?? trackId, rules ?? drivingMode);
 }));
 
-get('bot-car').addEventListener('click', () => {
-  botCar = (botCar + 1) % cars.length;
-  get('bot-car').textContent = cars[botCar].name;
+get('bot-open').addEventListener('click', () => {
+  if (bindingEdit) finishBinding(null);
+  keys.clear();
+  touchKeys.clear();
+  botDialog.showModal();
 });
-get('bot-level').addEventListener('click', () => {
-  botLevel = (botLevel + 1) % botLevels.length;
-  get('bot-level').textContent = difficultyOptions[botLevels[botLevel]];
-});
+get('bot-close').addEventListener('click', () => botDialog.close());
+for (const button of botDialog.querySelectorAll('[data-bot-car], [data-bot-level]')) {
+  button.addEventListener('click', () => {
+    const { botCar: car, botLevel: level } = button.dataset;
+    if (car !== undefined) botCar = Number(car);
+    else botLevel = level;
+    button.parentElement.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', false);
+    button.setAttribute('aria-pressed', true);
+  });
+}
 get('bot-add').addEventListener('click', () => online.send('lobby', {
-  action: 'add-bot', car: botCar, difficulty: botLevels[botLevel],
+  action: 'add-bot', car: botCar, difficulty: botLevel,
 }));
 message.addEventListener('click', async event => {
   const action = event.target.closest('[data-pause]')?.dataset.pause;
@@ -704,6 +763,7 @@ function recenterCamera() {
 }
 
 window.addEventListener('keydown', event => {
+  if (botDialog.open) return;
   if (bindingEdit && (bindingEdit.device === 'key' || event.code === 'Escape')) {
     event.preventDefault();
     if (!event.repeat) finishBinding(event.code === 'Escape' ? null : event.code);
@@ -759,9 +819,14 @@ document.querySelectorAll('[data-key]').forEach(button => {
 function controllerInput(now) {
   const pad = gamepad.poll(now, bindings.steering.deadZone);
   get('pad-info').hidden = !pad.connected;
-  app.classList.toggle('gamepad-navigation', pad.connected && (mode === 'ready' || mode === 'paused'));
+  app.classList.toggle('gamepad-navigation', pad.connected && (botDialog.open || mode === 'ready' || mode === 'paused'));
   if (!pad.connected) return pad;
   const pressed = pad.pressed;
+  if (botDialog.open) {
+    if (pressed('b') || pressed('start')) botDialog.close();
+    else navigateButtons(botDialog, pad, get('bot-close'));
+    return { ...pad, values: {} };
+  }
   if (bindingEdit) {
     if (bindingEdit.device === 'pad' && pad.captured) finishBinding(pad.captured);
     return { ...pad, values: {} };
@@ -786,18 +851,7 @@ function controllerInput(now) {
   if (bindings.padPressed('reset', pad)) reset(mode === 'ready' ? 'ready' : 'countdown');
   if (mode === 'ready' || mode === 'paused') {
     const menu = document.fullscreenElement || (viewport.classList.contains('expanded') ? viewport : app);
-    const options = [...menu.querySelectorAll('button:not(:disabled):not([data-key]):not([data-shift])')]
-      .filter(button => button.getClientRects().length);
-    const current = options.indexOf(document.activeElement);
-    if (pad.move && options.length) {
-      const next = current < 0 ? 0 : (current + pad.move + options.length) % options.length;
-      options[next].focus();
-    }
-    if (pressed('a')) {
-      audio.unlock();
-      (options.includes(document.activeElement) ? document.activeElement : startButton).click();
-      return { ...pad, values: {} };
-    }
+    if (navigateButtons(menu, pad, startButton)) return { ...pad, values: {} };
   } else {
     if (bindings.padPressed('down', pad)) shift(-1);
     if (bindings.padPressed('up', pad)) shift(1);
@@ -805,7 +859,25 @@ function controllerInput(now) {
   return pad;
 }
 
+function navigateButtons(menu, pad, fallback) {
+  const activate = pad.pressed('a');
+  if (!pad.move && !activate) return false;
+  const options = [...menu.querySelectorAll('button:not(:disabled):not([data-key]):not([data-shift])')]
+    .filter(button => button.getClientRects().length);
+  const current = options.indexOf(document.activeElement);
+  if (pad.move && options.length) {
+    const next = current < 0 ? 0 : (current + pad.move + options.length) % options.length;
+    options[next].focus();
+  }
+  if (activate) {
+    audio.unlock();
+    (options.includes(document.activeElement) ? document.activeElement : fallback).click();
+  }
+  return activate;
+}
+
 function readInputs(pad) {
+  if (botDialog.open) return neutralInput;
   const key = action => bindings.keyActive(action, keys);
   const padValue = action => bindings.padValue(action, pad);
   const value = action => Math.max(Number(key(action)), padValue(action));
