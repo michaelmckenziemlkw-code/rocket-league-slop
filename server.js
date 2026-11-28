@@ -6,7 +6,7 @@ import { performance } from 'node:perf_hooks';
 import { ServerDiagnostics } from './src/server-diagnostics.js';
 import { WebSocket, WebSocketServer } from 'ws';
 import { cars, compounds, stepTime } from './src/physics.js';
-import { selectTrack, trackId, tracks } from './src/course.js';
+import { defaultTrack, selectTrack, trackId, tracks } from './src/course.js';
 import { drivingMode, modes, selectMode } from './src/arcade.js';
 import { Rival, difficultyOptions } from './src/rival.js';
 import { RaceResults } from './src/race-results.js';
@@ -30,6 +30,7 @@ const deployedAt = Number.isFinite(Date.parse(process.env.APEX_DEPLOYED_AT)) ? p
 const historyPath = process.env.APEX_DEPLOY_HISTORY;
 const records = new TrackRecords(process.env.APEX_RECORDS_PATH ?? fileURLToPath(new URL('./.apex-track-records.json', import.meta.url)));
 await records.load();
+selectTrack(defaultTrack);
 
 async function deploymentHistory() {
   const history = historyPath ? await readFile(historyPath, 'utf8').catch(() => '') : '';

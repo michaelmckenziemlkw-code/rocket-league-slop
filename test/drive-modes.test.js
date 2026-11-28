@@ -83,6 +83,29 @@ test('steering preserves full travel while reducing small stick inputs', () => {
   assert.equal(steeringCurve(-.5), -steeringCurve(.5));
 });
 
+test('a softer brake curve lowers partial brake pressure and preserves full braking and reverse', () => {
+  const dry = { surface: () => ({ grip: 1, drag: .014 }), constrain() {} };
+  const spec = cars.at(-2);
+  const spawn = { x: 0, z: 0, heading: 0 };
+  const drive = (pedal, curve, speed = 20) => {
+    const vehicle = new Vehicle(spec, compounds[1], spawn);
+    vehicle.vz = -speed;
+    for (const wheel of vehicle.wheels) wheel.omega = speed / spec.tire;
+    for (let i = 0; i < 24; i++) {
+      vehicle.step({ ...neutralInput, reverse: pedal, brake: steeringCurve(pedal, curve) }, dry);
+    }
+    return vehicle;
+  };
+  const linear = drive(.5, 0);
+  const softened = drive(.5, 1);
+  assert.equal(linear.brakePressure, .5);
+  assert.equal(softened.brakePressure, .125);
+  assert.ok(softened.speed > linear.speed);
+  assert.equal(drive(1, 0).brakePressure, drive(1, 1).brakePressure);
+  assert.equal(drive(.5, 1, 0).gear, -1);
+  assert.equal(drive(.5, 1, 0).speed, drive(.5, 0, 0).speed);
+});
+
 test('published stunt acceleration and angular speed are applied in the simulation', () => {
   selectMode('stunt');
   try {

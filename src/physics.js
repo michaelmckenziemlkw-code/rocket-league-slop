@@ -166,7 +166,7 @@ export class Vehicle {
     }
     this.gear = reverseRequested ? -1 : this.selectedGear;
     this.shiftTime = Math.max(0, this.shiftTime - dt);
-    const brakeTarget = reverseRequested ? 0 : brakePedal;
+    const brakeTarget = reverseRequested ? 0 : clamp(input.brake ?? brakePedal, 0, 1);
     this.brakePressure = brakes ? move(this.brakePressure, brakeTarget, dt / (brakeTarget > this.brakePressure ? .16 : .09)) : brakeTarget;
     this.braking = this.brakePressure > .04;
     const rearAxle = Math.abs(this.wheels[2].omega + this.wheels[3].omega) * .5;

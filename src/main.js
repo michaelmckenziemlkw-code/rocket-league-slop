@@ -1,28 +1,18 @@
 import '@fontsource-variable/roboto-condensed';
 import '@fontsource-variable/roboto-mono';
 import './style.css';
-import flagIcon from 'lucide/icons/flag.svg?raw';
 import checkIcon from 'lucide/icons/check.svg?raw';
-import targetIcon from 'lucide/icons/target.svg?raw';
 import videoIcon from 'lucide/icons/video.svg?raw';
 import expandIcon from 'lucide/icons/maximize.svg?raw';
 import collapseIcon from 'lucide/icons/minimize.svg?raw';
-import rotateIcon from 'lucide/icons/rotate-ccw.svg?raw';
-import pauseIcon from 'lucide/icons/pause.svg?raw';
 import playIcon from 'lucide/icons/play.svg?raw';
-import mapPinIcon from 'lucide/icons/map-pin.svg?raw';
-import arrowIcon from 'lucide/icons/arrow-up-right.svg?raw';
-import gaugeIcon from 'lucide/icons/gauge.svg?raw';
 import circleIcon from 'lucide/icons/circle-dot.svg?raw';
-import wheelIcon from 'lucide/icons/disc-3.svg?raw';
 import volumeIcon from 'lucide/icons/volume-2.svg?raw';
 import muteIcon from 'lucide/icons/volume-x.svg?raw';
-import gamepadIcon from 'lucide/icons/gamepad-2.svg?raw';
-import mountainIcon from 'lucide/icons/mountain.svg?raw';
 import leftIcon from 'lucide/icons/chevron-left.svg?raw';
 import rightIcon from 'lucide/icons/chevron-right.svg?raw';
 import { cars, compounds, maxSteerAngle, stepTime, Vehicle } from './physics.js';
-import { course, finish, finishOffset, lapLength, nearest, samples, selectTrack, start, trackBounds, trackId, tracks } from './course.js';
+import { course, defaultTrack, finish, finishOffset, lapLength, nearest, samples, selectTrack, start, trackBounds, trackId, tracks } from './course.js';
 import { carImages, createView } from './scene.js';
 import { difficultyOptions, sampleDelta } from './rival.js';
 import { RaceAudio } from './audio.js';
@@ -46,7 +36,6 @@ function updateProjection() {
   const scale = Math.min(105 / (maxX - minX), 91 / (maxZ - minZ));
   projectMap = (x, z) => [58 + (x - (minX + maxX) / 2) * scale, 52 + (z - (minZ + maxZ) / 2) * scale];
 }
-updateProjection();
 const trackMap = (x, z) => projectMap(x, z);
 const trackPath = () => samples.filter((_, i) => i % (trackId === 'spa' ? 9 : 4) === 0).map(({ x, z }, i) =>
   `${i ? 'L' : 'M'}${trackMap(x, z).map(p => p.toFixed(1)).join(' ')}`).join(' ') + 'Z';
@@ -60,6 +49,20 @@ const minimapControls = [
   { key: 'minimapTransparency', label: 'Прозрачность фона', min: 0, max: 100, initial: 0, property: '--minimap-background-opacity' },
 ];
 const playerSettingsKey = 'apex-player-settings';
+const settingsTabs = { controls: 'Управление', camera: 'Камера', display: 'Интерфейс', network: 'Сеть' };
+const percentage = value => `${value}%`;
+const meters = value => `${value.toLocaleString('ru')} м`;
+const cameraControls = [
+  { key: 'lookSpeed', label: 'Чувствительность обзора', min: .25, max: 3, step: .25, initial: 1, format: value => `${value.toLocaleString('ru')}×` },
+  { key: 'distance', label: 'Расстояние камеры сзади', min: 3, max: 11, step: .1, initial: 6.1, format: meters },
+  { key: 'speedPullback', label: 'Дополнительное отдаление на скорости', min: 0, max: 4, step: .1, initial: 1, format: meters },
+];
+const brakeControl = { key: 'brakeCurve', label: 'Кривая тормоза', min: 0, max: 100, step: 5, initial: 40, format: percentage };
+const rangeMarkup = ({ key, label, min, max, step = 5, initial }) => `
+  <div class="setting-range">
+    <label for="${key}">${label}</label><output id="${key}-value" for="${key}"></output>
+    <input id="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${initial}">
+  </div>`;
 
 function readPlayerSettings() {
   try {
@@ -75,28 +78,16 @@ function savePlayerSettings(patch) {
 }
 
 const playerSettings = readPlayerSettings();
+selectTrack(!autoOnline && Object.hasOwn(tracks, playerSettings.offlineTrack) ? playerSettings.offlineTrack : defaultTrack);
+if (!autoOnline) selectMode(playerSettings.offlineMode);
+updateProjection();
+if (Number.isInteger(playerSettings.botCar) && cars[playerSettings.botCar]) botCar = playerSettings.botCar;
+if (botLevels.includes(playerSettings.botLevel)) botLevel = playerSettings.botLevel;
 
 app.innerHTML = `
-<header class="topbar">
-  <div class="topbar-inner">
-    <div class="wordmark">${apexMark}<span>APEX<span class="brand-accent">/</span>CIRCUIT</span></div>
-    <div class="top-mode">${icon(targetIcon)} <span>СИМУЛЯТОР КОЛЬЦЕВЫХ ГОНОК</span></div>
-    <div class="live-label"><span></span> СИСТЕМА ГОТОВА</div>
-  </div>
-</header>
-<main class="shell">
-  <div class="page-heading">
-    <div>
-      <div class="eyebrow heading-kicker">${icon(flagIcon)} <span id="race-type">ЗАЕЗД НА ВРЕМЯ</span></div>
-      <h1 id="track-title">BLACKRIDGE<span> CIRCUIT</span></h1>
-      <div class="track-facts">${icon(mapPinIcon)} <span id="track-description">Горная трасса</span> <b></b> <span id="track-distance">${lapDistance()}</span> <b></b> Сухой асфальт</div>
-    </div>
-    <button class="primary" id="start" type="button">${icon(playIcon)} <span>НАЧАТЬ ЗАЕЗД</span> ${icon(arrowIcon)}</button>
-  </div>
-  <div class="dashboard">
-    <section class="main-column" aria-label="Трасса и телеметрия">
+<main class="play-screen">
       <div class="viewport" id="viewport">
-        <canvas id="track" aria-label="Трёхмерный вид трассы Blackridge"></canvas>
+        <canvas id="track" aria-label="Трёхмерный вид трассы"></canvas>
         <div class="vignette"></div>
         <div class="driver-labels" id="driver-labels" aria-hidden="true"></div>
         <div class="hud-top">
@@ -112,9 +103,9 @@ app.innerHTML = `
           </div>
           <div class="view-tools">
             <button type="button" id="camera" title="Сменить камеру (C)" aria-label="Сменить камеру">${icon(videoIcon)} <span>СЗАДИ</span></button>
-            <button type="button" id="restart" title="Перезапуск (R)" aria-label="Перезапуск">${icon(rotateIcon)}</button>
+            <button type="button" id="restart" title="Начать заезд (R)" aria-label="Начать заезд">${icon(playIcon)}</button>
             <button type="button" id="sound" title="Звук" aria-label="Звук" aria-pressed="true">${icon(volumeIcon)}</button>
-            <button type="button" id="menu-toggle" title="Меню паузы (Esc)" aria-label="Меню паузы (Esc)" aria-expanded="false" aria-controls="pause-menu" aria-haspopup="dialog">Esc</button>
+            <button type="button" id="menu-toggle" title="Меню паузы (Q)" aria-label="Меню паузы (Q)" aria-expanded="false" aria-controls="pause-menu" aria-haspopup="dialog">Q</button>
             <button type="button" id="fullscreen" title="Полноэкранный режим" aria-label="Полноэкранный режим">${icon(expandIcon)}</button>
           </div>
         </div>
@@ -124,6 +115,7 @@ app.innerHTML = `
           <ol id="finish-order" aria-live="polite"></ol>
         </aside>
         <div id="race-message" class="race-message" aria-live="polite" hidden></div>
+        <p class="connection-banner" id="connection-banner" role="status" ${autoOnline ? '' : 'hidden'}>Подключение…</p>
         <div id="graphics-error" class="race-message" hidden>Для запуска 3D-трассы включите WebGL в браузере.</div>
         <div class="boost-hud" id="boost-hud" hidden>БУСТ <strong id="boost-level">100</strong></div>
         <div class="minimap movable-hud" id="minimap" role="group" tabindex="0" aria-label="Мини-карта. Перетащи мышью или перемещай стрелками" title="Перетащи мини-карту">
@@ -133,7 +125,7 @@ app.innerHTML = `
             <g id="peer-dots"></g>
             <circle id="map-dot" r="3.6"/>
           </svg>
-          <span id="map-label">BLACKRIDGE</span>
+          <span id="map-label">${tracks[trackId].mapName}</span>
         </div>
         <div class="speedometer movable-hud" id="speedometer" role="group" tabindex="0" aria-label="Приборы. Перетащи мышью или перемещай стрелками" title="Перетащи приборы">
           <div>
@@ -158,109 +150,176 @@ app.innerHTML = `
           <div><button type="button" data-key="ArrowDown">ТОРМОЗ</button><button type="button" data-key="ArrowUp">ГАЗ</button></div>
         </div>
         <dialog id="pause-menu" class="game-dialog pause-menu" aria-labelledby="pause-title">
-          <header class="game-dialog-header">
+          <div class="pause-sidebar">
+            <div class="wordmark">${apexMark}<span>APEX<span class="brand-accent">/</span>CIRCUIT</span></div>
             <h2 id="pause-title">Пауза</h2>
-            <button type="button" class="primary" id="pause-resume" autofocus>Продолжить</button>
+            <span id="race-type">ЗАЕЗД НА ВРЕМЯ</span>
+            <div class="pause-actions">
+              <button type="button" class="primary" id="pause-resume" autofocus>Продолжить</button>
+              <button type="button" class="small-toggle" id="start">${icon(playIcon)} <span>Начать заезд</span></button>
+              <button type="button" class="small-toggle" data-pause-page="quick" aria-pressed="true">Болид и трасса</button>
+              <button type="button" class="small-toggle" data-pause-page="settings" aria-pressed="false">Настройки</button>
+            </div>
             <p class="pause-version" ${autoOnline ? '' : 'hidden'}>
               <a href="/version" target="_blank" rel="noopener">Версия сервера <code id="server-build"></code></a>
               <time id="deployment-time" hidden></time>
               <span id="old-client-build" hidden></span>
             </p>
-          </header>
-          <div class="pause-menu-body">
-            <section class="pause-settings race-settings" id="pause-lobby" aria-labelledby="pause-lobby-title">
-              <h3 id="pause-lobby-title">Настройки лобби</h3>
-              <div>
-                <div class="subheading"><h4>ТРАССА</h4></div>
-                <div class="tire-options">${Object.entries(tracks).map(([id, track]) =>
-                  `<button type="button" data-course="${id}" aria-pressed="${id === trackId}">${track.title}</button>`).join('')}</div>
-              </div>
-              <div>
-                <div class="subheading"><h4>РЕЖИМ</h4></div>
-                <div class="tire-options">${Object.entries(modes).map(([id, label]) =>
-                  `<button type="button" data-rules="${id}" aria-pressed="${id === drivingMode}">${label}</button>`).join('')}</div>
-              </div>
-              <div class="room-settings" id="room-settings" hidden>
-                <div class="room-buttons">
-                  <button class="small-toggle" type="button" id="bot-open" aria-haspopup="dialog" aria-controls="bot-dialog">Управление ботами</button>
+          </div>
+          <div class="pause-content" id="pause-content">
+            <div class="pause-quick" id="pause-quick">
+              <section class="pause-settings race-settings" id="pause-car" aria-labelledby="pause-car-title">
+                <h3 id="pause-car-title">Болид</h3>
+                <div class="garage-content">
+                  <div class="subheading"><h4>АВТОМОБИЛЬ</h4></div>
+                  <div class="car-list" aria-label="Выбор автомобиля">${cars.map((car, i) => `
+                    <button type="button" class="car-option" data-car="${i}" aria-pressed="${i === 0}">
+                      <div class="car-thumb"><img alt="" draggable="false"></div>
+                      <div class="car-name"><strong>${car.name}</strong><span>${car.type}</span></div>
+                      <span class="option-state">${icon(checkIcon)}</span>
+                    </button>`).join('')}
+                  </div>
+                  <div class="car-specs">
+                    <div><span>МОЩНОСТЬ</span><strong id="power">340 <small>л.с.</small></strong></div>
+                    <div><span>МАССА</span><strong id="mass">1280 <small>кг</small></strong></div>
+                    <div><span>ПРИВОД</span><strong id="drive">RWD</strong></div>
+                  </div>
+                  <div class="tire-section">
+                    <div class="subheading"><h4>КОМПЛЕКТ ШИН</h4></div>
+                    <div class="tire-options" aria-label="Выбор шин">${compounds.map((tire, i) => `
+                      <button type="button" data-tire="${i}" aria-pressed="${i === 0}" title="${tire.detail}">${icon(circleIcon)} ${tire.name}</button>`).join('')}
+                    </div>
+                    <div class="tire-grip"><span>СЦЕПЛЕНИЕ <strong id="grip">1.04 μ</strong></span><div><i id="grip-bar"></i></div></div>
+                    <p class="tire-description" id="tire-detail">${compounds[0].detail}</p>
+                  </div>
+                  <div class="balance">
+                    <div class="subheading"><h4>РАЗВЕСОВКА</h4></div>
+                    <div class="balance-bar"><i id="balance-bar"></i></div>
+                    <div class="balance-labels"><span>ПЕРЕД <b id="balance-front">53%</b></span><span><b id="balance-rear">47%</b> ЗАД</span></div>
+                  </div>
                 </div>
-              </div>
-            </section>
-            <section class="pause-settings race-settings" id="pause-car" aria-labelledby="pause-car-title">
-              <h3 id="pause-car-title">Настройка болида</h3>
-              <div>
-                <div class="subheading"><h4>КОРОБКА ПЕРЕДАЧ</h4></div>
-                <div class="tire-options" aria-label="Коробка передач">
-                  <button type="button" data-mode="auto" aria-pressed="true">Автомат</button>
-                  <button type="button" data-mode="manual" aria-pressed="false">Ручная</button>
+                <div>
+                  <div class="subheading"><h4>КОРОБКА ПЕРЕДАЧ</h4></div>
+                  <div class="tire-options" aria-label="Коробка передач">
+                    <button type="button" data-mode="auto" aria-pressed="true">Автомат</button>
+                    <button type="button" data-mode="manual" aria-pressed="false">Ручная</button>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div class="subheading"><h4>ШИРИНА КОЛЕИ</h4></div>
-                <div class="axle-controls">${[['front', 'Передняя'], ['rear', 'Задняя']].map(([axle, label]) => `
-                  <div class="axle-row"><span>${label}</span><button type="button" data-track="${axle}" data-direction="-1" aria-label="${label} колея: сузить">−</button>
-                  <output id="${axle}-track">—</output><button type="button" data-track="${axle}" data-direction="1" aria-label="${label} колея: расширить">+</button></div>`).join('')}
+                <div>
+                  <div class="subheading"><h4>ШИРИНА КОЛЕИ</h4></div>
+                  <div class="axle-controls">${[['front', 'Передняя'], ['rear', 'Задняя']].map(([axle, label]) => `
+                    <div class="axle-row"><span>${label}</span><button type="button" data-track="${axle}" data-direction="-1" aria-label="${label} колея: сузить">−</button>
+                    <output id="${axle}-track">—</output><button type="button" data-track="${axle}" data-direction="1" aria-label="${label} колея: расширить">+</button></div>`).join('')}
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div class="subheading"><h4>СТАБИЛИЗАЦИЯ РУЛЯ</h4></div>
-                <button type="button" class="small-toggle" id="stability" aria-pressed="false" aria-label="Стабилизация">Выкл.</button>
-              </div>
-            </section>
-            <section class="pause-settings race-settings" id="pause-game" aria-labelledby="pause-game-title">
-              <h3 id="pause-game-title">Настройки игры</h3>
-              <div class="nickname-setting">
-                <label for="nickname">Ник игрока</label>
-                <input id="nickname" type="text" maxlength="${nicknameLength * 2}" autocomplete="off" spellcheck="false" placeholder="Игрок">
-              </div>
-              <div>
-                <div class="subheading"><h4>МИНИ-КАРТА</h4></div>
-                <div class="minimap-controls">${minimapControls.map(({ key, label, min, max, initial }) => `
-                  <div class="minimap-control">
-                    <label for="${key}">${label}</label><output id="${key}-value" for="${key}">${initial}%</output>
-                    <input id="${key}" type="range" min="${min}" max="${max}" step="5" value="${initial}">
-                  </div>`).join('')}
-                  <button type="button" class="small-toggle" id="minimap-reset">Вернуть мини-карту вправо</button>
+                <div>
+                  <div class="subheading"><h4>СТАБИЛИЗАЦИЯ РУЛЯ</h4></div>
+                  <button type="button" class="small-toggle" id="stability" aria-pressed="false" aria-label="Стабилизация">Выкл.</button>
                 </div>
-              </div>
-              <div>
-                <button type="button" class="small-toggle" id="speedometer-reset">Вернуть спидометр вниз</button>
-              </div>
-              <div>
-                <div class="subheading"><h4>ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ</h4></div>
-                <div class="sensitivity">
-                  <button type="button" data-look="-1" aria-label="Уменьшить чувствительность камеры">−</button>
-                  <output id="look-speed">1,0×</output>
-                  <button type="button" data-look="1" aria-label="Увеличить чувствительность камеры">+</button>
+                <details class="vehicle-telemetry"><summary>Телеметрия</summary>
+                  <div class="telemetry">
+                    <div class="reading"><span>ПРОДОЛЬНАЯ</span><strong><b id="accel">0.00</b> <small>G</small></strong></div>
+                    <div class="reading"><span>БОКОВАЯ</span><strong><b id="lateral">0.00</b> <small>G</small></strong></div>
+                    <div class="reading tires-live"><span>НАГРУЗКА КОЛЁС</span><div id="loads">${['ПЛ', 'ПП', 'ЗЛ', 'ЗП'].map(label => `<div><span>${label}</span><i><b></b></i></div>`).join('')}</div></div>
+                  </div>
+                </details>
+              </section>
+              <section class="pause-settings race-settings" id="pause-lobby" aria-labelledby="pause-lobby-title">
+                <h3 id="pause-lobby-title">Трасса и режим</h3>
+                <div class="current-track">
+                  <strong id="track-title">${tracks[trackId].title}</strong>
+                  <span id="track-description">${tracks[trackId].description}</span>
+                  <span id="track-distance">${lapDistance()}</span>
                 </div>
+                <div>
+                  <div class="subheading"><h4>ТРАССА</h4></div>
+                  <div class="tire-options">${Object.entries(tracks).map(([id, track]) =>
+                    `<button type="button" data-course="${id}" aria-pressed="${id === trackId}">${track.title}</button>`).join('')}</div>
+                </div>
+                <div>
+                  <div class="subheading"><h4>РЕЖИМ</h4></div>
+                  <div class="tire-options">${Object.entries(modes).map(([id, label]) =>
+                    `<button type="button" data-rules="${id}" aria-pressed="${id === drivingMode}">${label}</button>`).join('')}</div>
+                </div>
+                <div class="room-settings" id="room-settings" hidden>
+                  <div class="room-buttons">
+                    <button class="small-toggle" type="button" id="bot-open" aria-haspopup="dialog" aria-controls="bot-dialog">Управление ботами</button>
+                  </div>
+                </div>
+              </section>
+            </div>
+            <div class="pause-preferences" id="pause-preferences" hidden>
+              <div class="settings-tabbar">
+                <kbd class="pad-tab-hint" id="pad-tab-previous" hidden>LB</kbd>
+                <div class="settings-tabs" id="settings-tabs" role="tablist" aria-label="Настройки игры">
+                  ${Object.entries(settingsTabs).map(([key, label]) => `<button type="button" id="tab-${key}" role="tab"
+                    aria-controls="settings-${key}" aria-selected="false" tabindex="-1" data-settings-tab="${key}">${label}</button>`).join('')}
+                </div>
+                <kbd class="pad-tab-hint" id="pad-tab-next" hidden>RB</kbd>
               </div>
-              <div class="binding-area">
+              <section class="settings-panel" id="settings-controls" role="tabpanel" aria-labelledby="tab-controls" hidden>
                 <div class="steering-settings">
                   <div class="subheading"><h4>РУЛЬ ГЕЙМПАДА</h4></div>
                   <div class="steering-options">${[['curve', 'Кривая руля', .05], ['deadZone', 'Мёртвая зона', .02]].map(([key, label, step]) =>
                     `<div class="axle-row"><span>${label}</span><button type="button" class="small-toggle" data-steering="${key}" data-step="${-step}" aria-label="${label}: уменьшить">−</button>
                       <output id="steering-${key}">—</output><button type="button" class="small-toggle" data-steering="${key}" data-step="${step}" aria-label="${label}: увеличить">+</button></div>`).join('')}</div>
                 </div>
+                ${rangeMarkup(brakeControl)}
+                <p class="range-hint">0% — линейный отклик. При большем значении лёгкое нажатие даёт меньше тормозного усилия.</p>
                 <p class="stunt-hint" id="stunt-hint" hidden></p>
-                <button class="small-toggle" type="button" id="bindings-open" aria-expanded="false">Настроить управление</button>
-                <div id="bindings-panel" hidden>
+                <div class="binding-area">
                   <div class="binding-head"><span>ДЕЙСТВИЕ</span><span>КЛАВИАТУРА</span><span>ГЕЙМПАД</span></div>
                   <div id="binding-list"></div>
                   <button class="small-toggle" type="button" id="bindings-reset">Сбросить управление режима</button>
                 </div>
-              </div>
-              <div class="binding-area">
-                <button class="small-toggle" type="button" id="diag-toggle" aria-pressed="false">Сетевые логи · Выкл.</button>
-                <div class="network-diag" id="diag-details" hidden aria-label="Сетевая диагностика">
-                  <div class="subheading"><h4>ДИАГНОСТИКА</h4><span id="diagnostic-summary"></span></div>
-                  <div class="room-buttons">
-                    <button type="button" class="small-toggle" id="diag-mark" title="F8">Отметить рывок</button>
-                    <button type="button" class="small-toggle" id="diag-export">Скачать сетевой лог</button>
-                  </div>
-                  <p id="diag-status" class="diagnostic-caption" role="status"></p>
+              </section>
+              <section class="settings-panel" id="settings-camera" role="tabpanel" aria-labelledby="tab-camera" hidden>
+                <div class="tire-options" aria-label="Вид камеры">
+                  <button type="button" data-camera="chase" aria-pressed="true">От третьего лица</button>
+                  <button type="button" data-camera="cockpit" aria-pressed="false">Из кабины</button>
                 </div>
-              </div>
-            </section>
+                ${cameraControls.map(rangeMarkup).join('')}
+              </section>
+              <section class="settings-panel" id="settings-display" role="tabpanel" aria-labelledby="tab-display" hidden>
+                <div class="nickname-setting">
+                  <label for="nickname">Ник игрока</label>
+                  <input id="nickname" type="text" maxlength="${nicknameLength * 2}" autocomplete="off" spellcheck="false" placeholder="Игрок">
+                </div>
+                <div class="interface-actions">
+                  <button type="button" class="small-toggle" id="sound-setting" aria-pressed="true">Звук</button>
+                  <button type="button" class="small-toggle" id="fullscreen-setting">Полноэкранный режим</button>
+                </div>
+                <div>
+                  <div class="subheading"><h4>МИНИ-КАРТА</h4></div>
+                  <div class="minimap-controls">${minimapControls.map(rangeMarkup).join('')}
+                    <button type="button" class="small-toggle" id="minimap-reset">Вернуть мини-карту вправо</button>
+                  </div>
+                </div>
+                <div>
+                  <button type="button" class="small-toggle" id="speedometer-reset">Вернуть спидометр вниз</button>
+                </div>
+              </section>
+              <section class="settings-panel" id="settings-network" role="tabpanel" aria-labelledby="tab-network" hidden>
+                <section class="online-settings" aria-label="Сетевая игра">
+                  <div class="subheading"><h3>СЕТЕВАЯ ИГРА</h3><span id="net-status" role="status">${autoOnline ? 'Подключение…' : 'Одиночный режим'}</span></div>
+                  <form class="network-form" id="net-form" ${autoOnline ? 'hidden' : ''}>
+                    <input id="net-address" ${autoOnline ? 'hidden' : ''} type="text" inputmode="url" autocapitalize="off" spellcheck="false" aria-label="Адрес сервера" placeholder="Адрес сервера или текущий сайт">
+                    <button type="submit" id="net-action">Подключиться</button>
+                  </form>
+                </section>
+                <div class="binding-area">
+                  <button class="small-toggle" type="button" id="diag-toggle" aria-pressed="false">Сетевые логи · Выкл.</button>
+                  <div class="network-diag" id="diag-details" hidden aria-label="Сетевая диагностика">
+                    <div class="subheading"><h4>ДИАГНОСТИКА</h4><span id="diagnostic-summary"></span></div>
+                    <div class="room-buttons">
+                      <button type="button" class="small-toggle" id="diag-mark" title="F8">Отметить рывок</button>
+                      <button type="button" class="small-toggle" id="diag-export">Скачать сетевой лог</button>
+                    </div>
+                    <p id="diag-status" class="diagnostic-caption" role="status"></p>
+                  </div>
+                </div>
+              </section>
+            </div>
           </div>
         </dialog>
         <dialog id="bot-dialog" class="game-dialog bot-dialog" aria-labelledby="bot-title">
@@ -288,70 +347,13 @@ app.innerHTML = `
           </div>
         </dialog>
       </div>
-      <div class="telemetry">
-        <div class="telemetry-label">${icon(gaugeIcon)} <span>ТЕЛЕМЕТРИЯ</span></div>
-        <div class="reading"><span>ПРОДОЛЬНАЯ</span><strong><b id="accel">0.00</b> <small>G</small></strong></div>
-        <div class="reading"><span>БОКОВАЯ</span><strong><b id="lateral">0.00</b> <small>G</small></strong></div>
-        <div class="reading tires-live"><span>НАГРУЗКА КОЛЁС</span><div id="loads">${['ПЛ', 'ПП', 'ЗЛ', 'ЗП'].map(label => `<div><span>${label}</span><i><b></b></i></div>`).join('')}</div></div>
-      </div>
-      <section class="online-settings" aria-label="Сетевая игра">
-        <div class="subheading"><h3>СЕТЕВАЯ ИГРА</h3><span id="net-status" role="status">${autoOnline ? 'Подключение…' : 'Одиночный режим'}</span></div>
-        <form class="network-form" id="net-form" ${autoOnline ? 'hidden' : ''}>
-          <input id="net-address" ${autoOnline ? 'hidden' : ''} type="text" inputmode="url" autocapitalize="off" spellcheck="false" aria-label="Адрес сервера" placeholder="Адрес сервера или текущий сайт">
-          <button type="submit" id="net-action">Подключиться</button>
-        </form>
-      </section>
-    </section>
-    <aside class="garage" aria-label="Гараж">
-      <div class="garage-title"><span>${icon(wheelIcon)}</span><div><h2>ГАРАЖ</h2><p>Машина и шины</p></div></div>
-      <div class="garage-content">
-        <div class="subheading"><h3>АВТОМОБИЛЬ</h3><span>${String(cars.length).padStart(2, '0')}</span></div>
-        <div class="car-list" aria-label="Выбор автомобиля">${cars.map((car, i) => `
-          <button type="button" class="car-option" data-car="${i}" aria-pressed="${i === 0}">
-            <div class="car-thumb"><img alt="" draggable="false"></div>
-            <div class="car-name"><strong>${car.name}</strong><span>${car.type}</span></div>
-            <span class="option-state">${icon(checkIcon)}</span>
-          </button>`).join('')}
-        </div>
-        <button type="button" class="small-toggle" id="car-settings-open" aria-haspopup="dialog" aria-controls="pause-menu">Настройка болида</button>
-        <div class="car-specs">
-          <div><span>МОЩНОСТЬ</span><strong id="power">340 <small>л.с.</small></strong></div>
-          <div><span>МАССА</span><strong id="mass">1280 <small>кг</small></strong></div>
-          <div><span>ПРИВОД</span><strong id="drive">RWD</strong></div>
-        </div>
-        <div class="tire-section">
-          <div class="subheading"><h3>КОМПЛЕКТ ШИН</h3></div>
-          <div class="tire-options" aria-label="Выбор шин">${compounds.map((tire, i) => `
-            <button type="button" data-tire="${i}" aria-pressed="${i === 0}" title="${tire.detail}">${icon(circleIcon)} ${tire.name}</button>`).join('')}
-          </div>
-          <div class="tire-grip"><span>СЦЕПЛЕНИЕ <strong id="grip">1.04 μ</strong></span><div><i id="grip-bar"></i></div></div>
-          <p class="tire-description" id="tire-detail">${compounds[0].detail}</p>
-        </div>
-        <div class="balance">
-          <div class="subheading"><h3>РАЗВЕСОВКА</h3></div>
-          <div class="balance-bar"><i id="balance-bar"></i></div>
-          <div class="balance-labels"><span>ПЕРЕД <b id="balance-front">53%</b></span><span><b id="balance-rear">47%</b> ЗАД</span></div>
-        </div>
-      </div>
-    </aside>
-  </div>
-  <footer class="controls">
-    <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Управление</span></div>
-    <div><kbd>ПРОБЕЛ</kbd><span>Ручник</span></div>
-    <div><kbd>C</kbd><span>Камера</span></div>
-    <div><kbd>R</kbd><span>Перезапуск</span></div>
-    <div><kbd>Q</kbd><kbd>E</kbd><span>Передачи</span></div>
-    <div><kbd>ESC</kbd><span>Пауза</span></div>
-    <span class="track-label">${icon(mountainIcon)} <span id="footer-track">BLACKRIDGE</span></span>
-  </footer>
-  <div class="pad-info" id="pad-info" hidden>
-    ${icon(gamepadIcon)} <b>ГЕЙМПАД</b><span>Левый стик — руль · Правый — обзор (нажать для сброса) · RT/LT — газ/тормоз · A — ручник · X — камера · Y — рестарт · LB/RB — передачи · B/Menu — пауза · View — гараж · Крестовина и A — меню</span>
-  </div>
 </main>`;
 
 const get = (id) => document.getElementById(id);
 const viewport = get('viewport');
 const nicknameInput = get('nickname');
+const netAddress = get('net-address');
+netAddress.value = typeof playerSettings.netAddress === 'string' ? playerSettings.netAddress : '';
 let nickname = normalizeNickname(playerSettings.nickname);
 nicknameInput.value = nickname;
 const spinIndicator = get('spin-indicator');
@@ -371,7 +373,6 @@ const steeringMeter = get('steering-meter');
 const loadBars = [...get('loads').children];
 const carButtons = [...document.querySelectorAll('[data-car]')];
 const tireButtons = [...document.querySelectorAll('[data-tire]')];
-const garage = document.querySelector('.garage');
 const pauseMenu = get('pause-menu');
 const botDialog = get('bot-dialog');
 const dialogs = [botDialog, pauseMenu];
@@ -383,16 +384,13 @@ const online = new OnlineSession(updateConnection, autoOnline, updateLobby, reme
 const bindings = new Bindings();
 const touchKeys = new Set();
 let bindingEdit = null;
-let garageNavigation = false;
 const cameraLook = { yaw: 0, pitch: 0 };
-let lookSpeed = 1;
+let brakeResponse = brakeControl.initial / 100;
+let pausePage = 'quick';
+let settingsTab = Object.hasOwn(settingsTabs, playerSettings.settingsTab) ? playerSettings.settingsTab : 'controls';
 let lookSettlesUntil = 0;
 let wasOnline = false;
 let hasJoinedOnline = false;
-try {
-  const savedLookSpeed = Number(localStorage.getItem('apex-look-speed'));
-  if (savedLookSpeed >= .25 && savedLookSpeed <= 3) lookSpeed = savedLookSpeed;
-} catch { /* Session-only setting */ }
 const tuning = { stability: playerSettings.stability === true, front: 0, rear: 0 };
 const trackWidthKey = 'apex-track-width';
 const clampTrackWidth = offset => Math.max(-.15, Math.min(.15, offset));
@@ -429,7 +427,6 @@ try {
   console.error(error);
   get('graphics-error').hidden = false;
   startButton.disabled = true;
-  document.querySelector('.live-label').textContent = 'WEBGL НЕДОСТУПЕН';
 }
 
 try {
@@ -477,22 +474,10 @@ function loadBest() {
 }
 
 function updateStartButton() {
-  const onlineRace = online.connected;
   const starting = mode === 'countdown' || (mode === 'paused' && pausedFrom === 'countdown');
-  const action = onlineRace ? [playIcon, 'НАЧАТЬ ЗАЕЗД'] : {
-    ready: [playIcon, 'НАЧАТЬ ЗАЕЗД'],
-    countdown: [pauseIcon, 'ПАУЗА'],
-    running: [pauseIcon, 'ПАУЗА'],
-    paused: [playIcon, 'ПРОДОЛЖИТЬ'],
-  }[mode];
-  startButton.innerHTML = `${icon(action[0])} <span>${action[1]}</span> ${icon(arrowIcon)}`;
-  startButton.disabled = !view || (onlineRace ? starting : autoOnline && !hasJoinedOnline);
+  startButton.disabled = !view || starting || (autoOnline && !hasJoinedOnline);
   const restart = get('restart');
-  restart.disabled = onlineRace && starting;
-  const label = onlineRace ? 'Начать заезд' : 'Перезапуск';
-  restart.innerHTML = icon(onlineRace ? playIcon : rotateIcon);
-  restart.title = label;
-  restart.setAttribute('aria-label', label);
+  restart.disabled = startButton.disabled;
 }
 
 function updateMode(next) {
@@ -509,7 +494,7 @@ function updateMode(next) {
   }
 }
 
-function reset(next = online.connected || mode === 'paused' ? mode : 'ready') {
+function reset(next = mode) {
   bindingEdit = null;
   spinDetector.reset();
   spinIndicator.hidden = true;
@@ -531,11 +516,10 @@ function reset(next = online.connected || mode === 'paused' ? mode : 'ready') {
 
 function updateTrackLabels() {
   const track = tracks[trackId];
-  get('track-title').innerHTML = trackId === 'blackridge' ? 'BLACKRIDGE<span> CIRCUIT</span>' : 'SPA<span>-FRANCORCHAMPS</span>';
+  get('track-title').textContent = track.title;
   get('track-description').textContent = track.description;
   get('track-distance').textContent = lapDistance();
   get('map-label').textContent = track.mapName;
-  get('footer-track').textContent = track.mapName;
   updateProjection();
   const path = trackPath();
   for (const id of ['map-outer', 'map-path']) get(id).setAttribute('d', path);
@@ -667,7 +651,10 @@ document.querySelectorAll('[data-course], [data-rules]').forEach(button => butto
   const track = button.dataset.course;
   const rules = button.dataset.rules;
   if (online.connected) online.send('lobby', { action: track ? 'track' : 'mode', value: track ?? rules });
-  else updateSettings(track ?? trackId, rules ?? drivingMode);
+  else {
+    updateSettings(track ?? trackId, rules ?? drivingMode);
+    savePlayerSettings({ offlineTrack: trackId, offlineMode: drivingMode });
+  }
 }));
 
 get('bot-open').addEventListener('click', () => {
@@ -682,6 +669,7 @@ for (const button of botDialog.querySelectorAll('[data-bot-car], [data-bot-level
     const { botCar: car, botLevel: level } = button.dataset;
     if (car !== undefined) botCar = Number(car);
     else botLevel = level;
+    savePlayerSettings({ botCar, botLevel });
     button.parentElement.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', false);
     button.setAttribute('aria-pressed', true);
   });
@@ -689,23 +677,16 @@ for (const button of botDialog.querySelectorAll('[data-bot-car], [data-bot-level
 get('bot-add').addEventListener('click', () => online.send('lobby', {
   action: 'add-bot', car: botCar, difficulty: botLevel,
 }));
-menuToggle.addEventListener('click', togglePause);
+menuToggle.addEventListener('click', () => togglePause());
 get('pause-resume').addEventListener('click', () => pauseMenu.close());
-get('car-settings-open').addEventListener('click', () => {
-  togglePause();
-  if (pauseMenu.open) get('pause-car').querySelector('button').focus();
-});
 pauseMenu.addEventListener('close', () => {
-  if (bindingEdit) {
-    bindingEdit = null;
-    refreshBindings();
-  }
+  cancelBindingEdit();
   if (!pauseMenu.open && mode === 'paused') updateMode(pausedFrom);
 });
 
 function updateConnection(state, message) {
   const connecting = state === 'connecting';
-  get('net-address').disabled = connecting || online.connected;
+  netAddress.disabled = connecting || online.connected;
   get('net-action').textContent = autoOnline ? 'Повторить подключение' :
     connecting ? 'Отменить' : online.connected ? 'Выйти' : 'Подключиться';
   if (autoOnline) {
@@ -713,6 +694,9 @@ function updateConnection(state, message) {
     if (!online.connected && !hasJoinedOnline) keys.clear();
   }
   get('net-status').textContent = connecting ? 'Подключение…' : online.connected ? 'На сервере' : message;
+  const banner = get('connection-banner');
+  banner.hidden = online.connected;
+  if (!banner.hidden) banner.textContent = get('net-status').textContent;
   if (connecting || (!online.connected && !wasOnline)) return;
   wasOnline = online.connected;
   if (online.connected) {
@@ -736,13 +720,16 @@ nicknameInput.addEventListener('change', () => {
   view?.snap();
 });
 nicknameInput.addEventListener('keydown', event => {
-  if (event.key === 'Enter') nicknameInput.blur();
+  if (event.key === 'Enter' && !event.isComposing) nicknameInput.blur();
 });
 
 get('net-form').addEventListener('submit', event => {
   event.preventDefault();
   if (online.socket) online.disconnect();
-  else online.connect(autoOnline ? '' : get('net-address').value);
+  else {
+    if (!autoOnline) savePlayerSettings({ netAddress: netAddress.value.trim() });
+    online.connect(autoOnline ? '' : netAddress.value);
+  }
 });
 
 function chooseSetup(nextCar, nextTire, tuningChanged = false) {
@@ -771,18 +758,60 @@ function chooseSetup(nextCar, nextTire, tuningChanged = false) {
   reset();
 }
 
-function togglePause() {
-  if (pauseMenu.open) {
-    pauseMenu.close();
-  } else if (view) {
+function openPause() {
+  if (!pauseMenu.open) {
     if (mode !== 'paused') pausedFrom = mode;
     keys.clear();
     touchKeys.clear();
     updateMode('paused');
+    showPausePage('quick');
     pauseMenu.showModal();
-    pauseMenu.scrollTop = 0;
   }
 }
+
+function togglePause() {
+  if (pauseMenu.open) pauseMenu.close();
+  else openPause();
+}
+
+function showPausePage(page) {
+  cancelBindingEdit();
+  pausePage = page;
+  get('pause-quick').hidden = page !== 'quick';
+  get('pause-preferences').hidden = page !== 'settings';
+  document.querySelectorAll('[data-pause-page]').forEach(button => button.setAttribute('aria-pressed', button.dataset.pausePage === page));
+  get('pause-content').scrollTop = 0;
+}
+
+const tabKeys = Object.keys(settingsTabs);
+const tabButtons = [...get('settings-tabs').querySelectorAll('button')];
+function showSettingsTab(key, focus = false) {
+  cancelBindingEdit();
+  if (key !== settingsTab) savePlayerSettings({ settingsTab: key });
+  settingsTab = key;
+  tabButtons.forEach(button => {
+    const selected = button.dataset.settingsTab === key;
+    button.setAttribute('aria-selected', selected);
+    button.tabIndex = selected ? 0 : -1;
+    get(button.getAttribute('aria-controls')).hidden = !selected;
+  });
+  get('pause-content').scrollTop = 0;
+  if (focus) get(`tab-${key}`).focus();
+}
+
+function stepSettingsTab(direction) {
+  showSettingsTab(tabKeys[(tabKeys.indexOf(settingsTab) + direction + tabKeys.length) % tabKeys.length], true);
+}
+
+document.querySelectorAll('[data-pause-page]').forEach(button => button.addEventListener('click', () => showPausePage(button.dataset.pausePage)));
+tabButtons.forEach(button => button.addEventListener('click', () => showSettingsTab(button.dataset.settingsTab)));
+get('settings-tabs').addEventListener('keydown', event => {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key === 'Home' || event.key === 'End') showSettingsTab(event.key === 'Home' ? tabKeys[0] : tabKeys.at(-1), true);
+  else stepSettingsTab(event.key === 'ArrowLeft' ? -1 : 1);
+});
+showSettingsTab(settingsTab);
 
 async function refreshVersion() {
   const buildLabel = get('server-build');
@@ -806,8 +835,8 @@ async function refreshVersion() {
   }
 }
 
-function changeCamera() {
-  cockpit = !cockpit;
+function changeCamera(next = !cockpit) {
+  cockpit = next;
   savePlayerSettings({ cockpit });
   showCameraSetting();
 }
@@ -815,6 +844,7 @@ function changeCamera() {
 function showCameraSetting() {
   viewport.classList.toggle('cockpit', cockpit);
   get('camera').querySelector('span').textContent = cockpit ? 'ИЗНУТРИ' : 'СЗАДИ';
+  document.querySelectorAll('[data-camera]').forEach(button => button.setAttribute('aria-pressed', (button.dataset.camera === 'cockpit') === cockpit));
   view?.snap();
 }
 
@@ -828,67 +858,63 @@ function refreshCountdown() {
 }
 
 function startRace() {
+  if (startButton.disabled) return;
   if (online.connected) {
-    if (!startButton.disabled) online.send('lobby', { action: 'start-race' });
-  } else if (!startButton.disabled) {
+    online.send('lobby', { action: 'start-race' });
+  } else {
     raceDeadline = null;
     raceRevision = undefined;
+    if (pauseMenu.open) pauseMenu.close();
     reset('countdown');
   }
 }
 
-startButton.addEventListener('click', () => {
-  if (online.connected || mode === 'ready') startRace();
-  else togglePause();
-});
-get('restart').addEventListener('click', restartRace);
-
-function restartRace() {
-  if (online.connected) startRace();
-  else if (mode === 'ready') reset('ready');
-  else startRace();
-}
+startButton.addEventListener('click', startRace);
+get('restart').addEventListener('click', startRace);
 function showSoundSetting() {
   get('sound').setAttribute('aria-pressed', audio.enabled);
   get('sound').innerHTML = icon(audio.enabled ? volumeIcon : muteIcon);
+  get('sound-setting').setAttribute('aria-pressed', audio.enabled);
+  get('sound-setting').textContent = audio.enabled ? 'Звук включён' : 'Звук выключен';
 }
 
-get('sound').addEventListener('click', () => {
+function toggleSound() {
   audio.setEnabled(!audio.enabled);
   savePlayerSettings({ sound: audio.enabled });
   showSoundSetting();
-});
-get('camera').addEventListener('click', changeCamera);
+}
+
+get('sound').addEventListener('click', toggleSound);
+get('sound-setting').addEventListener('click', toggleSound);
+get('camera').addEventListener('click', () => changeCamera());
+document.querySelectorAll('[data-camera]').forEach(button => button.addEventListener('click', () => changeCamera(button.dataset.camera === 'cockpit')));
 const fullscreenButton = get('fullscreen');
+const fullscreenSetting = get('fullscreen-setting');
 function updateFullscreenButton() {
-  const expanded = document.fullscreenElement === viewport || viewport.classList.contains('expanded');
+  const expanded = document.fullscreenElement === viewport;
   const label = expanded ? 'Выйти из полноэкранного режима' : 'Войти в полноэкранный режим';
   fullscreenButton.title = label;
   fullscreenButton.setAttribute('aria-label', label);
   fullscreenButton.setAttribute('aria-pressed', expanded);
   fullscreenButton.innerHTML = icon(expanded ? collapseIcon : expandIcon);
-}
-
-async function exitFullscreen() {
-  if (document.fullscreenElement === viewport) await document.exitFullscreen().catch(() => {});
-  viewport.classList.remove('expanded');
-  updateFullscreenButton();
+  fullscreenSetting.textContent = label;
+  fullscreenSetting.setAttribute('aria-pressed', expanded);
 }
 
 async function toggleFullscreen() {
-  if (document.fullscreenElement === viewport || viewport.classList.contains('expanded')) {
-    await exitFullscreen();
-    return;
-  }
   try {
-    await viewport.requestFullscreen();
-  } catch {
-    viewport.classList.add('expanded');
-  }
+    if (document.fullscreenElement === viewport) await document.exitFullscreen();
+    else if (document.fullscreenEnabled) await viewport.requestFullscreen();
+  } catch { /* The viewport already fills the tab when fullscreen is unavailable. */ }
   updateFullscreenButton();
 }
 
 fullscreenButton.addEventListener('click', toggleFullscreen);
+fullscreenSetting.addEventListener('click', () => {
+  pauseMenu.close();
+  toggleFullscreen();
+});
+fullscreenButton.disabled = fullscreenSetting.disabled = !document.fullscreenEnabled;
 document.addEventListener('fullscreenchange', updateFullscreenButton);
 updateFullscreenButton();
 carButtons.forEach((button, i) => button.addEventListener('click', () => {
@@ -946,31 +972,40 @@ function shift(direction) {
   vehicle.shift(direction);
 }
 
-const showLookSpeed = () => {
-  get('look-speed').textContent = `${lookSpeed.toLocaleString('ru', { minimumFractionDigits: 1 })}×`;
-};
-showLookSpeed();
-document.querySelectorAll('[data-look]').forEach(button => button.addEventListener('click', () => {
-  lookSpeed = Math.min(3, Math.max(.25, lookSpeed + Number(button.dataset.look) * .25));
-  showLookSpeed();
-  try { localStorage.setItem('apex-look-speed', String(lookSpeed)); } catch { /* Session-only setting */ }
-}));
-
-for (const { key, initial, min, max, property } of minimapControls) {
+function wireRange({ key, initial, min, max, format = percentage }, saved, update) {
   const control = get(key);
-  const saved = playerSettings[key];
-  if (Number.isFinite(saved)) control.valueAsNumber = Math.min(max, Math.max(min, saved));
-  else control.valueAsNumber = initial;
-  function applyMinimapControl() {
+  control.valueAsNumber = Number.isFinite(saved) ? Math.min(max, Math.max(min, saved)) : initial;
+  function apply() {
     const value = control.valueAsNumber;
-    const percentage = key === 'minimapTransparency' ? 100 - value : value;
-    viewport.style.setProperty(property, percentage / 100);
-    get(`${key}-value`).textContent = `${value}%`;
-    control.setAttribute('aria-valuetext', `${value}%`);
+    const label = format(value);
+    get(`${key}-value`).textContent = label;
+    control.setAttribute('aria-valuetext', label);
+    update(value);
   }
-  control.addEventListener('input', applyMinimapControl);
+  control.addEventListener('input', apply);
   control.addEventListener('change', () => savePlayerSettings({ [key]: control.valueAsNumber }));
-  applyMinimapControl();
+  apply();
+}
+
+let previousLookSpeed;
+try {
+  const saved = Number(localStorage.getItem('apex-look-speed'));
+  if (saved >= .25 && saved <= 3) previousLookSpeed = saved;
+} catch { /* Session-only setting */ }
+for (const control of cameraControls) {
+  const { key } = control;
+  wireRange(control, playerSettings[key] ?? (key === 'lookSpeed' ? previousLookSpeed : undefined), value => {
+    cameraLook[key] = value;
+    view?.snap();
+  });
+}
+wireRange(brakeControl, playerSettings.brakeCurve, value => { brakeResponse = value / 100; });
+
+for (const control of minimapControls) {
+  const { key, property } = control;
+  wireRange(control, playerSettings[key], value => {
+    viewport.style.setProperty(property, (key === 'minimapTransparency' ? 100 - value : value) / 100);
+  });
 }
 
 document.querySelectorAll('[data-shift]').forEach(button => button.addEventListener('click', () => shift(Number(button.dataset.shift))));
@@ -993,6 +1028,10 @@ document.querySelectorAll('[data-steering]').forEach(button => button.addEventLi
 
 function refreshBindings() {
   showSteeringSettings();
+  const menuKey = bindings.label('pause', 'key');
+  menuToggle.textContent = menuKey;
+  menuToggle.title = `Меню паузы (${menuKey})`;
+  menuToggle.setAttribute('aria-label', menuToggle.title);
   const hint = get('stunt-hint');
   hint.hidden = drivingMode !== 'stunt';
   if (!hint.hidden) hint.textContent = ['jump', 'boost', 'slide', 'freeRoll'].map(action =>
@@ -1018,6 +1057,12 @@ function finishBinding(value) {
   get('binding-list').querySelector(`[data-bind="${edit.action}"][data-device="${edit.device}"]`)?.focus({ preventScroll: true });
 }
 
+function cancelBindingEdit() {
+  if (!bindingEdit) return;
+  bindingEdit = null;
+  refreshBindings();
+}
+
 get('binding-list').addEventListener('click', event => {
   const button = event.target.closest('[data-bind]');
   if (!button) return;
@@ -1026,13 +1071,6 @@ get('binding-list').addEventListener('click', event => {
   keys.clear();
   refreshBindings();
   get('binding-list').querySelector(`[data-bind="${bind}"][data-device="${device}"]`)?.focus({ preventScroll: true });
-});
-get('bindings-open').addEventListener('click', () => {
-  const panel = get('bindings-panel');
-  panel.hidden = !panel.hidden;
-  get('bindings-open').setAttribute('aria-expanded', !panel.hidden);
-  bindingEdit = null;
-  refreshBindings();
 });
 get('bindings-reset').addEventListener('click', () => {
   bindingEdit = null;
@@ -1052,9 +1090,18 @@ window.addEventListener('keydown', event => {
     if (!event.repeat) finishBinding(event.code === 'Escape' ? null : event.code);
     return;
   }
-  if (dialogs.some(dialog => dialog.open)) return;
-  if (event.metaKey || event.ctrlKey || event.altKey || event.target instanceof HTMLInputElement) return;
+  if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing || (event.target instanceof HTMLInputElement && event.target.type === 'text')) return;
   const { code } = event;
+  const modal = dialogs.find(dialog => dialog.open);
+  if (bindings.uses('pause', code) || (code === 'Escape' && !document.fullscreenElement)) {
+    event.preventDefault();
+    if (!event.repeat) {
+      if (modal === botDialog) botDialog.close();
+      else togglePause();
+    }
+    return;
+  }
+  if (modal) return;
   if (code === 'F8') {
     event.preventDefault();
     if (!event.repeat) markNetworkHitch();
@@ -1074,18 +1121,14 @@ window.addEventListener('keydown', event => {
     event.preventDefault();
     toggleFullscreen();
   }
-  if (bindings.uses('reset', code)) restartRace();
+  if (bindings.uses('reset', code)) startRace();
   if (bindings.uses('recenter', code)) recenterCamera();
-  if (bindings.uses('pause', code) || code === 'Escape') {
-    event.preventDefault();
-    togglePause();
-  }
 });
 window.addEventListener('keyup', event => keys.delete(event.code));
 window.addEventListener('blur', () => {
   keys.clear();
   touchKeys.clear();
-  if (!online.connected && (mode === 'running' || mode === 'countdown')) togglePause();
+  if (!online.connected && (mode === 'running' || mode === 'countdown')) openPause();
 });
 document.addEventListener('visibilitychange', () => {
   keys.clear();
@@ -1105,10 +1148,10 @@ document.querySelectorAll('[data-key]').forEach(button => {
 
 function controllerInput(now) {
   const pad = gamepad.poll(now, bindings.steering.deadZone);
-  get('pad-info').hidden = !pad.connected;
+  get('pad-tab-previous').hidden = !pad.connected;
+  get('pad-tab-next').hidden = !pad.connected;
   const modal = dialogs.find(dialog => dialog.open);
-  const inGarage = garageNavigation && garage.contains(document.activeElement);
-  app.classList.toggle('gamepad-navigation', pad.connected && (modal || inGarage || mode === 'ready'));
+  app.classList.toggle('gamepad-navigation', pad.connected && (Boolean(modal) || mode === 'ready'));
   if (!pad.connected) return pad;
   const pressed = pad.pressed;
   if (bindingEdit) {
@@ -1116,7 +1159,14 @@ function controllerInput(now) {
     return { ...pad, values: {} };
   }
   if (modal) {
-    if (pressed('b') || pressed('start')) modal.close();
+    const inSettings = modal === pauseMenu && pausePage === 'settings';
+    if (pressed('start') || bindings.padPressed('pause', pad)) modal.close();
+    else if (pressed('b')) {
+      if (inSettings) {
+        showPausePage('quick');
+        get('pause-resume').focus();
+      } else modal.close();
+    } else if (inSettings && (pressed('lb') || pressed('rb'))) stepSettingsTab(pressed('lb') ? -1 : 1);
     else navigateMenu(modal, pad, modal.querySelector('[autofocus]'));
     return { ...pad, values: {} };
   }
@@ -1125,8 +1175,8 @@ function controllerInput(now) {
     return { ...pad, values: {} };
   }
   if (pressed('back')) {
-    garageNavigation = !inGarage;
-    exitFullscreen().then(() => (garageNavigation ? carButtons[carIndex] : menuToggle).focus());
+    openPause();
+    carButtons[carIndex].focus();
     return { ...pad, values: {} };
   }
   if (bindings.padPressed('pause', pad) || (pressed('b') && !Object.keys(bindings.defaults).some(action => bindings.get(action, 'pad') === 'b'))) {
@@ -1134,18 +1184,11 @@ function controllerInput(now) {
     togglePause();
     return { ...pad, values: {} };
   }
-  if (inGarage) {
-    navigateMenu(garage, pad, carButtons[carIndex]);
-    return { ...pad, values: {} };
-  }
   if (bindings.padPressed('recenter', pad)) recenterCamera();
   if (bindings.padPressed('camera', pad)) changeCamera();
-  if (bindings.padPressed('reset', pad)) restartRace();
+  if (bindings.padPressed('reset', pad)) startRace();
   if (mode === 'ready') {
-    const viewportOnly = document.fullscreenElement || viewport.classList.contains('expanded');
-    const menu = viewportOnly ? viewport : app;
-    const fallback = viewportOnly ? get('restart') : startButton;
-    if (navigateMenu(menu, pad, fallback)) return { ...pad, values: {} };
+    if (navigateMenu(viewport, pad, get('restart'))) return { ...pad, values: {} };
   } else {
     if (bindings.padPressed('down', pad)) shift(-1);
     if (bindings.padPressed('up', pad)) shift(1);
@@ -1157,6 +1200,10 @@ function navigateMenu(menu, pad, fallback) {
   const activate = pad.pressed('a');
   if (!pad.move && !activate) return false;
   const focused = document.activeElement;
+  if (pad.horizontalMove && focused.matches('[role="tab"]')) {
+    stepSettingsTab(pad.horizontalMove);
+    return false;
+  }
   if (pad.horizontalMove && menu.contains(focused) && focused.matches('input[type="range"]:not(:disabled)')) {
     const previous = focused.value;
     if (pad.horizontalMove > 0) focused.stepUp();
@@ -1167,7 +1214,7 @@ function navigateMenu(menu, pad, fallback) {
     }
     return false;
   }
-  const options = [...menu.querySelectorAll('button:not(:disabled):not([data-key]):not([data-shift]), input:is([type="range"], #nickname):not(:disabled)')]
+  const options = [...menu.querySelectorAll('button:not(:disabled):not([data-key]):not([data-shift]):not([role="tab"][aria-selected="false"]), input:not(:disabled), summary')]
     .filter(button => button.getClientRects().length);
   const current = options.indexOf(focused);
   if (pad.move && options.length) {
@@ -1177,7 +1224,7 @@ function navigateMenu(menu, pad, fallback) {
   if (activate) {
     audio.unlock();
     const chosen = options.includes(document.activeElement) ? document.activeElement : fallback;
-    if (chosen instanceof HTMLButtonElement) chosen.click();
+    if (chosen instanceof HTMLButtonElement || chosen?.matches('summary')) chosen.click();
   }
   return activate;
 }
@@ -1188,9 +1235,11 @@ function readInputs(pad) {
   const padValue = action => bindings.padValue(action, pad);
   const value = action => Math.max(Number(key(action)), padValue(action));
   const digital = Number(key('right') || touchKeys.has('ArrowRight')) - Number(key('left') || touchKeys.has('ArrowLeft'));
+  const brake = Math.max(value('brake'), Number(touchKeys.has('ArrowDown')));
   return {
     throttle: Math.max(value('gas'), Number(touchKeys.has('ArrowUp'))),
-    reverse: Math.max(value('brake'), Number(touchKeys.has('ArrowDown'))),
+    reverse: brake,
+    brake: steeringCurve(brake, brakeResponse),
     steer: digital || steeringCurve(padValue('right') - padValue('left'), bindings.steering.curve),
     handbrake: value('slide') > .45,
     jump: value('jump') > .45, boost: value('boost') > .45,
@@ -1347,8 +1396,8 @@ function frame(now) {
   const looking = Boolean(input.lookX || input.lookY);
   if (looking) {
     lookSettlesUntil = now + 360;
-    cameraLook.yaw = (cameraLook.yaw + input.lookX * 2.35 * lookSpeed * dt) % (2 * Math.PI);
-    cameraLook.pitch = Math.max(-.52, Math.min(.52, cameraLook.pitch - input.lookY * 1.7 * lookSpeed * dt));
+    cameraLook.yaw = (cameraLook.yaw + input.lookX * 2.35 * cameraLook.lookSpeed * dt) % (2 * Math.PI);
+    cameraLook.pitch = Math.max(-.52, Math.min(.52, cameraLook.pitch - input.lookY * 1.7 * cameraLook.lookSpeed * dt));
   }
   if (mode === 'countdown' || (mode === 'paused' && pausedFrom === 'countdown' && raceDeadline !== null)) {
     raceDeadline = online.raceDeadline() ?? raceDeadline;
@@ -1407,6 +1456,8 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 chooseSetup(carIndex, tireIndex, true);
+get('boost-hud').hidden = drivingMode !== 'stunt';
+if (!autoOnline) updateMode('running');
 showCameraSetting();
 showSoundSetting();
 showTransmissionSetting();

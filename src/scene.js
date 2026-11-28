@@ -744,7 +744,8 @@ export function createView(canvas, labels) {
       target.copy(desired).addScaledVector(lookBack, -22);
       target.y += (tilt + Math.sin(vehicle.airPitch ?? 0) * Math.cos(look.yaw)) * 22 - .36;
     } else {
-      desired.set(vehicle.x, roadY + 2.48 - tilt * 3.4, vehicle.z).addScaledVector(lookBack, 6.1 + Math.min(vehicle.speed / 33, 1.85));
+      const distance = look.distance + Math.min(vehicle.speed / 61, 1) * look.speedPullback;
+      desired.set(vehicle.x, roadY + 2.48 - tilt * 3.4, vehicle.z).addScaledVector(lookBack, distance);
       target.set(vehicle.x, roadY + 1.38 + tilt * 4.4, vehicle.z).addScaledVector(lookBack, -10.7);
     }
     camera.position.lerp(desired, snap || cockpit ? 1 : 1 - Math.exp(-dt * 9));

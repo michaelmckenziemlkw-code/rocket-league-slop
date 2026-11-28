@@ -9,6 +9,7 @@ export const tracks = {
   blackridge: { title: 'Blackridge Circuit', mapName: 'BLACKRIDGE', description: 'Горная трасса', wall: 12 },
   spa: { title: 'Spa-Francorchamps', mapName: 'SPA-FRANCORCHAMPS', description: 'Бельгия · Гран-при', wall: 9.6 },
 };
+export const defaultTrack = 'spa';
 
 const asphalt = { grip: 1, drag: .014 };
 const curb = { grip: .84, drag: .028 };

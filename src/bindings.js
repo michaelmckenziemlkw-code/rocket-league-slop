@@ -11,12 +11,12 @@ export const actions = {
 const common = {
   gas: [['KeyW', 'ArrowUp'], 'rt'], brake: [['KeyS', 'ArrowDown'], 'lt'],
   left: [['KeyA', 'ArrowLeft'], 'lx-'], right: [['KeyD', 'ArrowRight'], 'lx+'],
-  slide: [['Space'], 'a'], down: [['KeyQ'], 'lb'], up: [['KeyE'], 'rb'],
-  camera: [['KeyC'], 'x'], fullscreen: [['KeyF'], null], reset: [['KeyR'], 'y'], pause: [['Escape'], 'start'],
+  slide: [['Space'], 'a'], down: [['KeyV'], 'lb'], up: [['KeyE'], 'rb'],
+  camera: [['KeyC'], 'x'], fullscreen: [['KeyF'], null], reset: [['KeyR'], 'y'], pause: [['KeyQ'], 'start'],
   lookLeft: [[], 'rx-'], lookRight: [[], 'rx+'], lookUp: [[], 'ry-'], lookDown: [[], 'ry+'], recenter: [[], 'rs'],
 };
 const stunt = {
-  ...common, slide: [['Space'], 'lb'], down: [['KeyQ'], null], up: [['KeyE'], null],
+  ...common, slide: [['Space'], 'lb'], down: [['KeyV'], null], up: [['KeyE'], null],
   jump: [['KeyJ'], 'a'], boost: [['KeyK'], 'rb'],
   pitchUp: [['KeyS'], 'ly+'], pitchDown: [['KeyW'], 'ly-'],
   rollLeft: [['KeyZ'], 'left'], rollRight: [['KeyX'], 'right'], freeRoll: [['KeyL'], 'lb'],
@@ -41,6 +41,10 @@ export class Bindings {
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) this.custom = saved;
     } catch { /* Session only */ }
     const { steering, race, stunt } = this.custom;
+    for (const mode of [race, stunt]) {
+      if (mode?.pause?.key?.[0] === 'Escape' && mode.pause.key.length === 1) delete mode.pause.key;
+      if (!mode?.pause?.key && mode?.down?.key?.[0] === 'KeyQ' && mode.down.key.length === 1) delete mode.down.key;
+    }
     this.custom.steering = { ...steeringDefaults };
     for (const [key, limit] of Object.entries(steeringLimits)) {
       const saved = [steering?.[key], race?.steering?.[key], stunt?.steering?.[key]].find(Number.isFinite);
