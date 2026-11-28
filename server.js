@@ -12,6 +12,7 @@ import { Rival, difficultyOptions } from './src/rival.js';
 import { RaceResults } from './src/race-results.js';
 import { LapTimer } from './src/lap-timer.js';
 import { TrackRecords } from './src/track-records.js';
+import { validLapProfile } from './src/lap-profile.js';
 import { driverName, normalizeNickname } from './src/nickname.js';
 import { BrowserUpdates } from './src/browser-updates.js';
 import { gridSpawn, playerLimit, protocolVersion, raceCountdownMs, validVehicleState, vehicleState } from './src/network-state.js';
@@ -160,6 +161,7 @@ function resetGrid(deadline) {
   for (const bot of bots.values()) {
     bot.rival.reset(gridSpawn(bot.slot));
     bot.revision++;
+    bot.lapTimer = new LapTimer();
     race?.add(bot, true);
   }
 }
@@ -176,7 +178,8 @@ function changeLobby(message) {
     if (slot === undefined) return;
     const id = nextId++;
     const rival = new Rival(message.difficulty, cars[message.car], gridSpawn(slot));
-    const bot = { id, slot, car: message.car, difficulty: message.difficulty, rival, vehicle: rival.vehicle, revision: 1, tire: 1 };
+    const bot = { id, slot, car: message.car, difficulty: message.difficulty, rival, vehicle: rival.vehicle, revision: 1, tire: 1,
+      lapTimer: new LapTimer() };
     bots.set(id, bot);
     if (race?.startsAt > performance.now()) race.add(bot, true);
   } else if (message.action === 'remove-bot') {
@@ -192,15 +195,30 @@ function changeLobby(message) {
   broadcastLobby();
 }
 
-function observeLap(peer, x, z, now) {
+function observeLap(driver, x, z, now) {
   if (race?.startsAt > now) return false;
-  const elapsedMs = peer.lapTimer.observe(x, z, now);
+  const elapsedMs = driver.lapTimer.observe(x, z, now);
   if (!(elapsedMs > 0)) return false;
-  const lap = { type: 'lap', track: trackId, elapsedMs };
-  if (!send(peer.socket, lap) && elapsedMs < (peer.pendingLaps.get(trackId)?.elapsedMs ?? Infinity)) {
-    peer.pendingLaps.set(trackId, lap);
+  const finished = race?.finish(driver.id, elapsedMs, driver.lapTimer.startedAt);
+  if (!driver.socket) return finished;
+
+  const previousBest = records.forProfile(driver.profile)[trackId];
+  const newTrackRecord = records.record(trackId, driverName(driver.name, driver.id), elapsedMs, driver.profile);
+  const best = records.forProfile(driver.profile)[trackId];
+  const bestMs = Math.min(best ?? elapsedMs, driver.pendingLaps.get(trackId)?.bestMs ?? Infinity);
+  const lap = { type: 'lap', track: trackId, elapsedMs, bestMs, rulesRevision };
+  if (send(driver.socket, lap)) driver.pendingLaps.delete(trackId);
+  else driver.pendingLaps.set(trackId, lap);
+  if (best !== previousBest) {
+    for (const peer of players.values()) {
+      if (peer !== driver && peer.profile === driver.profile) sendLapProfile(peer);
+    }
   }
-  return records.record(trackId, driverName(peer.name, peer.id), elapsedMs);
+  return newTrackRecord || finished;
+}
+
+function sendLapProfile(peer) {
+  peer.profilePending = !send(peer.socket, { type: 'personal-bests', laps: records.forProfile(peer.profile) });
 }
 
 server.on('upgrade', (request, socket, head) => {
@@ -267,6 +285,9 @@ wsServer.on('connection', socket => {
       }
     } else if (message.type === 'lobby') {
       changeLobby(message);
+    } else if (message.type === 'lap-profile' && !peer.profile && validLapProfile(message.profile)) {
+      peer.profile = message.profile;
+      sendLapProfile(peer);
     } else if (message.type === 'nickname' && typeof message.nickname === 'string') {
       const name = normalizeNickname(message.nickname);
       if (name !== peer.name) {
@@ -298,8 +319,7 @@ wsServer.on('connection', socket => {
       peer.pose = { id: peer.id, slot, revision, car, tire: index(message.tire, compounds),
         front: clamp(message.front, -.15, .15), rear: clamp(message.rear, -.15, .15), poseTime: now,
         motion, velocity, gear, braking, wheels };
-      const finished = race?.observe(peer.id, motion[0], motion[1], revision, now);
-      if (observeLap(peer, motion[0], motion[1], now) || finished) broadcastLobby();
+      if (observeLap(peer, motion[0], motion[1], now)) broadcastLobby();
     }
   });
 });
@@ -331,7 +351,7 @@ const simulation = setInterval(() => {
   const state = [...players.values()].flatMap(peer => peer.pose ? [peer.pose] : []);
   for (const bot of bots.values()) {
     const { id, slot, revision, car, tire, vehicle } = bot;
-    if (race?.observe(id, vehicle.x, vehicle.z, revision, now)) broadcastLobby();
+    if (race && observeLap(bot, vehicle.x, vehicle.z, now)) broadcastLobby();
     state.push({ id, slot, revision, car, tire, bot: true, ...vehicleState(vehicle) });
   }
   const sequence = ++snapshotSequence;
@@ -339,6 +359,7 @@ const simulation = setInterval(() => {
   const snapshot = JSON.stringify({ type: 'state', sequence, rulesRevision, time: now, players: state });
   for (const peer of players.values()) {
     if (peer.lobbyPending) peer.lobbyPending = !send(peer.socket, lobbyState());
+    if (peer.profilePending) sendLapProfile(peer);
     for (const [track, lap] of peer.pendingLaps) {
       if (!send(peer.socket, lap)) break;
       peer.pendingLaps.delete(track);

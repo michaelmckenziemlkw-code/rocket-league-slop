@@ -623,6 +623,8 @@ export function createView(canvas, labels) {
   let model;
   let ghostModel;
   let renderedGhost;
+  let ghostOpacity = .32;
+  const ghostMaterials = new Set();
   let snap = true;
   let lastW;
   let lastH;
@@ -671,6 +673,12 @@ export function createView(canvas, labels) {
 
   function setCar(vehicle) {
     model = replaceModel(model, vehicle);
+    snap = true;
+  }
+
+  function setGhostOpacity(opacity) {
+    ghostOpacity = opacity;
+    for (const material of ghostMaterials) material.opacity = opacity;
     snap = true;
   }
 
@@ -723,11 +731,13 @@ export function createView(canvas, labels) {
     if (renderedGhost !== ghost) {
       renderedGhost = ghost;
       ghostModel = replaceModel(ghostModel, ghost);
+      ghostMaterials.clear();
       ghostModel?.car.traverse(object => {
-        if (!object.isMesh || object.material.transparent) return;
+        if (!object.isMesh || ghostMaterials.has(object.material)) return;
+        ghostMaterials.add(object.material);
         object.material.color.lerp(ghostTint, .65);
         object.material.transparent = true;
-        object.material.opacity = .32;
+        object.material.opacity = ghostOpacity;
         object.material.depthWrite = false;
       });
     }
@@ -773,7 +783,7 @@ export function createView(canvas, labels) {
     }
   }
 
-  return { setCar, draw, setTrack: () => { rebuildCircuit(); snap = true; }, snap: () => { snap = true; } };
+  return { setCar, draw, setGhostOpacity, setTrack: () => { rebuildCircuit(); snap = true; }, snap: () => { snap = true; } };
 }
 
 export function carImages(canvas, vehicles) {

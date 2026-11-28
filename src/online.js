@@ -107,7 +107,9 @@ export class OnlineSession {
           this.lobbyArrival = performance.now();
           this.onLobby(message);
         } else if (message.type === 'lap' && this.connected) {
-          this.onLap(message.track, message.elapsedMs);
+          this.onLap(message.track, message.bestMs ?? message.elapsedMs, message);
+        } else if (message.type === 'personal-bests' && this.connected && message.laps) {
+          for (const [track, elapsedMs] of Object.entries(message.laps)) this.onLap(track, elapsedMs);
         } else if (message.type === 'probe' && this.diagnostics && this.probe?.id === message.id) {
           const now = performance.now();
           this.diagnostics.rtt = Math.round(now - this.probe.sent);
