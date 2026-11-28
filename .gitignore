@@ -1,2 +1,3 @@
 node_modules/
 dist/
+/.apex-track-records.json*

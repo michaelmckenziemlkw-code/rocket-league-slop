@@ -33,6 +33,7 @@ import { OnlineSession } from './online.js';
 import { gridSpawn, neutralInput, raceCountdownMs } from './network-state.js';
 import { enableHudPositioning } from './hud-position.js';
 import { SpinDetector } from './spin-detector.js';
+import { driverName, nicknameLength, normalizeNickname } from './nickname.js';
 
 const app = document.querySelector('#app');
 const autoOnline = document.querySelector('meta[name="apex-online"]')?.content === 'same-origin';
@@ -97,10 +98,17 @@ app.innerHTML = `
       <div class="viewport" id="viewport">
         <canvas id="track" aria-label="Трёхмерный вид трассы Blackridge"></canvas>
         <div class="vignette"></div>
+        <div class="driver-labels" id="driver-labels" aria-hidden="true"></div>
         <div class="hud-top">
-          <div class="lap-clock">
-            <div><span class="eyebrow">КРУГ <b id="lap">01</b></span><strong id="time">00:00.000</strong></div>
-            <div class="best"><span class="eyebrow">ЛУЧШИЙ</span><strong id="best">—</strong></div>
+          <div class="lap-summary">
+            <div class="lap-clock">
+              <div><span class="eyebrow">КРУГ <b id="lap">01</b></span><strong id="time">00:00.000</strong></div>
+              <div class="best"><span class="eyebrow">ЛИЧНЫЙ</span><strong id="best">—</strong></div>
+            </div>
+            <div class="track-record">
+              <span class="eyebrow">РЕКОРД ТРАССЫ</span>
+              <strong id="track-record-time">—</strong><bdi id="track-record-name" hidden></bdi>
+            </div>
           </div>
           <div class="view-tools">
             <button type="button" id="camera" title="Сменить камеру (C)" aria-label="Сменить камеру">${icon(videoIcon)} <span>СЗАДИ</span></button>
@@ -201,6 +209,10 @@ app.innerHTML = `
             </section>
             <section class="pause-settings race-settings" id="pause-game" aria-labelledby="pause-game-title">
               <h3 id="pause-game-title">Настройки игры</h3>
+              <div class="nickname-setting">
+                <label for="nickname">Ник игрока</label>
+                <input id="nickname" type="text" maxlength="${nicknameLength * 2}" autocomplete="off" spellcheck="false" placeholder="Игрок">
+              </div>
               <div>
                 <div class="subheading"><h4>МИНИ-КАРТА</h4></div>
                 <div class="minimap-controls">${minimapControls.map(({ key, label, min, max, initial }) => `
@@ -339,6 +351,9 @@ app.innerHTML = `
 
 const get = (id) => document.getElementById(id);
 const viewport = get('viewport');
+const nicknameInput = get('nickname');
+let nickname = normalizeNickname(playerSettings.nickname);
+nicknameInput.value = nickname;
 const spinIndicator = get('spin-indicator');
 const spinDetector = new SpinDetector();
 let spinIndicatorUntil = 0;
@@ -364,7 +379,7 @@ const keys = new Set();
 const audio = new RaceAudio();
 audio.enabled = playerSettings.sound !== false;
 const gamepad = new GamepadInput();
-const online = new OnlineSession(updateConnection, autoOnline, updateLobby);
+const online = new OnlineSession(updateConnection, autoOnline, updateLobby, rememberBest);
 const bindings = new Bindings();
 const touchKeys = new Set();
 let bindingEdit = null;
@@ -403,12 +418,13 @@ let elapsed = 0;
 let progress = 0;
 let timing = false;
 let previousSample = start.index;
-let best = 0;
+let bestMs = 0;
+const personalBests = {};
 let pausedFrom = 'running';
 let notice = 0;
 
 try {
-  view = createView(get('track'));
+  view = createView(get('track'), get('driver-labels'));
 } catch (error) {
   console.error(error);
   get('graphics-error').hidden = false;
@@ -430,17 +446,34 @@ const timeFormat = (seconds) => {
   return `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
 };
 
-function bestKey() {
-  return trackId === 'blackridge' && drivingMode === 'race'
-    ? `apex-best-${carIndex}-${tireIndex}` : `apex-best-${trackId}-${drivingMode}-${carIndex}-${tireIndex}`;
+const validLap = value => Number.isSafeInteger(value) && value > 0;
+
+function rememberBest(track, elapsedMs) {
+  if (!Object.hasOwn(tracks, track) || !validLap(elapsedMs)) return;
+  const saved = readPlayerSettings().trackBests;
+  const cached = validLap(saved?.[track]) ? saved[track] : Infinity;
+  const lapMs = Math.min(elapsedMs, cached, personalBests[track] ?? Infinity);
+  personalBests[track] = lapMs;
+  if (track === trackId) bestMs = lapMs;
+  if (lapMs < cached) savePlayerSettings({ trackBests: { ...saved, [track]: lapMs } });
 }
 
 function loadBest() {
+  bestMs = 0;
+  const saved = readPlayerSettings().trackBests?.[trackId];
+  if (validLap(saved)) rememberBest(trackId, saved);
+  if (personalBests[trackId]) bestMs = personalBests[trackId];
+  let legacy = Infinity;
   try {
-    best = Number(localStorage.getItem(bestKey())) || 0;
-  } catch {
-    best = 0;
-  }
+    for (const rules of Object.keys(modes)) {
+      const prefix = trackId === 'blackridge' && rules === 'race' ? 'apex-best' : `apex-best-${trackId}-${rules}`;
+      cars.forEach((_, car) => compounds.forEach((_, tire) => {
+        const lapMs = Math.round(Number(localStorage.getItem(`${prefix}-${car}-${tire}`)) * 1000);
+        if (validLap(lapMs)) legacy = Math.min(legacy, lapMs);
+      }));
+    }
+  } catch { /* Session-only record */ }
+  if (validLap(legacy)) rememberBest(trackId, legacy);
 }
 
 function updateStartButton() {
@@ -541,6 +574,7 @@ function updateLobby(lobby) {
   if (!lobby) {
     if (botDialog.open) botDialog.close();
     updateSettings(trackId, drivingMode, false);
+    updateTrackRecord();
     return;
   }
   updateSettings(lobby.track, lobby.mode, false);
@@ -562,20 +596,30 @@ function updateLobby(lobby) {
     }
   }
   updateStartButton();
+  updateTrackRecord(lobby.trackRecords?.[trackId]);
   updateFinishOrder(lobby.finishOrder);
   updateBotDialog(lobby);
 }
 
+function updateTrackRecord(record) {
+  const name = get('track-record-name');
+  get('track-record-time').textContent = record ? timeFormat(record.elapsedMs / 1000) : '—';
+  name.hidden = !record;
+  name.textContent = record?.name ?? '';
+  name.title = record?.name ?? '';
+}
+
 function updateFinishOrder(entries) {
   get('race-results').hidden = entries.length === 0;
-  const rows = entries.map(({ id, bot, elapsedMs }) => {
+  const rows = entries.map(({ id, name, bot, elapsedMs }) => {
     const row = document.createElement('li');
+    const driver = document.createElement('bdi');
     const time = document.createElement('time');
     const self = id === online.id;
     row.classList.toggle('self', self);
-    row.textContent = self ? 'Ты' : `${bot ? 'Бот' : 'Игрок'} ${id}`;
+    driver.textContent = self ? 'Ты' : bot ? `Бот ${id}` : driverName(name, id);
     time.textContent = timeFormat(elapsedMs / 1000);
-    row.append(time);
+    row.append(driver, time);
     return row;
   });
   get('finish-order').replaceChildren(...rows);
@@ -673,14 +717,27 @@ function updateConnection(state, message) {
   wasOnline = online.connected;
   if (online.connected) {
     hasJoinedOnline = true;
+    online.send('nickname', { nickname });
   } else {
     updateLobby(null);
     get('peer-dots').replaceChildren();
+    view?.snap();
     if (mode === 'ready') updateMode('ready');
   }
   updateStartButton();
   get('race-type').textContent = online.connected ? 'СЕТЕВОЙ ЗАЕЗД' : 'ЗАЕЗД НА ВРЕМЯ';
 }
+
+nicknameInput.addEventListener('change', () => {
+  nickname = normalizeNickname(nicknameInput.value);
+  nicknameInput.value = nickname;
+  savePlayerSettings({ nickname });
+  if (online.connected) online.send('nickname', { nickname });
+  view?.snap();
+});
+nicknameInput.addEventListener('keydown', event => {
+  if (event.key === 'Enter') nicknameInput.blur();
+});
 
 get('net-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -1110,7 +1167,7 @@ function navigateMenu(menu, pad, fallback) {
     }
     return false;
   }
-  const options = [...menu.querySelectorAll('button:not(:disabled):not([data-key]):not([data-shift]), input[type="range"]:not(:disabled)')]
+  const options = [...menu.querySelectorAll('button:not(:disabled):not([data-key]):not([data-shift]), input:is([type="range"], #nickname):not(:disabled)')]
     .filter(button => button.getClientRects().length);
   const current = options.indexOf(focused);
   if (pad.move && options.length) {
@@ -1160,10 +1217,7 @@ function updateLap(dt) {
     timing = true;
     progress -= finishOffset;
   } else if (timing && progress >= lapSamples) {
-    if (!best || elapsed < best) {
-      best = elapsed;
-      try { localStorage.setItem(bestKey(), String(best)); } catch { /* Session-only record */ }
-    }
+    if (!online.connected) rememberBest(trackId, Math.round(elapsed * 1000));
     elapsed = 0;
     progress -= lapSamples;
     lap++;
@@ -1212,7 +1266,7 @@ function updateHud(input = neutralInput) {
   get('speed').textContent = String(Math.round(vehicle.speed * 3.6)).padStart(3, '0');
   get('gear').textContent = vehicle.gear < 0 ? 'R' : vehicle.gear === 0 || (transmission === 'auto' && vehicle.speed < .35) ? 'N' : vehicle.gear;
   get('time').textContent = timeFormat(elapsed);
-  get('best').textContent = best ? timeFormat(best) : '—';
+  get('best').textContent = bestMs ? timeFormat(bestMs / 1000) : '—';
   get('lap').textContent = String(lap).padStart(2, '0');
   get('accel').textContent = (vehicle.ax / 9.81).toFixed(2);
   get('lateral').textContent = (Math.abs(vehicle.ay) / 9.81).toFixed(2);
@@ -1345,7 +1399,7 @@ function frame(now) {
   audio.update(vehicle, running);
   view?.draw(vehicle, cockpit, running && vehicle.braking, dt,
     running || online.connected || now < lookSettlesUntil,
-    online.peers, cameraLook);
+    online.peers, cameraLook, nickname || (online.connected ? driverName('', online.id) : ''), online.lobby?.names);
   if ((hudWait -= dt) <= 0) {
     hudWait = .06;
     updateHud(running ? input : neutralInput);

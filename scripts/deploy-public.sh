@@ -64,7 +64,7 @@ fi
 deployed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 tmux new-session -d -s "$session" -c "$release" \
   env "HOST=$host" "PORT=$port" "APEX_BUILD=$commit" "APEX_DEPLOYED_AT=$deployed_at" \
-  "APEX_DEPLOY_HISTORY=$history" "$node_bin" server.js 8>&-
+  "APEX_DEPLOY_HISTORY=$history" "APEX_RECORDS_PATH=$releases/track-records.json" "$node_bin" server.js 8>&-
 
 for attempt in {1..12}; do
   if tmux has-session -t "=$session" 2>/dev/null &&

@@ -1,27 +1,18 @@
-import { finish, samples, wallDistance } from './course.js';
 import { gridSpawn } from './network-state.js';
-
-function crossesForward(from, to, gate) {
-  const before = (from.x - gate.x) * gate.nz - (from.z - gate.z) * gate.nx;
-  const after = (to.x - gate.x) * gate.nz - (to.z - gate.z) * gate.nx;
-  if (before >= 0 || after < 0) return false;
-  const fraction = -before / (after - before);
-  const x = from.x + (to.x - from.x) * fraction - gate.x;
-  const z = from.z + (to.z - from.z) * fraction - gate.z;
-  return Math.abs(x * gate.nx + z * gate.nz) <= wallDistance + 1;
-}
+import { crossingFraction, lapGates } from './lap-timer.js';
 
 export class RaceResults {
   constructor(startsAt) {
     this.startsAt = startsAt;
-    this.gates = Array.from({ length: 9 }, (_, i) => samples[(finish.index + Math.round(i * samples.length / 8)) % samples.length]);
+    this.gates = lapGates(8);
+    this.gates.push(this.gates[0]);
     this.racers = new Map();
     this.entries = [];
   }
 
-  add({ id, slot }, bot = false) {
-    const spawn = gridSpawn(slot);
-    this.racers.set(id, { bot, spawn, previous: spawn, nextGate: 0 });
+  add(driver, bot = false) {
+    const spawn = gridSpawn(driver.slot);
+    this.racers.set(driver.id, { driver, bot, spawn, previous: spawn, nextGate: 0 });
   }
 
   remove(id) {
@@ -37,12 +28,12 @@ export class RaceResults {
     }
     racer.revision = revision;
     const position = { x, z };
-    const crossed = now >= this.startsAt && crossesForward(racer.previous, position, this.gates[racer.nextGate]);
+    const crossed = now >= this.startsAt && crossingFraction(racer.previous, position, this.gates[racer.nextGate]) !== null;
     racer.previous = position;
     if (!crossed) return false;
     racer.nextGate++;
     if (racer.nextGate < this.gates.length) return false;
-    this.entries.push({ id, bot: racer.bot, elapsedMs: Math.round(now - this.startsAt) });
+    this.entries.push({ id, name: racer.driver.name, bot: racer.bot, elapsedMs: Math.round(now - this.startsAt) });
     return true;
   }
 }

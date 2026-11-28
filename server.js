@@ -10,6 +10,9 @@ import { selectTrack, trackId, tracks } from './src/course.js';
 import { drivingMode, modes, selectMode } from './src/arcade.js';
 import { Rival, difficultyOptions } from './src/rival.js';
 import { RaceResults } from './src/race-results.js';
+import { LapTimer } from './src/lap-timer.js';
+import { TrackRecords } from './src/track-records.js';
+import { driverName, normalizeNickname } from './src/nickname.js';
 import { gridSpawn, playerLimit, protocolVersion, raceCountdownMs, validVehicleState, vehicleState } from './src/network-state.js';
 
 const webRoot = fileURLToPath(new URL('./dist/', import.meta.url));
@@ -25,6 +28,8 @@ const commitPattern = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const build = process.env.APEX_BUILD ?? null;
 const deployedAt = Number.isFinite(Date.parse(process.env.APEX_DEPLOYED_AT)) ? process.env.APEX_DEPLOYED_AT : null;
 const historyPath = process.env.APEX_DEPLOY_HISTORY;
+const records = new TrackRecords(process.env.APEX_RECORDS_PATH ?? fileURLToPath(new URL('./.apex-track-records.json', import.meta.url)));
+await records.load();
 
 async function deploymentHistory() {
   const history = historyPath ? await readFile(historyPath, 'utf8').catch(() => '') : '';
@@ -103,6 +108,8 @@ function lobbyState() {
     type: 'lobby', track: trackId, mode: drivingMode, rulesRevision, startsAt: race?.startsAt ?? null,
     serverTime: performance.now(), maxBots, finishOrder,
     players: [...players.keys()],
+    names: Object.fromEntries([...players.values()].map(peer => [peer.id, driverName(peer.name, peer.id)])),
+    trackRecords: records.entries,
     bots: [...bots.values()].map(({ id, car, difficulty }) => ({ id, car, difficulty })),
   };
 }
@@ -123,6 +130,7 @@ function resetGrid(deadline) {
   rulesRevision++;
   for (const peer of players.values()) {
     peer.pose = null;
+    peer.lapTimer = new LapTimer();
     race?.add(peer);
   }
   for (const bot of bots.values()) {
@@ -160,6 +168,17 @@ function changeLobby(message) {
   broadcastLobby();
 }
 
+function observeLap(peer, x, z, now) {
+  if (race?.startsAt > now) return false;
+  const elapsedMs = peer.lapTimer.observe(x, z, now);
+  if (!(elapsedMs > 0)) return false;
+  const lap = { type: 'lap', track: trackId, elapsedMs };
+  if (!send(peer.socket, lap) && elapsedMs < (peer.pendingLaps.get(trackId)?.elapsedMs ?? Infinity)) {
+    peer.pendingLaps.set(trackId, lap);
+  }
+  return records.record(trackId, driverName(peer.name, peer.id), elapsedMs);
+}
+
 server.on('upgrade', (request, socket, head) => {
   if (request.url !== '/ws') {
     socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
@@ -178,6 +197,7 @@ wsServer.on('connection', socket => {
   }
   const peer = {
     socket, slot, id: nextId++, visible: true, pose: null, poseAck: 0,
+    name: '', lapTimer: new LapTimer(), pendingLaps: new Map(),
     pendingSnapshots: [], lastPong: performance.now(), snapshotsSkipped: 0, windowStart: performance.now(), count: 0,
   };
   players.set(peer.id, peer);
@@ -223,12 +243,20 @@ wsServer.on('connection', socket => {
       }
     } else if (message.type === 'lobby') {
       changeLobby(message);
+    } else if (message.type === 'nickname' && typeof message.nickname === 'string') {
+      const name = normalizeNickname(message.nickname);
+      if (name !== peer.name) {
+        peer.name = name;
+        broadcastLobby();
+      }
     } else if (message.type === 'ack') {
       if (Number.isSafeInteger(message.sequence)) {
         peer.pendingSnapshots = peer.pendingSnapshots.filter(sequence => sequence > message.sequence);
       }
     } else if (message.type === 'presence') {
-      peer.visible = message.visible === true;
+      const visible = message.visible === true;
+      if (peer.visible !== visible) peer.lapTimer.reset();
+      peer.visible = visible;
       diagnostics.event('visibility', { player: peer.id, visible: peer.visible });
       peer.pendingSnapshots.length = 0;
     } else if (message.type === 'pose') {
@@ -239,13 +267,15 @@ wsServer.on('connection', socket => {
           !Number.isSafeInteger(revision) || revision < (peer.pose?.revision ?? 1) || !validVehicleState(state)) return;
       const car = index(message.car, cars);
       if (revision !== peer.pose?.revision) {
+        peer.lapTimer.reset();
         diagnostics.event('spawn', { player: peer.id, revision, car, track: trackId, mode: drivingMode });
       }
       const { motion, velocity, gear, braking, wheels } = state;
       peer.pose = { id: peer.id, slot, revision, car, tire: index(message.tire, compounds),
         front: clamp(message.front, -.15, .15), rear: clamp(message.rear, -.15, .15), poseTime: now,
         motion, velocity, gear, braking, wheels };
-      if (race?.observe(peer.id, motion[0], motion[1], revision, now)) broadcastLobby();
+      const finished = race?.observe(peer.id, motion[0], motion[1], revision, now);
+      if (observeLap(peer, motion[0], motion[1], now) || finished) broadcastLobby();
     }
   });
 });
@@ -285,6 +315,10 @@ const simulation = setInterval(() => {
   const snapshot = JSON.stringify({ type: 'state', sequence, rulesRevision, time: now, players: state });
   for (const peer of players.values()) {
     if (peer.lobbyPending) peer.lobbyPending = !send(peer.socket, lobbyState());
+    for (const [track, lap] of peer.pendingLaps) {
+      if (!send(peer.socket, lap)) break;
+      peer.pendingLaps.delete(track);
+    }
     if (!peer.visible) continue;
     const connection = {
       poseAck: peer.poseAck,

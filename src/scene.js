@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { barrierDistance, course, elevation, finish, nearest, roadHalfWidth, runoffWidth, samples, start, lapLength, trackBounds, trackId, tracks } from './course.js';
+import { driverName } from './nickname.js';
 
 const asphaltColor = 0x4b4b49;
 const ink = 0x1d2021;
@@ -574,7 +575,7 @@ function carShadow(scene) {
   return object;
 }
 
-export function createView(canvas) {
+export function createView(canvas, labels) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   const maxScale = Math.min(1.4, window.devicePixelRatio);
   let scale = maxScale;
@@ -616,11 +617,36 @@ export function createView(canvas) {
   const peerModels = new Map();
   const desired = new T.Vector3();
   const target = new T.Vector3();
+  const labelPosition = new T.Vector3();
+  const ownLabel = createLabel();
   let model;
   let snap = true;
   let lastW;
   let lastH;
   let lastBrake;
+
+  function createLabel() {
+    const label = document.createElement('bdi');
+    label.className = 'driver-label';
+    label.hidden = true;
+    labels.append(label);
+    return label;
+  }
+
+  function positionLabel(label, name, model, height, width, viewportHeight) {
+    const { x, y, z } = model.car.position;
+    labelPosition.set(x, y + height + .48, z);
+    if (!name || labelPosition.distanceToSquared(camera.position) > 120 ** 2) {
+      label.hidden = true;
+      return;
+    }
+    labelPosition.project(camera);
+    const { x: horizontal, y: vertical, z: depth } = labelPosition;
+    label.hidden = Math.abs(horizontal) > 1 || Math.abs(vertical) > 1 || Math.abs(depth) > 1;
+    if (label.hidden) return;
+    if (label.textContent !== name) label.textContent = name;
+    label.style.transform = `translate3d(${(horizontal + 1) * width / 2}px, ${(1 - vertical) * viewportHeight / 2}px, 0) translate(-50%, -100%)`;
+  }
 
   function replaceModel(previous, vehicle) {
     if (previous) {
@@ -664,7 +690,7 @@ export function createView(canvas) {
     shadow.rotation.z = -vehicle.heading;
   }
 
-  function draw(vehicle, cockpit, braking, dt, active, peers, look) {
+  function draw(vehicle, cockpit, braking, dt, active, peers, look, nickname, names) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     let resized = width !== lastW || height !== lastH;
@@ -695,13 +721,15 @@ export function createView(canvas) {
       if (peers.get(id)?.vehicle === entry.vehicle) continue;
       replaceModel(entry.model, null);
       scene.remove(entry.shadow);
+      entry.label?.remove();
       peerModels.delete(id);
     }
     for (const [id, peer] of peers) {
       if (!peerModels.has(id)) {
         const peerShadow = shadow.clone();
         scene.add(peerShadow);
-        peerModels.set(id, { vehicle: peer.vehicle, model: replaceModel(null, peer.vehicle), shadow: peerShadow });
+        peerModels.set(id, { vehicle: peer.vehicle, model: replaceModel(null, peer.vehicle), shadow: peerShadow,
+          label: peer.bot ? null : createLabel() });
       }
       const entry = peerModels.get(id);
       positionModel(entry.model, peer.vehicle, peer.vehicle.braking, entry.shadow);
@@ -724,6 +752,10 @@ export function createView(canvas) {
     snap = false;
     skybox.position.copy(camera.position);
     renderer.render(scene, camera);
+    positionLabel(ownLabel, cockpit ? '' : nickname, model, vehicle.spec.height, width, height);
+    for (const [id, entry] of peerModels) {
+      if (entry.label) positionLabel(entry.label, driverName(names?.[id], id), entry.model, entry.vehicle.spec.height, width, height);
+    }
   }
 
   return { setCar, draw, setTrack: () => { rebuildCircuit(); snap = true; }, snap: () => { snap = true; } };

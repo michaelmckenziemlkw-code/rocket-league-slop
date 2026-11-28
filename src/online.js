@@ -29,9 +29,10 @@ function record(frames, time, state) {
 }
 
 export class OnlineSession {
-  constructor(onStatus, autoReconnect = false, onLobby = () => {}) {
+  constructor(onStatus, autoReconnect = false, onLobby = () => {}, onLap = () => {}) {
     this.onStatus = onStatus;
     this.onLobby = onLobby;
+    this.onLap = onLap;
     this.autoReconnect = autoReconnect;
     this.retries = 0;
     this.visible = !document.hidden;
@@ -105,6 +106,8 @@ export class OnlineSession {
           this.lobby = message;
           this.lobbyArrival = performance.now();
           this.onLobby(message);
+        } else if (message.type === 'lap' && this.connected) {
+          this.onLap(message.track, message.elapsedMs);
         } else if (message.type === 'probe' && this.diagnostics && this.probe?.id === message.id) {
           const now = performance.now();
           this.diagnostics.rtt = Math.round(now - this.probe.sent);
