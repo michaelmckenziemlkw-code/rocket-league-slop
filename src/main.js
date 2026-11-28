@@ -9,6 +9,7 @@ import expandIcon from 'lucide/icons/maximize.svg?raw';
 import rotateIcon from 'lucide/icons/rotate-ccw.svg?raw';
 import pauseIcon from 'lucide/icons/pause.svg?raw';
 import playIcon from 'lucide/icons/play.svg?raw';
+import settingsIcon from 'lucide/icons/settings.svg?raw';
 import mapPinIcon from 'lucide/icons/map-pin.svg?raw';
 import arrowIcon from 'lucide/icons/arrow-up-right.svg?raw';
 import gaugeIcon from 'lucide/icons/gauge.svg?raw';
@@ -82,6 +83,7 @@ app.innerHTML = `
             <button type="button" id="camera" title="Сменить камеру (C)" aria-label="Сменить камеру">${icon(videoIcon)} <span>СЗАДИ</span></button>
             <button type="button" id="restart" title="Перезапуск (R)" aria-label="Перезапуск">${icon(rotateIcon)}</button>
             <button type="button" id="sound" title="Звук" aria-label="Звук" aria-pressed="true">${icon(volumeIcon)}</button>
+            <button type="button" id="settings-open" title="Настройки заезда" aria-label="Настройки заезда" aria-haspopup="dialog" aria-controls="settings-dialog">${icon(settingsIcon)}</button>
             <button type="button" id="fullscreen" title="Полноэкранный режим" aria-label="Полноэкранный режим">${icon(expandIcon)}</button>
           </div>
         </div>
@@ -109,6 +111,68 @@ app.innerHTML = `
           <div><button type="button" data-key="ArrowLeft" aria-label="Влево">${icon(leftIcon)}</button><button type="button" data-key="ArrowRight" aria-label="Вправо">${icon(rightIcon)}</button></div>
           <div><button type="button" data-key="ArrowDown">ТОРМОЗ</button><button type="button" data-key="ArrowUp">ГАЗ</button></div>
         </div>
+        <dialog id="settings-dialog" class="game-dialog" aria-labelledby="settings-title">
+          <header class="game-dialog-header">
+            <h2 id="settings-title">Настройки заезда</h2>
+            <button type="button" class="small-toggle" id="settings-close" autofocus>Закрыть</button>
+          </header>
+          <section class="race-settings" id="race-config">
+            <div>
+              <div class="subheading"><h3>ТРАССА</h3></div>
+              <div class="tire-options">${Object.entries(tracks).map(([id, track]) =>
+                `<button type="button" data-course="${id}" aria-pressed="${id === trackId}">${track.title}</button>`).join('')}</div>
+            </div>
+            <div>
+              <div class="subheading"><h3>РЕЖИМ</h3></div>
+              <div class="tire-options">${Object.entries(modes).map(([id, label]) =>
+                `<button type="button" data-rules="${id}" aria-pressed="${id === drivingMode}">${label}</button>`).join('')}</div>
+            </div>
+            <div>
+              <div class="subheading"><h3>КОРОБКА ПЕРЕДАЧ</h3></div>
+              <div class="tire-options" aria-label="Коробка передач">
+                <button type="button" data-mode="auto" aria-pressed="true">Автомат</button>
+                <button type="button" data-mode="manual" aria-pressed="false">Ручная</button>
+              </div>
+            </div>
+            <div>
+              <div class="subheading"><h3>СОПЕРНИК В ОДИНОЧНОМ ЗАЕЗДЕ</h3></div>
+              <div class="difficulty-options" aria-label="Сложность соперника">${Object.entries(difficultyOptions).map(([value, label]) =>
+                `<button type="button" data-difficulty="${value}" aria-pressed="${value === 'off'}">${label}</button>`).join('')}</div>
+            </div>
+            <div>
+              <div class="subheading"><h3>ШИРИНА КОЛЕИ</h3></div>
+              <div class="axle-controls">${[['front', 'Передняя'], ['rear', 'Задняя']].map(([axle, label]) => `
+                <div class="axle-row"><span>${label}</span><button type="button" data-track="${axle}" data-direction="-1" aria-label="${label} колея: сузить">−</button>
+                <output id="${axle}-track">—</output><button type="button" data-track="${axle}" data-direction="1" aria-label="${label} колея: расширить">+</button></div>`).join('')}
+              </div>
+            </div>
+            <div>
+              <div class="subheading"><h3>СТАБИЛИЗАЦИЯ РУЛЯ</h3></div>
+              <button type="button" class="small-toggle" id="stability" aria-pressed="true" aria-label="Стабилизация">Вкл.</button>
+              <div class="subheading look-setting"><h3>ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ</h3></div>
+              <div class="sensitivity">
+                <button type="button" data-look="-1" aria-label="Уменьшить чувствительность камеры">−</button>
+                <output id="look-speed">1,0×</output>
+                <button type="button" data-look="1" aria-label="Увеличить чувствительность камеры">+</button>
+              </div>
+            </div>
+            <div class="binding-area">
+              <div class="steering-settings">
+                <div class="subheading"><h3>РУЛЬ ГЕЙМПАДА</h3></div>
+                <div class="steering-options">${[['curve', 'Кривая руля', .05], ['deadZone', 'Мёртвая зона', .02]].map(([key, label, step]) =>
+                  `<div class="axle-row"><span>${label}</span><button type="button" class="small-toggle" data-steering="${key}" data-step="${-step}" aria-label="${label}: уменьшить">−</button>
+                    <output id="steering-${key}">—</output><button type="button" class="small-toggle" data-steering="${key}" data-step="${step}" aria-label="${label}: увеличить">+</button></div>`).join('')}</div>
+              </div>
+              <p class="stunt-hint" id="stunt-hint" hidden></p>
+              <button class="small-toggle" type="button" id="bindings-open" aria-expanded="false">Настроить управление</button>
+              <div id="bindings-panel" hidden>
+                <div class="binding-head"><span>ДЕЙСТВИЕ</span><span>КЛАВИАТУРА</span><span>ГЕЙМПАД</span></div>
+                <div id="binding-list"></div>
+                <button class="small-toggle" type="button" id="bindings-reset">Сбросить управление режима</button>
+              </div>
+            </div>
+          </section>
+        </dialog>
       </div>
       <div class="telemetry">
         <div class="telemetry-label">${icon(gaugeIcon)} <span>ТЕЛЕМЕТРИЯ</span></div>
@@ -116,62 +180,6 @@ app.innerHTML = `
         <div class="reading"><span>БОКОВАЯ</span><strong><b id="lateral">0.00</b> <small>G</small></strong></div>
         <div class="reading tires-live"><span>НАГРУЗКА КОЛЁС</span><div id="loads">${['ПЛ', 'ПП', 'ЗЛ', 'ЗП'].map(label => `<div><span>${label}</span><i><b></b></i></div>`).join('')}</div></div>
       </div>
-      <section class="race-settings" id="race-config" aria-label="Настройки заезда">
-        <div>
-          <div class="subheading"><h3>ТРАССА</h3></div>
-          <div class="tire-options">${Object.entries(tracks).map(([id, track]) =>
-            `<button type="button" data-course="${id}" aria-pressed="${id === trackId}">${track.title}</button>`).join('')}</div>
-        </div>
-        <div>
-          <div class="subheading"><h3>РЕЖИМ</h3></div>
-          <div class="tire-options">${Object.entries(modes).map(([id, label]) =>
-            `<button type="button" data-rules="${id}" aria-pressed="${id === drivingMode}">${label}</button>`).join('')}</div>
-        </div>
-        <div>
-          <div class="subheading"><h3>КОРОБКА ПЕРЕДАЧ</h3></div>
-          <div class="tire-options" aria-label="Коробка передач">
-            <button type="button" data-mode="auto" aria-pressed="true">Автомат</button>
-            <button type="button" data-mode="manual" aria-pressed="false">Ручная</button>
-          </div>
-        </div>
-        <div>
-          <div class="subheading"><h3>СОПЕРНИК В ОДИНОЧНОМ ЗАЕЗДЕ</h3></div>
-          <div class="difficulty-options" aria-label="Сложность соперника">${Object.entries(difficultyOptions).map(([value, label]) =>
-            `<button type="button" data-difficulty="${value}" aria-pressed="${value === 'off'}">${label}</button>`).join('')}</div>
-        </div>
-        <div>
-          <div class="subheading"><h3>ШИРИНА КОЛЕИ</h3></div>
-          <div class="axle-controls">${[['front', 'Передняя'], ['rear', 'Задняя']].map(([axle, label]) => `
-            <div class="axle-row"><span>${label}</span><button type="button" data-track="${axle}" data-direction="-1" aria-label="${label} колея: сузить">−</button>
-            <output id="${axle}-track">—</output><button type="button" data-track="${axle}" data-direction="1" aria-label="${label} колея: расширить">+</button></div>`).join('')}
-          </div>
-        </div>
-        <div>
-          <div class="subheading"><h3>СТАБИЛИЗАЦИЯ РУЛЯ</h3></div>
-          <button type="button" class="small-toggle" id="stability" aria-pressed="true" aria-label="Стабилизация">Вкл.</button>
-          <div class="subheading look-setting"><h3>ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ</h3></div>
-          <div class="sensitivity">
-            <button type="button" data-look="-1" aria-label="Уменьшить чувствительность камеры">−</button>
-            <output id="look-speed">1,0×</output>
-            <button type="button" data-look="1" aria-label="Увеличить чувствительность камеры">+</button>
-          </div>
-        </div>
-        <div class="binding-area">
-          <div class="steering-settings">
-            <div class="subheading"><h3>РУЛЬ ГЕЙМПАДА</h3></div>
-            <div class="steering-options">${[['curve', 'Кривая руля', .05], ['deadZone', 'Мёртвая зона', .02]].map(([key, label, step]) =>
-              `<div class="axle-row"><span>${label}</span><button type="button" class="small-toggle" data-steering="${key}" data-step="${-step}" aria-label="${label}: уменьшить">−</button>
-                <output id="steering-${key}">—</output><button type="button" class="small-toggle" data-steering="${key}" data-step="${step}" aria-label="${label}: увеличить">+</button></div>`).join('')}</div>
-          </div>
-          <p class="stunt-hint" id="stunt-hint" hidden></p>
-          <button class="small-toggle" type="button" id="bindings-open" aria-expanded="false">Настроить управление</button>
-          <div id="bindings-panel" hidden>
-            <div class="binding-head"><span>ДЕЙСТВИЕ</span><span>КЛАВИАТУРА</span><span>ГЕЙМПАД</span></div>
-            <div id="binding-list"></div>
-            <button class="small-toggle" type="button" id="bindings-reset">Сбросить управление режима</button>
-          </div>
-        </div>
-      </section>
       <section class="online-settings" aria-label="Сетевая игра">
         <div class="subheading"><h3>СЕТЕВАЯ ИГРА</h3><span id="net-status" role="status">${autoOnline ? 'Подключение…' : 'Одиночный режим'}</span></div>
         <form class="network-form" id="net-form" ${autoOnline ? 'hidden' : ''}>
@@ -240,8 +248,8 @@ app.innerHTML = `
     ${icon(gamepadIcon)} <b>ГЕЙМПАД</b><span>Левый стик — руль · Правый — обзор (нажать для сброса) · RT/LT — газ/тормоз · A — ручник · X — камера · Y — рестарт · LB/RB — передачи · B/Menu — пауза · View — гараж · Крестовина и A — меню</span>
   </div>
 </main>
-<dialog id="bot-dialog" class="bot-dialog" aria-labelledby="bot-title">
-  <header class="bot-dialog-header">
+<dialog id="bot-dialog" class="game-dialog bot-dialog" aria-labelledby="bot-title">
+  <header class="game-dialog-header">
     <h2 id="bot-title">Управление ботами</h2>
     <button type="button" class="small-toggle" id="bot-close" autofocus>Закрыть</button>
   </header>
@@ -274,6 +282,7 @@ const rpmBars = [...get('rpm').children];
 const loadBars = [...get('loads').children];
 const carButtons = [...document.querySelectorAll('[data-car]')];
 const tireButtons = [...document.querySelectorAll('[data-tire]')];
+const settingsDialog = get('settings-dialog');
 const botDialog = get('bot-dialog');
 const keys = new Set();
 const audio = new RaceAudio();
@@ -361,7 +370,12 @@ function updateMode(next) {
   startButton.innerHTML = `${icon(action[0])} <span>${action[1]}</span> ${icon(arrowIcon)}`;
   viewport.dataset.mode = mode;
   message.hidden = mode === 'ready' || mode === 'running';
-  if (mode === 'paused') message.innerHTML = '<strong>ПАУЗА</strong><div class="pause-actions"><button type="button" data-pause="resume">Продолжить</button><button type="button" data-pause="settings">Настройки</button></div>';
+  if (mode === 'paused') {
+    message.innerHTML = `<strong>ПАУЗА</strong><div class="pause-actions">
+      <button type="button" data-pause="resume">Продолжить</button>
+      <button type="button" data-pause="settings" aria-haspopup="dialog" aria-controls="settings-dialog">Настройки</button>
+    </div>`;
+  }
   if (mode === 'countdown') {
     lastCount = -1;
     refreshCountdown();
@@ -384,7 +398,9 @@ function reset(next = 'ready') {
   lap = 1;
   notice = 0;
   countdown = 2.8;
-  updateMode(online.connected && autoOnline ? 'running' : next);
+  const nextMode = online.connected && autoOnline ? 'running' : next;
+  if (settingsDialog.open && mode === 'paused') pausedFrom = nextMode === 'ready' ? 'countdown' : nextMode;
+  else updateMode(nextMode);
 }
 
 function updateTrackLabels() {
@@ -523,14 +539,25 @@ for (const button of botDialog.querySelectorAll('[data-bot-car], [data-bot-level
 get('bot-add').addEventListener('click', () => online.send('lobby', {
   action: 'add-bot', car: botCar, difficulty: botLevel,
 }));
-message.addEventListener('click', async event => {
-  const action = event.target.closest('[data-pause]')?.dataset.pause;
-  if (action === 'resume') togglePause();
-  if (action === 'settings') {
-    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
-    viewport.classList.remove('expanded');
-    get('race-config').scrollIntoView({ block: 'start' });
-    get('race-config').querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+function openSettings(trigger) {
+  if (mode === 'running' || mode === 'countdown') togglePause();
+  keys.clear();
+  touchKeys.clear();
+  trigger.focus({ preventScroll: true });
+  settingsDialog.showModal();
+}
+
+message.addEventListener('click', event => {
+  const button = event.target.closest('[data-pause]');
+  if (button?.dataset.pause === 'resume') togglePause();
+  if (button?.dataset.pause === 'settings') openSettings(button);
+});
+get('settings-open').addEventListener('click', event => openSettings(event.currentTarget));
+get('settings-close').addEventListener('click', () => settingsDialog.close());
+settingsDialog.addEventListener('close', () => {
+  if (bindingEdit) {
+    bindingEdit = null;
+    refreshBindings();
   }
 });
 
@@ -599,6 +626,7 @@ function togglePause() {
   else if (mode === 'countdown' || mode === 'running') {
     pausedFrom = mode;
     updateMode('paused');
+    message.querySelector('[data-pause="resume"]').focus({ preventScroll: true });
   }
 }
 
@@ -773,6 +801,7 @@ window.addEventListener('keydown', event => {
     if (!event.repeat) finishBinding(event.code === 'Escape' ? null : event.code);
     return;
   }
+  if (settingsDialog.open) return;
   if (event.metaKey || event.ctrlKey || event.altKey || event.target instanceof HTMLInputElement) return;
   const { code } = event;
   if (code === 'F8') {
@@ -823,16 +852,17 @@ document.querySelectorAll('[data-key]').forEach(button => {
 function controllerInput(now) {
   const pad = gamepad.poll(now, bindings.steering.deadZone);
   get('pad-info').hidden = !pad.connected;
-  app.classList.toggle('gamepad-navigation', pad.connected && (botDialog.open || mode === 'ready' || mode === 'paused'));
+  const modal = botDialog.open ? botDialog : settingsDialog.open ? settingsDialog : null;
+  app.classList.toggle('gamepad-navigation', pad.connected && (modal || mode === 'ready' || mode === 'paused'));
   if (!pad.connected) return pad;
   const pressed = pad.pressed;
-  if (botDialog.open) {
-    if (pressed('b') || pressed('start')) botDialog.close();
-    else navigateButtons(botDialog, pad, get('bot-close'));
-    return { ...pad, values: {} };
-  }
   if (bindingEdit) {
     if (bindingEdit.device === 'pad' && pad.captured) finishBinding(pad.captured);
+    return { ...pad, values: {} };
+  }
+  if (modal) {
+    if (pressed('b') || pressed('start')) modal.close();
+    else navigateButtons(modal, pad, modal.querySelector('[autofocus]'));
     return { ...pad, values: {} };
   }
   if (bindings.padPressed('recenter', pad)) recenterCamera();
@@ -881,7 +911,7 @@ function navigateButtons(menu, pad, fallback) {
 }
 
 function readInputs(pad) {
-  if (botDialog.open) return neutralInput;
+  if (settingsDialog.open || botDialog.open) return neutralInput;
   const key = action => bindings.keyActive(action, keys);
   const padValue = action => bindings.padValue(action, pad);
   const value = action => Math.max(Number(key(action)), padValue(action));
