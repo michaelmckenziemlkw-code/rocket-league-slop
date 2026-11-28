@@ -3,6 +3,7 @@ import { applyVehicleState, gridSpawn, motionFields, protocolVersion } from './n
 import { SnapshotTimeline } from './snapshot-timeline.js';
 import { LocalPrediction, physicsStateLength } from './prediction.js';
 import { drawRemote, PoseSmoothing } from './network-smoothing.js';
+import { ClientDiagnostics } from './client-diagnostics.js';
 
 function websocketUrl(address) {
   const entered = address.trim();
@@ -35,6 +36,9 @@ export class OnlineSession {
     this.visible = !document.hidden;
     this.timeline = new SnapshotTimeline();
     this.prediction = new LocalPrediction();
+    this.diagnostics = new ClientDiagnostics();
+    this.probeId = 0;
+    this.reportId = 0;
     this.peers = new Map();
     this.id = null;
     this.revision = 0;
@@ -56,6 +60,8 @@ export class OnlineSession {
       return;
     }
     this.socket = socket;
+    this.diagnostics.event('connect-attempt', { retry: retrying });
+    this.probe = null;
     this.closeMessage = '';
     this.connectedAt = 0;
     this.onStatus('connecting');
@@ -64,6 +70,7 @@ export class OnlineSession {
       socket.close();
     }, 7000);
 
+    socket.addEventListener('error', () => this.diagnostics.event('websocket-error'));
     socket.addEventListener('message', event => {
       if (socket !== this.socket) return;
       try {
@@ -78,6 +85,7 @@ export class OnlineSession {
             return;
           }
           clearTimeout(this.timeout);
+          this.diagnostics.join(message);
           this.id = message.id;
           this.slot = message.slot;
           this.limit = message.limit;
@@ -89,13 +97,29 @@ export class OnlineSession {
         } else if (message.type === 'lobby' && this.connected) {
           this.lobby = message;
           this.onLobby(message);
+        } else if (message.type === 'probe' && this.probe?.id === message.id) {
+          const now = performance.now();
+          this.diagnostics.rtt = Math.round(now - this.probe.sent);
+          if (this.diagnostics.rtt >= 150) this.diagnostics.event('slow-probe', {
+            rttMs: this.diagnostics.rtt, serverMs: message.serverMs, serverAt: message.at,
+          });
+          this.probe = null;
+        } else if (message.type === 'server-sample' && message.sample) {
+          const rows = this.diagnostics.serverSamples;
+          rows.push({ boot: this.diagnostics.boot, ...message.sample });
+          if (rows.length > 600) rows.shift();
+        } else if (message.type === 'diagnostics' && this.reportRequest?.id === message.id) {
+          this.diagnostics.retain(message.report);
+          this.reportRequest.finish(true);
         } else if (message.type === 'state' && this.connected) {
           if (!Number.isSafeInteger(message.sequence) || !Number.isFinite(message.time)) {
             throw new Error('Invalid snapshot timestamp');
           }
           this.send('ack', { sequence: message.sequence });
           if (this.visible) {
-            this.timeline.receive(message.time, performance.now());
+            const arrival = performance.now();
+            this.diagnostics.received(message, arrival);
+            this.timeline.receive(message.time, arrival);
             this.receive(message.players, message.time);
           }
         }
@@ -110,6 +134,8 @@ export class OnlineSession {
       const wasConnected = this.connected;
       const transient = !this.closeMessage && [1006, 1011, 1012, 1013].includes(event.code);
       if (wasConnected && performance.now() - this.connectedAt > 30000) this.retries = 0;
+      this.diagnostics.event('websocket-close', { code: event.code, clean: event.wasClean, transient, wasConnected });
+      this.reportRequest?.finish(false);
       this.closeMessage ||= event.reason || (wasConnected ? 'Связь с сервером потеряна' : 'Не удалось подключиться');
       this.socket = null;
       this.id = null;
@@ -135,6 +161,8 @@ export class OnlineSession {
   setVisibility(visible) {
     if (this.visible === visible) return;
     this.visible = visible;
+    this.diagnostics.event('visibility', { visible });
+    this.diagnostics.snapshot = null;
     this.timeline.reset();
     this.prediction.suspend();
     for (const peer of this.peers.values()) {
@@ -214,7 +242,40 @@ export class OnlineSession {
   flush(now) {
     if (!this.visible || this.socket?.bufferedAmount > 16384 || now - this.lastSent < 32) return;
     this.lastSent = now;
-    this.prediction.flush((first, steps) => this.send('input', { first, steps }));
+    const skipped = this.prediction.flush((first, steps) => this.send('input', { first, steps }));
+    if (skipped) this.diagnostics.event('local-input-skipped', { skipped, sent: this.prediction.sent });
+  }
+
+  sampleDiagnostics(now, frameMs, context) {
+    if (this.connected && now - (this.lastProbe ?? -Infinity) >= 1000) {
+      if (this.probe) this.diagnostics.event('probe-timeout', { ageMs: Math.round(now - this.probe.sent) });
+      const id = ++this.probeId;
+      if (this.send('probe', { id })) this.probe = { id, sent: now };
+      this.lastProbe = now;
+    }
+    this.diagnostics.frame(now, frameMs, {
+      connected: this.connected, readyState: this.socket?.readyState ?? null, bufferedBytes: this.socket?.bufferedAmount ?? 0,
+      pending: this.prediction.history.length, inputAck: this.prediction.acknowledged,
+      sent: this.prediction.sent, generated: this.prediction.sequence,
+      interpolatorDelayMs: Math.round(this.timeline.delay), ...context,
+    });
+  }
+
+  async exportDiagnostics() {
+    let included = false;
+    if (this.connected && !this.reportRequest) {
+      const id = ++this.reportId;
+      included = await new Promise(resolve => {
+        const timer = setTimeout(() => this.reportRequest?.finish(false), 2200);
+        this.reportRequest = { id, finish: value => {
+          clearTimeout(timer);
+          this.reportRequest = null;
+          resolve(value);
+        } };
+        if (!this.send('diagnostics', { id })) this.reportRequest.finish(false);
+      });
+    }
+    return { included, report: this.diagnostics.export() };
   }
 
   interpolate(vehicle, now) {
@@ -224,7 +285,8 @@ export class OnlineSession {
     }
     if (!this.self || this.self === this.appliedSelf) return false;
     const spawned = this.waitingForSpawn;
-    this.prediction.reconcile(vehicle, this.self, spawned, now);
+    const result = this.prediction.reconcile(vehicle, this.self, spawned, now);
+    this.diagnostics.correction(result, this.self, this.prediction);
     this.appliedSelf = this.self;
     this.waitingForSpawn = false;
     return spawned;

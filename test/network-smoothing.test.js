@@ -69,3 +69,22 @@ test('local reconciliation immediately updates physics and smooths only the rend
   client.reconcile(car, snapshot(authoritative, 100).state, false, 1130);
   assert.equal(client.renderPose(car, 1130).z, car.z);
 });
+
+test('a medium correction eases during free driving and stays quick after an impact', () => {
+  const local = makeCar();
+  const server = makeCar();
+  const prediction = new LocalPrediction();
+  const oldZ = local.z;
+  server.z -= 5;
+  const first = { ...snapshot(server, 100).state, contactSerial: 0 };
+  assert.equal(prediction.reconcile(local, first, false, 1000).snap, false);
+  assert.ok(Math.abs(prediction.renderPose(local, 1000).z - oldZ) < .001);
+  assert.ok(Math.abs(prediction.renderPose(local, 1140).z - (oldZ - 2.5)) < .001);
+  assert.equal(prediction.renderPose(local, 1280).z, local.z);
+  server.z -= 5;
+  const hit = { ...snapshot(server, 200).state, contactSerial: 1 };
+  const result = prediction.reconcile(local, hit, false, 1300);
+  assert.equal(result.impact, true);
+  assert.equal(result.snap, true);
+  assert.equal(prediction.renderPose(local, 1300).z, local.z);
+});

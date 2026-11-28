@@ -26,14 +26,30 @@ const labels = { lx: 'Левый стик ↔', ly: 'Левый стик ↕', r
   left: 'D-pad ←', right: 'D-pad →', up: 'D-pad ↑', down: 'D-pad ↓' };
 const storageKey = 'apex-keys-v1';
 
-export function steeringCurve(value) {
-  return .65 * value + .35 * value ** 3;
+export const steeringDefaults = { curve: .60, deadZone: .16 };
+
+export function steeringCurve(value, curve = steeringDefaults.curve) {
+  return (1 - curve) * value + curve * value ** 3;
 }
 
 export class Bindings {
   constructor() {
     try { this.custom = JSON.parse(localStorage.getItem(storageKey)) ?? {}; }
     catch { this.custom = {}; }
+  }
+
+  get steering() {
+    return { ...steeringDefaults, ...this.custom[drivingMode]?.steering };
+  }
+
+  adjustSteering(key, step) {
+    const { curve, deadZone } = this.steering;
+    const value = key === 'curve' ? curve : deadZone;
+    const limit = key === 'curve' ? 1 : .35;
+    this.custom[drivingMode] ??= {};
+    this.custom[drivingMode].steering = { curve, deadZone,
+      [key]: Math.min(limit, Math.max(0, Math.round((value + step) * 100) / 100)) };
+    this.save();
   }
 
   get defaults() { return drivingMode === 'stunt' ? stunt : common; }

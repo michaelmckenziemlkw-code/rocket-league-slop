@@ -1,5 +1,5 @@
 const threshold = .16;
-const deadZone = value => Math.sign(value) * Math.max(0, Math.abs(value) - threshold) / (1 - threshold);
+const deadZone = (value, zone = threshold) => Math.sign(value) * Math.max(0, Math.abs(value) - zone) / (1 - zone);
 const buttonMap = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9, ls: 10, rs: 11, up: 12, down: 13, left: 14, right: 15 };
 
 export class GamepadInput {
@@ -11,7 +11,7 @@ export class GamepadInput {
     this.available = Boolean(navigator.getGamepads);
   }
 
-  poll(now) {
+  poll(now, steeringDeadZone) {
     let available = [];
     if (this.available) {
       try {
@@ -29,7 +29,7 @@ export class GamepadInput {
       values[name] = button?.value || Number(Boolean(button?.pressed));
       if (button?.pressed) held.add(name);
     }
-    const x = deadZone(pad?.axes[0] || 0);
+    const x = deadZone(pad?.axes[0] || 0, steeringDeadZone);
     const y = deadZone(pad?.axes[1] || 0);
     const rx = deadZone(pad?.axes[2] || 0);
     const ry = deadZone(pad?.axes[3] || 0);

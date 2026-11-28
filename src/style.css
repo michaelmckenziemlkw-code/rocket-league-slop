@@ -304,3 +304,9 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
 #peer-dots .bot-dot { fill: #d79cec; }
 
 .stunt-hint { margin: 0 0 9px; color: #b5a9a3; font-size: 12px; }
+
+.steering-settings { margin: 0 0 12px; }
+.steering-options { display: grid; gap: 5px; max-width: 410px; }
+.network-diag { padding-top: 11px; }
+.diagnostic-caption { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+.diagnostic-caption:empty { display: none; }

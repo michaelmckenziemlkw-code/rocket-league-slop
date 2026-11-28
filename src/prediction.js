@@ -4,7 +4,8 @@ import { PoseSmoothing, poseOf } from './network-smoothing.js';
 import { maxQueuedInputs } from './input-queue.js';
 
 const fields = ['vx', 'vz', 'yaw', 'steer', 'selectedGear', 'shiftTime', 'pitchRate', 'rollRate',
-  'airVy', 'airTime', 'airJumps', 'jumpLatch', 'flipTimer', 'flipPitch', 'flipRoll'];
+  'airVy', 'airTime', 'airJumps', 'jumpLatch', 'flipTimer', 'flipPitch', 'flipRoll',
+  'jumpHoldTime', 'jumpReleased', 'airRollRate', 'airPitchRate', 'airYawRate'];
 export const physicsStateLength = fields.length + 6;
 export const commandBatch = 16;
 export const maxPending = 240;
@@ -63,6 +64,7 @@ export class LocalPrediction {
   reset() {
     this.sequence = 0;
     this.acknowledged = 0;
+    this.lastContact = 0;
     this.history = [];
     this.sent = 0;
     this.smoothing.clear();
@@ -86,7 +88,9 @@ export class LocalPrediction {
     const pending = this.history.filter(entry => entry.sequence > this.sent);
     const batch = pending.length > maxQueuedInputs ? pending.slice(-commandBatch) : pending.slice(0, commandBatch);
     if (!batch.length || !send(batch[0].sequence, batch.map(entry => entry.wire))) return;
+    const skipped = Math.max(0, batch[0].sequence - this.sent - 1);
     this.sent = batch.at(-1).sequence;
+    return skipped;
   }
 
   reconcile(vehicle, state, spawned, now) {
@@ -97,11 +101,24 @@ export class LocalPrediction {
     const displayed = this.smoothing.poseAt(vehicle, now);
     restoreState(vehicle, state);
     for (const entry of this.history) stepCommand(vehicle, entry.command);
-    if (spawned) this.smoothing.clear();
-    else if (Math.hypot(old.x - vehicle.x, old.z - vehicle.z) > .001 ||
-        Math.abs(Math.sin((old.heading - vehicle.heading) / 2)) > .0005) {
-      this.smoothing.retarget(displayed, vehicle, now);
+    const hasImpactTelemetry = Number.isSafeInteger(state.contactSerial);
+    const impact = hasImpactTelemetry && state.contactSerial > this.lastContact;
+    if (hasImpactTelemetry) this.lastContact = state.contactSerial;
+    if (spawned) {
+      this.smoothing.clear();
+      return;
     }
+
+    const distance = Math.hypot(old.x - vehicle.x, old.z - vehicle.z);
+    const heading = old.heading - vehicle.heading;
+    const turn = Math.atan2(Math.sin(heading), Math.cos(heading));
+    if (distance <= .001 && Math.abs(turn) <= .001) return;
+    const visualDistance = Math.hypot(displayed.x - vehicle.x, displayed.z - vehicle.z);
+    const settle = hasImpactTelemetry && !impact && visualDistance > 2.5
+      ? { distanceLimit: 8, duration: 280 }
+      : undefined;
+    const snap = this.smoothing.retarget(displayed, vehicle, now, settle);
+    return { distance, turn, snap, impact };
   }
 
   renderPose(vehicle, now) {

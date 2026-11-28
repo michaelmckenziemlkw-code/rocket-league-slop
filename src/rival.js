@@ -61,8 +61,9 @@ export class Rival {
     const headingError = wrap(Math.atan2(dx, -dz) - v.heading);
     const targetAngle = Math.atan(v.spec.wheelbase * 2.8 * Math.sin(headingError) / Math.max(2, Math.hypot(dx, dz)));
     // The opponent plans a conservative angle from its path and cornering speed.
-    const corneringAngle = Math.min(maxSteerAngle, Math.atan(v.spec.wheelbase * 9.6 / Math.max(22, v.speed ** 2)));
-    const steer = Math.max(-1, Math.min(1, targetAngle / corneringAngle - v.yaw * .18)) * corneringAngle / maxSteerAngle;
+    const steeringLock = v.spec.steerLock ?? maxSteerAngle;
+    const corneringAngle = Math.min(steeringLock, Math.atan(v.spec.wheelbase * 9.6 / Math.max(22, v.speed ** 2)));
+    const steer = Math.max(-1, Math.min(1, targetAngle / corneringAngle - v.yaw * .18)) * corneringAngle / steeringLock;
     let speedLimit = trackId === 'spa' ? topSpeed * 1.48 : topSpeed;
     for (let i = 1; i < (trackId === 'spa' ? 65 : 30); i += 2) {
       const index = sampleAt(point.index + i).index;

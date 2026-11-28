@@ -1,6 +1,6 @@
 import { samples, start } from './course.js';
 
-export const protocolVersion = 4;
+export const protocolVersion = 5;
 export const playerLimit = 12;
 export const neutralInput = { throttle: 0, reverse: 0, steer: 0, handbrake: false };
 export const motionFields = ['x', 'z', 'heading', 'speed', 'rpm', 'ax', 'ay', 'bodyPitch', 'bodyRoll', 'throttle', 'airHeight', 'airPitch', 'airRoll', 'boost'];

@@ -16,7 +16,7 @@ export class PoseSmoothing {
 
   poseAt(vehicle, now) {
     if (!this.offset) return poseOf(vehicle);
-    const fraction = Math.max(0, 1 - (now - this.offset.time) / correctionMs);
+    const fraction = Math.max(0, 1 - (now - this.offset.time) / this.offset.duration);
     if (fraction === 0) this.clear();
     const { x, z, heading } = this.offset ?? { x: 0, z: 0, heading: 0 };
     return {
@@ -26,16 +26,17 @@ export class PoseSmoothing {
     };
   }
 
-  retarget(before, after, now) {
+  retarget(before, after, now, { distanceLimit = maxCorrectionDistance, duration = correctionMs } = {}) {
     const x = before.x - after.x;
     const z = before.z - after.z;
     const angle = before.heading - after.heading;
     const heading = Math.atan2(Math.sin(angle), Math.cos(angle));
-    if (Math.hypot(x, z) > maxCorrectionDistance || Math.abs(heading) > maxCorrectionTurn) {
+    if (Math.hypot(x, z) > distanceLimit || Math.abs(heading) > maxCorrectionTurn) {
       this.clear();
-      return;
+      return true;
     }
-    this.offset = { x, z, heading, time: now };
+    this.offset = { x, z, heading, time: now, duration };
+    return false;
   }
 }
 

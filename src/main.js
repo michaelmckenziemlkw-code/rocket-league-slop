@@ -154,12 +154,18 @@ app.innerHTML = `
           </div>
         </div>
         <div class="binding-area">
+          <div class="steering-settings">
+            <div class="subheading"><h3>РУЛЬ ГЕЙМПАДА</h3></div>
+            <div class="steering-options">${[['curve', 'Кривая руля', .05], ['deadZone', 'Мёртвая зона', .02]].map(([key, label, step]) =>
+              `<div class="axle-row"><span>${label}</span><button type="button" class="small-toggle" data-steering="${key}" data-step="${-step}" aria-label="${label}: уменьшить">−</button>
+                <output id="steering-${key}">—</output><button type="button" class="small-toggle" data-steering="${key}" data-step="${step}" aria-label="${label}: увеличить">+</button></div>`).join('')}</div>
+          </div>
           <p class="stunt-hint" id="stunt-hint" hidden></p>
           <button class="small-toggle" type="button" id="bindings-open" aria-expanded="false">Настроить управление</button>
           <div id="bindings-panel" hidden>
             <div class="binding-head"><span>ДЕЙСТВИЕ</span><span>КЛАВИАТУРА</span><span>ГЕЙМПАД</span></div>
             <div id="binding-list"></div>
-            <button class="small-toggle" type="button" id="bindings-reset">Сбросить раскладку режима</button>
+            <button class="small-toggle" type="button" id="bindings-reset">Сбросить управление режима</button>
           </div>
         </div>
       </section>
@@ -169,6 +175,14 @@ app.innerHTML = `
           <input id="net-address" ${autoOnline ? 'hidden' : ''} type="text" inputmode="url" autocapitalize="off" spellcheck="false" aria-label="Адрес сервера" placeholder="Адрес сервера или текущий сайт">
           <button type="submit" id="net-action">Подключиться</button>
         </form>
+        <div class="network-diag" aria-label="Сетевая диагностика">
+          <div class="subheading"><h3>ДИАГНОСТИКА</h3><span id="diagnostic-summary"></span></div>
+          <div class="room-buttons">
+            <button type="button" class="small-toggle" id="diag-mark" title="F8">Отметить рывок</button>
+            <button type="button" class="small-toggle" id="diag-export">Скачать сетевой лог</button>
+          </div>
+          <p id="diag-status" class="diagnostic-caption" role="status"></p>
+        </div>
         <div class="room-settings" id="room-settings" hidden>
           <div class="subheading"><h3>БОТЫ</h3><span id="room-leader"></span></div>
           <div class="room-buttons">
@@ -623,7 +637,19 @@ window.addEventListener('keydown', () => audio.unlock());
 const drivingActions = ['gas', 'brake', 'left', 'right', 'slide', 'jump', 'boost', 'pitchUp', 'pitchDown',
   'rollLeft', 'rollRight', 'freeRoll', 'lookLeft', 'lookRight', 'lookUp', 'lookDown'];
 
+function showSteeringSettings() {
+  const { curve, deadZone } = bindings.steering;
+  get('steering-curve').textContent = Math.round(curve * 100) + '%';
+  get('steering-deadZone').textContent = Math.round(deadZone * 100) + '%';
+}
+
+document.querySelectorAll('[data-steering]').forEach(button => button.addEventListener('click', () => {
+  bindings.adjustSteering(button.dataset.steering, Number(button.dataset.step));
+  showSteeringSettings();
+}));
+
 function refreshBindings() {
+  showSteeringSettings();
   const hint = get('stunt-hint');
   hint.hidden = drivingMode !== 'stunt';
   if (!hint.hidden) hint.textContent = ['jump', 'boost', 'slide', 'freeRoll'].map(action =>
@@ -685,6 +711,11 @@ window.addEventListener('keydown', event => {
   }
   if (event.metaKey || event.ctrlKey || event.altKey || event.target instanceof HTMLInputElement) return;
   const { code } = event;
+  if (code === 'F8') {
+    event.preventDefault();
+    if (!event.repeat) markNetworkHitch();
+    return;
+  }
   if (code === 'Space' && event.target instanceof HTMLButtonElement && mode !== 'running') return;
   if (drivingActions.some(action => bindings.uses(action, code))) {
     event.preventDefault();
@@ -726,7 +757,7 @@ document.querySelectorAll('[data-key]').forEach(button => {
 });
 
 function controllerInput(now) {
-  const pad = gamepad.poll(now);
+  const pad = gamepad.poll(now, bindings.steering.deadZone);
   get('pad-info').hidden = !pad.connected;
   app.classList.toggle('gamepad-navigation', pad.connected && (mode === 'ready' || mode === 'paused'));
   if (!pad.connected) return pad;
@@ -782,7 +813,7 @@ function readInputs(pad) {
   return {
     throttle: Math.max(value('gas'), Number(touchKeys.has('ArrowUp'))),
     reverse: Math.max(value('brake'), Number(touchKeys.has('ArrowDown'))),
-    steer: digital || steeringCurve(padValue('right') - padValue('left')),
+    steer: digital || steeringCurve(padValue('right') - padValue('left'), bindings.steering.curve),
     handbrake: value('slide') > .45,
     jump: value('jump') > .45, boost: value('boost') > .45,
     pitch: value('pitchDown') - value('pitchUp'), roll: value('rollRight') - value('rollLeft'),
@@ -845,6 +876,9 @@ function updatePeerMap() {
 }
 
 function updateHud() {
+  const diagnostic = online.diagnostics.latest;
+  if (diagnostic) get('diagnostic-summary').textContent =
+    `RTT ${diagnostic.rttMs ?? '—'} мс · Скачки за 1 с: ${diagnostic.snaps}`;
   get('boost-level').textContent = Math.round(vehicle.boost);
   get('speed').textContent = String(Math.round(vehicle.speed * 3.6)).padStart(3, '0');
   get('gear').textContent = vehicle.gear < 0 ? 'R' : vehicle.gear === 0 || (transmission === 'auto' && vehicle.speed < .35) ? 'N' : vehicle.gear;
@@ -870,11 +904,40 @@ function updateHud() {
   }
 }
 
+function markNetworkHitch() {
+  const latest = online.diagnostics.snapshot;
+  online.diagnostics.event('player-mark', {
+    sequence: latest?.sequence, serverMs: latest?.time, speedKmh: Math.round(vehicle.speed * 3.6),
+  });
+  get('diag-status').textContent = 'Момент отмечен. Скачай лог после заезда.';
+}
+
+get('diag-mark').addEventListener('click', markNetworkHitch);
+get('diag-export').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  const status = get('diag-status');
+  status.textContent = 'Собираю данные клиента и сервера…';
+  try {
+    const { report, included } = await online.exportDiagnostics();
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
+    const download = document.createElement('a');
+    download.href = url;
+    download.download = 'apex-network-' + new Date().toISOString().replaceAll(':', '-') + '.json';
+    download.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = included ? 'Лог клиента и сервера скачан.' : 'Лог скачан с данными, которые успел получить браузер.';
+  } finally {
+    button.disabled = false;
+  }
+});
+
 let previousTime = performance.now();
 let accumulator = 0;
 let hudWait = 0;
 function frame(now) {
-  const dt = Math.min(.09, (now - previousTime) / 1000);
+  const frameMs = Math.max(0, now - previousTime);
+  const dt = Math.min(.09, frameMs / 1000);
   previousTime = now;
   if (document.hidden) {
     requestAnimationFrame(frame);
@@ -925,6 +988,10 @@ function frame(now) {
     accumulator = 0;
   }
   if (running && notice > 0 && (notice -= dt) <= 0) message.hidden = true;
+  if (online.connected || online.diagnostics.player !== undefined) {
+    online.sampleDiagnostics(now, frameMs, { track: trackId, mode: drivingMode, car: carIndex,
+      speedKmh: Math.round(vehicle.speed * 3.6), revision: online.revision });
+  }
   audio.update(vehicle, running);
   const renderVehicle = online.connected ? online.prediction.renderPose(vehicle, now) : vehicle;
   view?.draw(renderVehicle, cockpit, running && vehicle.braking, dt,

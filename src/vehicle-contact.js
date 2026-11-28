@@ -79,6 +79,8 @@ export function resolveVehicleContact(a, b) {
   if (approach > 0) {
     const impulse = applyAxisImpulse(normal, approach > 1 ? .12 : 0);
     applyAxisImpulse(tangent, 0, impulse * .4);
+    if (impulse * massA > .6) a.contactSerial = (a.contactSerial ?? 0) + 1;
+    if (impulse * massB > .6) b.contactSerial = (b.contactSerial ?? 0) + 1;
   }
 
   // Separate overlap without adding velocity, even when two players are already moving apart.

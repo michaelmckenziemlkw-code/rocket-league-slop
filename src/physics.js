@@ -1,13 +1,13 @@
-import { arcadeStep, drivingMode, resetAir } from './arcade.js';
+import { arcadeStep, drivingMode, resetAir, stuntPhysics } from './arcade.js';
 
 export const cars = [
-  { name: 'Vortex RS', type: 'СПОРТКАР', paint: 0xf05d31, power: 340, mass: 1280, drive: 'RWD', loadFront: .53, wheelbase: 2.57, width: 1.86, height: 1.18, length: 4.28, center: .49, tire: .325, gears: [67, 108, 152, 198, 250, 295] },
+  { name: 'Vortex RS', type: 'СПОРТКАР', paint: 0xf05d31, power: 340, mass: 1280, drive: 'RWD', loadFront: .53, wheelbase: 2.57, width: 1.86, height: 1.18, length: 4.28, center: .49, rearGrip: 1.07, tire: .325, gears: [67, 108, 152, 198, 250, 295] },
   { name: 'Kestrel GT', type: 'ГРАН-ТУРИЗМО', paint: 0x6394b2, power: 465, mass: 1620, drive: 'AWD', loadFront: .55, wheelbase: 2.76, width: 1.98, height: 1.32, length: 4.62, center: .56, tire: .35, gears: [73, 119, 161, 212, 262, 310] },
-  { name: 'Monarch R', type: 'ТРЕКОВЫЙ', paint: 0xc7bc9a, power: 285, mass: 1040, drive: 'RWD', loadFront: .46, wheelbase: 2.4, width: 1.79, height: 1.1, length: 3.96, center: .44, tire: .314, gears: [63, 97, 138, 186, 232, 280] },
+  { name: 'Monarch R', type: 'ТРЕКОВЫЙ', paint: 0xc7bc9a, power: 285, mass: 1040, drive: 'RWD', loadFront: .46, wheelbase: 2.4, width: 1.79, height: 1.1, length: 3.96, center: .44, rearGrip: 1.08, tire: .314, gears: [63, 97, 138, 186, 232, 280] },
   { name: 'Rivet SX', type: 'РАЛЛИЙНЫЙ ХЭТЧБЕК', body: 'hatch', paint: 0x56b79b, power: 245, mass: 1160, drive: 'FWD', loadFront: .61, wheelbase: 2.48, width: 1.77, height: 1.43, length: 3.83, center: .52, tire: .33, gears: [58, 93, 132, 177, 229] },
   { name: 'Dustjack R', type: 'СПОРТИВНЫЙ БАГГИ', body: 'buggy', paint: 0xe0aa48, power: 320, mass: 995, drive: 'AWD', loadFront: .44, wheelbase: 2.54, width: 1.93, height: 1.46, length: 3.64, center: .57, tire: .39, track: 1.83, gears: [62, 99, 138, 185, 238] },
-  { name: 'Apex F1', type: 'ФОРМУЛА-1', body: 'formula', paint: 0xc92d42, accent: 0xf3c65a, power: 985, mass: 798, drive: 'RWD', loadFront: .46, wheelbase: 3.59, width: 2, height: 1.03, length: 5.38, center: .31, tire: .36, track: 1.72, aero: 2.15, drag: .55, launch: 16, gears: [95, 132, 172, 213, 253, 289, 321, 355] },
-  { name: 'Apex F4', type: 'ФОРМУЛА-4', body: 'formula', paint: 0x526fc1, accent: 0xe1e7ed, power: 180, mass: 570, drive: 'RWD', loadFront: .47, wheelbase: 2.75, width: 1.75, height: .99, length: 4.53, center: .34, tire: .295, track: 1.50, aero: .55, drag: .44, launch: 11, gears: [65, 94, 123, 151, 180, 230] },
+  { name: 'Apex F1', type: 'ФОРМУЛА-1', body: 'formula', paint: 0xc92d42, accent: 0xf3c65a, power: 985, mass: 798, drive: 'RWD', loadFront: .46, wheelbase: 3.59, width: 2, height: 1.03, length: 5.38, center: .31, tire: .36, track: 1.72, aero: 2.15, drag: .55, launch: 13, steerLock: .44, steerResponse: 7.4, rearGrip: 1.17, gears: [95, 132, 172, 213, 253, 289, 321, 355] },
+  { name: 'Apex F4', type: 'ФОРМУЛА-4', body: 'formula', paint: 0x526fc1, accent: 0xe1e7ed, power: 180, mass: 570, drive: 'RWD', loadFront: .47, wheelbase: 2.75, width: 1.75, height: .99, length: 4.53, center: .34, tire: .295, track: 1.50, aero: .55, drag: .44, launch: 11, steerLock: .49, steerResponse: 7.4, rearGrip: 1.12, gears: [65, 94, 123, 151, 180, 230] },
 ];
 
 export const compounds = [
@@ -30,14 +30,14 @@ function longitudinalDemand(slip, speed) {
   return 1.85 * Math.tanh(ratio * 8.8 / 1.85);
 }
 
-function gripSteeringAngle(requested, forward, lateral, tireSpeed, stiffness) {
+function gripSteeringAngle(requested, forward, lateral, tireSpeed, stiffness, rearGripFactor) {
   if (requested === 0) return 0;
   const motion = clamp((Math.abs(forward) - 2) / 6, 0, 1);
   const travelAngle = Math.atan2(lateral * Math.sign(forward), Math.max(2.4, Math.abs(forward)));
   const longDemand = longitudinalDemand(tireSpeed - forward, forward);
   // Keep the contact patch near the peak of the combined longitudinal and lateral tire curve.
   const lateralBudget = Math.sqrt(Math.max(.09, peakTireDemand ** 2 - longDemand ** 2));
-  const gripLimit = travelAngle + Math.sign(requested) * lateralBudget / stiffness;
+  const gripLimit = travelAngle + Math.sign(requested) * lateralBudget * rearGripFactor / stiffness;
   const usableAngle = clamp(gripLimit, Math.min(0, requested), Math.max(0, requested));
   return requested + (usableAngle - requested) * motion;
 }
@@ -61,6 +61,7 @@ export class Vehicle {
     this.selectedGear = 1;
     this.shiftTime = 0;
     this.braking = false;
+    this.contactSerial = 0;
     this.bodyPitch = 0;
     this.bodyRoll = 0;
     this.pitchRate = 0;
@@ -97,8 +98,8 @@ export class Vehicle {
     const longitudinal = this.vx * forward.x + this.vz * forward.z;
     const lateral = this.vx * right.x + this.vz * right.z;
     this.speed = Math.hypot(this.vx, this.vz);
-    const steeringTarget = clamp(input.steer, -1, 1) * maxSteerAngle;
-    this.steer += (steeringTarget - this.steer) * (1 - Math.exp(-dt * 10));
+    const steeringTarget = clamp(input.steer, -1, 1) * (car.steerLock ?? maxSteerAngle);
+    this.steer += (steeringTarget - this.steer) * (1 - Math.exp(-dt * (car.steerResponse ?? 8.5)));
     this.throttle = move(this.throttle, input.throttle, dt * 3.8);
 
     const automatic = this.transmission === 'auto';
@@ -141,10 +142,16 @@ export class Vehicle {
     const transferF = car.mass * this.ax * car.center / car.wheelbase;
     const rollMoment = car.mass * this.ay * car.center;
     const downforce = (car.aero ?? 0) * this.speed ** 2;
+    // While the rear steps outward, steer for a smaller front slip angle so the
+    // front axle does not keep increasing yaw. Brake and engine inputs are untouched.
+    const rearSlip = Math.atan2(lateral - this.yaw * car.wheelbase * car.loadFront, Math.max(2.4, Math.abs(longitudinal)));
+    const oversteer = Math.max(0, -rearSlip * Math.sign(this.steer) - .035);
+    const rearGripFactor = drivingMode === 'race' && longitudinal > 0 && !input.handbrake
+      ? clamp(1 - oversteer * 5.5, .28, 1) : 1;
     const frontLoad = clamp(car.mass * gravity * car.loadFront - transferF, car.mass * gravity * .12, car.mass * gravity * .88);
     const wheelInertia = 1.65;
     let totalF = -longitudinal * (9 + (car.drag ?? .48) * Math.abs(longitudinal));
-    if (arcade?.boost) totalF += car.mass * 12.5;
+    if (arcade?.boost) totalF += car.mass * stuntPhysics.groundBoost;
     let totalL = -lateral * 12;
     const grade = course.grade?.(this.x, this.z);
     if (grade) {
@@ -165,7 +172,7 @@ export class Vehicle {
       const l = lateral + this.yaw * wheel.y;
       const stiffness = lateralStiffness(wheel.front, this.compound);
       const surface = course.surface(this.x + forward.x * wheel.y + right.x * wheel.x, this.z + forward.z * wheel.y + right.z * wheel.x);
-      const peak = this.compound.mu * surface.grip * wheel.load *
+      const peak = this.compound.mu * surface.grip * wheel.load * (wheel.front ? 1 : car.rearGrip ?? 1) *
         (wheel.load / (car.mass * gravity / 4)) ** -.09;
 
       const driveFraction = car.drive === 'AWD' ? (wheel.front ? .21 : .29) : wheel.front === (car.drive === 'FWD') ? .5 : 0;
@@ -177,7 +184,7 @@ export class Vehicle {
       const tangent = Math.tan(this.steer);
       const requested = wheel.front ? Math.atan(tangent / (1 - wheel.x * tangent / car.wheelbase)) : 0;
       wheel.angle = this.stability
-        ? gripSteeringAngle(requested, f, l, nextOmega * car.tire, stiffness)
+        ? gripSteeringAngle(requested, f, l, nextOmega * car.tire, stiffness, rearGripFactor)
         : requested;
       const sin = Math.sin(wheel.angle);
       const cos = Math.cos(wheel.angle);
@@ -188,7 +195,7 @@ export class Vehicle {
       const longDemand = longitudinalDemand(slip, wheelF);
       const sideDemand = -slipAngle * stiffness;
       const demand = Math.hypot(longDemand, sideDemand);
-      const fade = 1 - .22 * Math.tanh(Math.max(0, demand - peakTireDemand) * .85);
+      const fade = 1 - (wheel.front ? .22 : .18) * Math.tanh(Math.max(0, demand - peakTireDemand) * .85);
       const scale = peak * fade / Math.max(1, demand);
       const matchingForce = slip / (dt * (car.tire ** 2 / wheelInertia + 1 / car.mass));
       const fx = clamp(longDemand * scale, Math.min(0, matchingForce), Math.max(0, matchingForce));

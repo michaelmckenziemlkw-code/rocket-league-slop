@@ -3,6 +3,7 @@ import { readFile, access } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
+import { ServerDiagnostics } from './src/server-diagnostics.js';
 import { WebSocket, WebSocketServer } from 'ws';
 import { cars, compounds, stepTime, Vehicle } from './src/physics.js';
 import { course, nearest, selectTrack, trackId, tracks } from './src/course.js';
@@ -61,6 +62,7 @@ const wsServer = new WebSocketServer({ noServer: true, maxPayload: 2048, perMess
 const players = new Map();
 const bots = new Map();
 const maxBots = 6;
+const diagnostics = new ServerDiagnostics();
 let leader = null;
 let nextId = 1;
 let snapshotSequence = 0;
@@ -143,7 +145,7 @@ server.on('upgrade', (request, socket, head) => {
 });
 
 wsServer.on('connection', socket => {
-  socket.on('error', () => {});
+  socket.on('error', error => diagnostics.event('socket-error', { code: error.code }));
   const slot = freeSlot();
   if (slot === undefined) {
     send(socket, { type: 'error', message: 'Сервер заполнен' });
@@ -153,13 +155,16 @@ wsServer.on('connection', socket => {
   const peer = {
     socket, slot, id: nextId++, visible: true, queue: [], inputAck: 0, receivedInput: 0,
     pendingSnapshots: [], lastPong: performance.now(),
-    revision: 0, lastInput: 0, windowStart: performance.now(), count: 0,
+    inputDropped: 0, sequenceInputGaps: 0, snapshotsSkipped: 0, revision: 0, lastInput: 0, windowStart: performance.now(), count: 0,
   };
   players.set(peer.id, peer);
   leader ??= peer.id;
-  send(socket, { type: 'welcome', protocol: protocolVersion, id: peer.id, slot, limit: playerLimit, lobby: lobbyState() });
+  send(socket, { type: 'welcome', protocol: protocolVersion, id: peer.id, slot, limit: playerLimit, lobby: lobbyState(),
+    diagnostics: { boot: diagnostics.boot, build: process.env.APEX_BUILD ?? null } });
+  diagnostics.event('connected', { player: peer.id, track: trackId, mode: drivingMode });
   broadcastLobby();
   socket.on('close', (code, reason) => {
+    diagnostics.event('closed', { player: peer.id, code });
     players.delete(peer.id);
     if (leader === peer.id) leader = players.keys().next().value ?? null;
     broadcastLobby();
@@ -178,8 +183,19 @@ wsServer.on('connection', socket => {
     let message;
     try { message = JSON.parse(text.toString()); } catch { return; }
     if (!message || typeof message !== 'object') return;
+    if (overloaded && peer.count === 151) diagnostics.event('message-limit', { player: peer.id });
     if (overloaded && message.type !== 'ack' && message.type !== 'presence') return;
-    if (message.type === 'lobby') {
+    if (message.type === 'probe' && Number.isSafeInteger(message.id)) {
+      if (now - (peer.lastProbe ?? -Infinity) >= 450) {
+        peer.lastProbe = now;
+        send(socket, { type: 'probe', id: message.id, serverMs: Math.round(now), at: Date.now() });
+      }
+    } else if (message.type === 'diagnostics' && Number.isSafeInteger(message.id)) {
+      if (now - (peer.lastReport ?? -Infinity) >= 2000) {
+        peer.lastReport = now;
+        send(socket, { type: 'diagnostics', id: message.id, report: diagnostics.report(peer.id) });
+      }
+    } else if (message.type === 'lobby') {
       if (peer.id === leader) changeLobby(message);
     } else if (message.type === 'ack') {
       if (Number.isSafeInteger(message.sequence)) {
@@ -187,6 +203,7 @@ wsServer.on('connection', socket => {
       }
     } else if (message.type === 'presence') {
       peer.visible = message.visible === true;
+      diagnostics.event('visibility', { player: peer.id, visible: peer.visible, queued: peer.queue.length });
       peer.queue.length = 0;
       peer.inputAck = peer.receivedInput;
       peer.pendingSnapshots.length = 0;
@@ -202,6 +219,7 @@ wsServer.on('connection', socket => {
         front: peer.front, rear: peer.rear, stability: message.stability !== false,
       });
       availableSpawn(peer.vehicle, slot);
+      diagnostics.event('spawn', { player: peer.id, revision: peer.revision, car: peer.car, track: trackId, mode: drivingMode });
       peer.queue.length = 0;
       peer.inputAck = 0;
       peer.receivedInput = 0;
@@ -213,7 +231,13 @@ wsServer.on('connection', socket => {
       const commands = steps.map(decodeCommand);
       if (commands.some(command => !command)) return;
       commands.forEach((command, i) => peer.queue.push({ sequence: first + i, command }));
-      discardStaleInputs(peer);
+      const dropped = discardStaleInputs(peer);
+      const gap = first - peer.receivedInput - 1;
+      peer.inputDropped += dropped;
+      peer.sequenceInputGaps += gap;
+      if (dropped || gap) diagnostics.event('input-skipped', {
+        player: peer.id, dropped, gap, queued: peer.queue.length, inputAck: peer.inputAck,
+      });
       peer.receivedInput = first + steps.length - 1;
       peer.lastInput = now;
     }
@@ -225,7 +249,11 @@ let accumulator = 0;
 let ticks = 0;
 const simulation = setInterval(() => {
   const now = performance.now();
-  accumulator += Math.min(.1, (now - previous) / 1000);
+  const elapsed = now - previous;
+  diagnostics.counters.maxTickGapMs = Math.max(diagnostics.counters.maxTickGapMs, Math.round(elapsed));
+  diagnostics.counters.skippedSimulationMs += Math.round(Math.max(0, elapsed - 100));
+  if (elapsed >= 180) diagnostics.event('server-tick-gap', { gapMs: Math.round(elapsed) });
+  accumulator += Math.min(.1, elapsed / 1000);
   previous = now;
   const humans = [...players.values()].filter(peer => peer.vehicle);
   const racers = [...humans, ...bots.values()];
@@ -260,6 +288,7 @@ const simulation = setInterval(() => {
     }
     accumulator -= stepTime;
     ticks++;
+    diagnostics.counters.ticks++;
   }
   if (ticks < 4) return;
   ticks %= 4;
@@ -267,21 +296,38 @@ const simulation = setInterval(() => {
   const state = racers.map(peer => ({
     id: peer.id, slot: peer.slot, revision: peer.revision, car: peer.car, tire: peer.tire,
     front: peer.front ?? 0, rear: peer.rear ?? 0, inputAck: peer.inputAck ?? 0, bot: Boolean(peer.rival),
-    physics: physicsState(peer.vehicle), ...vehicleState(peer.vehicle),
+    contactSerial: peer.vehicle.contactSerial, physics: physicsState(peer.vehicle), ...vehicleState(peer.vehicle),
   }));
   const sequence = ++snapshotSequence;
+  diagnostics.counters.snapshots++;
   const snapshot = JSON.stringify({ type: 'state', sequence, time: Math.round(now), players: state });
   for (const peer of players.values()) {
-    if (peer.visible && peer.pendingSnapshots.length < snapshotWindow && send(peer.socket, snapshot)) {
-      peer.pendingSnapshots.push(sequence);
-    }
+    if (!peer.visible) continue;
+    const connection = {
+      revision: peer.revision, queued: peer.queue.length, inputAck: peer.inputAck, receivedInput: peer.receivedInput,
+      inputDropped: peer.inputDropped, sequenceInputGaps: peer.sequenceInputGaps,
+      snapshotsSkipped: peer.snapshotsSkipped, inFlight: peer.pendingSnapshots.length,
+      bufferedBytes: peer.socket.bufferedAmount,
+    };
+    const data = snapshot.slice(0, -1) + ',"connection":' + JSON.stringify(connection) + '}';
+    if (peer.pendingSnapshots.length < snapshotWindow && send(peer.socket, data)) peer.pendingSnapshots.push(sequence);
+    else peer.snapshotsSkipped++;
   }
 }, 8);
 
+const diagnosticsTimer = setInterval(() => {
+  diagnostics.sample(players.size, bots.size);
+  const message = JSON.stringify({ type: 'server-sample', sample: diagnostics.samples.at(-1) });
+  for (const peer of players.values()) {
+    if (peer.visible && peer.pendingSnapshots.length < snapshotWindow) send(peer.socket, message);
+  }
+}, 1000);
+diagnosticsTimer.unref();
 const heartbeat = setInterval(() => {
   for (const peer of players.values()) {
     if (performance.now() - peer.lastPong > 60000) {
       console.warn(`Player ${peer.id}: no WebSocket pong for 60 seconds`);
+      diagnostics.event('heartbeat-timeout', { player: peer.id });
       peer.socket.terminate();
     } else if (peer.socket.readyState === WebSocket.OPEN) {
       peer.socket.ping();
@@ -289,7 +335,12 @@ const heartbeat = setInterval(() => {
   }
 }, 15000);
 heartbeat.unref();
-server.on('close', () => clearInterval(simulation));
+server.on('close', () => {
+  clearInterval(simulation);
+  clearInterval(heartbeat);
+  clearInterval(diagnosticsTimer);
+  diagnostics.histogram.disable();
+});
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';
