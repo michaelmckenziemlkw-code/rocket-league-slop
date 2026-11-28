@@ -110,7 +110,11 @@ svg { display: block; width: 17px; height: 17px; stroke-width: 1.75; flex: none;
 .map-outer { stroke: #111; stroke-width: 7; }
 .map-path { stroke: #a9a5a4; stroke-width: 3; }
 #map-dot { fill: var(--accent); stroke: #481e14; stroke-width: 1px; }
-#map-ghost { fill: none; stroke: #ccd0d5; stroke-width: 1.65px; filter: drop-shadow(0 0 .8px #212327); }
+.ghost-marker-edge, .ghost-marker-ring { fill: none; vector-effect: non-scaling-stroke; }
+.ghost-marker-edge { stroke: #222428; stroke-width: 3.2px; }
+.ghost-marker-ring { stroke: #e1e3e6; stroke-width: 1.7px; }
+.ghost-marker-center { fill: #bcc1c8; stroke: #222428; stroke-width: 1px; }
+#map-ghost.overlaps-player .ghost-marker-center { display: none; }
 .spin-indicator { position: absolute; z-index: 3; top: 55px; right: 18px; width: 9px; height: 9px; border: 1px solid #783728; border-radius: 50%; background: #ff936c; box-shadow: 0 0 6px #ff613b9c; pointer-events: none; }
 .race-message { z-index: 3; position: absolute; left: 50%; top: 43%; transform: translate(-50%, -50%); min-width: 174px; max-width: 85%; padding: 12px 23px; border: 1px solid #ffffff23; border-radius: 5px; text-align: center; background: #161417e6; }
 .race-message strong, .race-message span { display: block; }

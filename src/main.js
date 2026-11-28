@@ -42,6 +42,7 @@ function updateProjection() {
   projectMap = (x, z) => [58 + (x - (minX + maxX) / 2) * scale, 52 + (z - (minZ + maxZ) / 2) * scale];
 }
 const trackMap = (x, z) => projectMap(x, z);
+const ghostMarkerRadius = 5.3;
 const trackPath = () => samples.filter((_, i) => i % (trackId === 'spa' ? 9 : 4) === 0).map(({ x, z }, i) =>
   `${i ? 'L' : 'M'}${trackMap(x, z).map(p => p.toFixed(1)).join(' ')}`).join(' ') + 'Z';
 const lapDistance = () => (lapLength / 1000).toFixed(2).replace('.', ',') + ' км';
@@ -133,7 +134,11 @@ app.innerHTML = `
             <circle id="map-start" cx="${trackMap(finish.x, finish.z)[0]}" cy="${trackMap(finish.x, finish.z)[1]}" r="2.2" fill="#f5eee8"/>
             <g id="peer-dots"></g>
             <circle id="map-dot" r="3.6"/>
-            <circle id="map-ghost" r="5.3" hidden/>
+            <g id="map-ghost" aria-hidden="true" hidden>
+              <circle class="ghost-marker-edge" r="${ghostMarkerRadius}"/>
+              <circle class="ghost-marker-ring" r="${ghostMarkerRadius}"/>
+              <circle class="ghost-marker-center" r="2.2"/>
+            </g>
           </svg>
           <span id="map-label">${tracks[trackId].mapName}</span>
         </div>
@@ -388,6 +393,12 @@ const ghostToggle = get('ghost-toggle');
 const ghostSummary = get('ghost-summary');
 const playerDot = get('map-dot');
 const ghostDot = get('map-ghost');
+let ghostMarkerScale = 1;
+new ResizeObserver(([{ contentRect }]) => {
+  const { width, height } = ghostDot.ownerSVGElement.viewBox.baseVal;
+  const pixelsPerUnit = Math.min(contentRect.width / width, contentRect.height / height);
+  if (pixelsPerUnit > 0) ghostMarkerScale = Math.max(1, 6 / (ghostMarkerRadius * pixelsPerUnit));
+}).observe(ghostDot.ownerSVGElement);
 const menuToggle = get('menu-toggle');
 const message = get('race-message');
 const rpmBars = [...get('rpm').children];
@@ -1483,8 +1494,8 @@ function updateMapMarkers(ghost) {
   ghostDot.toggleAttribute('hidden', !ghost);
   if (ghost) {
     const [ghostX, ghostY] = trackMap(ghost.x, ghost.z);
-    ghostDot.setAttribute('cx', ghostX);
-    ghostDot.setAttribute('cy', ghostY);
+    ghostDot.setAttribute('transform', `translate(${ghostX} ${ghostY}) scale(${ghostMarkerScale})`);
+    ghostDot.classList.toggle('overlaps-player', Math.hypot(ghostX - x, ghostY - y) < 4.1 + 2.2 * ghostMarkerScale);
   }
 }
 
