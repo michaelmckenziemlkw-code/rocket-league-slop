@@ -109,12 +109,8 @@ svg { display: block; width: 17px; height: 17px; stroke-width: 1.75; flex: none;
 .map-outer, .map-path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .map-outer { stroke: #111; stroke-width: 7; }
 .map-path { stroke: #a9a5a4; stroke-width: 3; }
-#map-dot { fill: var(--accent); stroke: #481e14; stroke-width: 1px; }
-.ghost-marker-edge, .ghost-marker-ring { fill: none; vector-effect: non-scaling-stroke; }
-.ghost-marker-edge { stroke: #222428; stroke-width: 3.2px; }
-.ghost-marker-ring { stroke: #e1e3e6; stroke-width: 1.7px; }
-.ghost-marker-center { fill: #bcc1c8; stroke: #222428; stroke-width: 1px; }
-#map-ghost.overlaps-player .ghost-marker-center { display: none; }
+#map-dot { fill: #fff; }
+#map-ghost { fill: #bcc1c8; }
 .spin-indicator { position: absolute; z-index: 3; top: 55px; right: 18px; width: 9px; height: 9px; border: 1px solid #783728; border-radius: 50%; background: #ff936c; box-shadow: 0 0 6px #ff613b9c; pointer-events: none; }
 .race-message { z-index: 3; position: absolute; left: 50%; top: 43%; transform: translate(-50%, -50%); min-width: 174px; max-width: 85%; padding: 12px 23px; border: 1px solid #ffffff23; border-radius: 5px; text-align: center; background: #161417e6; }
 .race-message strong, .race-message span { display: block; }
@@ -276,7 +272,7 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
 .nickname-setting { display: grid; gap: 5px; font-size: 13px; }
 .nickname-setting input { width: 100%; min-width: 0; min-height: 34px; padding: 0 8px; border: 1px solid #3b383d; border-radius: 4px; background: #141416; color: var(--text); font: inherit; }
 .network-form button { min-width: 109px; padding: 0 8px; }
-#peer-dots circle { fill: #7cd1fa; stroke: #1c334d; stroke-width: 1px; }
+#peer-dots circle { fill: var(--accent); }
 
 .room-buttons { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
 .room-settings { padding-top: 12px; border-top: 1px solid var(--line); }
