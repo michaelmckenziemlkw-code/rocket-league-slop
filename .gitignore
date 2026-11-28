@@ -1,3 +1,4 @@
 node_modules/
 dist/
 /.apex-track-records.json*
+/.apex-race-records.json*

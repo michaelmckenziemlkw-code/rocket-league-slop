@@ -1,3 +1,5 @@
+import { LapTimer } from './lap-timer.js';
+
 export class RaceResults {
   constructor(startsAt) {
     this.startsAt = startsAt;
@@ -6,18 +8,26 @@ export class RaceResults {
   }
 
   add(driver, bot = false) {
-    this.racers.set(driver.id, { driver, bot });
+    this.racers.set(driver.id, { driver, bot, timer: new LapTimer() });
   }
 
   remove(id) {
     this.racers.delete(id);
   }
 
-  finish(id, lapMs, finishedAt) {
+  resetLap(id) {
+    this.racers.get(id)?.timer?.reset();
+  }
+
+  observe(id, x, z, now) {
     const racer = this.racers.get(id);
-    if (!racer || racer.finished) return false;
-    racer.finished = true;
-    this.entries.push({ id, name: racer.driver.name, bot: racer.bot, elapsedMs: Math.round(finishedAt - this.startsAt), lapMs });
-    return true;
+    if (!racer?.timer || now < this.startsAt) return null;
+    const lapMs = racer.timer.observe(x, z, now);
+    if (!(lapMs > 0)) return null;
+    const result = { id, name: racer.driver.name, bot: racer.bot,
+      elapsedMs: Math.round(racer.timer.startedAt - this.startsAt), lapMs };
+    racer.timer = null;
+    this.entries.push(result);
+    return result;
   }
 }

@@ -101,7 +101,7 @@ app.innerHTML = `
         <div class="hud-top">
           <div class="lap-summary">
             <div class="lap-clock">
-              <div><span class="eyebrow">КРУГ <b id="lap">01</b></span><strong id="time">00:00.000</strong></div>
+              <div id="lap-live" hidden><span class="eyebrow">ТЕКУЩИЙ КРУГ</span><strong id="time">00:00.000</strong></div>
               <div class="best" title="Твой лучший круг на этой трассе от линии до линии"><span class="eyebrow">ЛИЧНЫЙ</span><strong id="best">—</strong></div>
             </div>
             <div class="track-record">
@@ -132,8 +132,8 @@ app.innerHTML = `
             <path id="map-outer" class="map-outer" d="${trackPath()}"/><path id="map-path" class="map-path" d="${trackPath()}"/>
             <circle id="map-start" cx="${trackMap(finish.x, finish.z)[0]}" cy="${trackMap(finish.x, finish.z)[1]}" r="2.2" fill="#f5eee8"/>
             <g id="peer-dots"></g>
-            <circle id="map-ghost" r="3.2" hidden/>
             <circle id="map-dot" r="3.6"/>
+            <circle id="map-ghost" r="5.3" hidden/>
           </svg>
           <span id="map-label">${tracks[trackId].mapName}</span>
         </div>
@@ -386,6 +386,7 @@ enableHudPositioning(viewport, get('minimap'), get('minimap-reset'), playerSetti
 const startButton = get('start');
 const ghostToggle = get('ghost-toggle');
 const ghostSummary = get('ghost-summary');
+const playerDot = get('map-dot');
 const ghostDot = get('map-ghost');
 const menuToggle = get('menu-toggle');
 const message = get('race-message');
@@ -448,17 +449,15 @@ let mode = 'ready';
 let countdown = 0;
 let raceDeadline = null;
 let raceRevision;
-let lap = 1;
 let lapClock = 0;
-let lapTimer;
+let lapTimer = null;
 let lapPendingUntil = 0;
-let lastLapConfirmation = -Infinity;
+let racePending = false;
 let bestMs = 0;
 const personalBests = {};
 let pausedFrom = 'running';
 let notice = 0;
 let showGhost = playerSettings.showGhost !== false;
-let ghostRacePending = false;
 let ghostLap = null;
 let ghostReference = null;
 let ghostCar = null;
@@ -520,13 +519,14 @@ async function loadTrackGhost() {
 }
 
 function clearGhostRace() {
-  ghostRacePending = false;
   ghostLap = ghostReference = ghostCar = null;
 }
 
-function beginGhostLap() {
-  if (!ghostRacePending) return;
-  ghostRacePending = false;
+function beginRaceLap() {
+  if (!racePending) return;
+  racePending = false;
+  lapTimer = new LapTimer();
+  lapTimer.observe(vehicle.x, vehicle.z, lapClock);
   ghostLap = new GhostLap(vehicle, { car: cars[carIndex].name, tire: compounds[tireIndex].name,
     front: tuning.front, rear: tuning.rear });
   ghostReference = bestGhosts.get(ghostKey());
@@ -558,12 +558,12 @@ ghostToggle.addEventListener('click', () => {
 
 function rememberBest(track, elapsedMs) {
   if (!Object.hasOwn(tracks, track) || !validLap(elapsedMs)) return;
-  const saved = readPlayerSettings().trackBests;
+  const saved = readPlayerSettings().raceBests;
   const cached = validLap(saved?.[track]) ? saved[track] : Infinity;
   const lapMs = Math.min(elapsedMs, cached, personalBests[track] ?? Infinity);
   personalBests[track] = lapMs;
   if (track === trackId) bestMs = lapMs;
-  if (lapMs < cached) savePlayerSettings({ trackBests: { ...saved, [track]: lapMs } });
+  if (lapMs < cached) savePlayerSettings({ raceBests: { ...saved, [track]: lapMs } });
 }
 
 function showLapStatus(text = '') {
@@ -576,37 +576,26 @@ function receiveLap(track, best, completed) {
   rememberBest(track, best);
   if (!completed || track !== trackId || !validLap(completed.elapsedMs) ||
       (completed.rulesRevision !== undefined && completed.rulesRevision !== online.lobby?.rulesRevision)) return;
-  lastLapConfirmation = performance.now();
+  lapTimer = null;
   lapPendingUntil = 0;
-  showLapStatus(`Круг засчитан · ${timeFormat(completed.elapsedMs / 1000)}`);
+  showLapStatus();
 }
 
-function resetLapTiming() {
-  lap = 1;
+function resetRaceTiming(countdown = false) {
+  racePending = countdown;
   lapClock = 0;
+  lapTimer = null;
   lapPendingUntil = 0;
-  lastLapConfirmation = -Infinity;
-  lapTimer = new LapTimer();
-  lapTimer.observe(vehicle.x, vehicle.z, lapClock);
+  clearGhostRace();
+  if (racePending) loadTrackGhost();
   showLapStatus();
 }
 
 function loadBest() {
   bestMs = 0;
-  const saved = readPlayerSettings().trackBests?.[trackId];
+  const saved = readPlayerSettings().raceBests?.[trackId];
   if (validLap(saved)) rememberBest(trackId, saved);
   if (personalBests[trackId]) bestMs = personalBests[trackId];
-  let legacy = Infinity;
-  try {
-    for (const rules of Object.keys(modes)) {
-      const prefix = trackId === 'blackridge' && rules === 'race' ? 'apex-best' : `apex-best-${trackId}-${rules}`;
-      cars.forEach((_, car) => compounds.forEach((_, tire) => {
-        const lapMs = Math.round(Number(localStorage.getItem(`${prefix}-${car}-${tire}`)) * 1000);
-        if (validLap(lapMs)) legacy = Math.min(legacy, lapMs);
-      }));
-    }
-  } catch { /* Session-only record */ }
-  if (validLap(legacy)) rememberBest(trackId, legacy);
 }
 
 function updateStartButton() {
@@ -635,15 +624,12 @@ function reset(next = mode) {
   spinDetector.reset();
   spinIndicator.hidden = true;
   spinIndicatorUntil = 0;
-  clearGhostRace();
-  ghostRacePending = next === 'countdown';
-  if (ghostRacePending) loadTrackGhost();
   const spawn = online.connected ? gridSpawn(online.slot) : start;
   vehicle.reset(spawn);
   online.reset({ car: carIndex, tire: tireIndex, front: tuning.front, rear: tuning.rear });
   lastAudioGear = vehicle.gear;
   view?.snap();
-  resetLapTiming();
+  resetRaceTiming(next === 'countdown');
   notice = 0;
   countdown = raceCountdownMs / 1000;
   if (next !== 'paused' || mode !== 'paused') updateMode(next);
@@ -847,8 +833,7 @@ function updateConnection(state, message) {
     online.send('nickname', { nickname });
   } else {
     updateLobby(null);
-    resetLapTiming();
-    clearGhostRace();
+    resetRaceTiming();
     get('peer-dots').replaceChildren();
     view?.snap();
     if (mode === 'ready') updateMode('ready');
@@ -1302,7 +1287,6 @@ window.addEventListener('keydown', event => {
   if (drivingActions.some(action => bindings.uses(action, code))) {
     event.preventDefault();
     keys.add(code);
-    if (!online.connected && mode === 'ready' && bindings.uses('gas', code)) startRace();
   }
   if (event.repeat) return;
   if (bindings.uses('down', code)) shift(-1);
@@ -1327,7 +1311,8 @@ document.addEventListener('visibilitychange', () => {
   online.setVisibility(!document.hidden);
   if (document.hidden && online.connected) {
     clearGhostRace();
-    resetLapTiming();
+    lapTimer?.reset();
+    lapClock = 0;
   }
   if (!document.hidden) view?.snap();
 });
@@ -1336,7 +1321,6 @@ document.querySelectorAll('[data-key]').forEach(button => {
     event.preventDefault();
     button.setPointerCapture(event.pointerId);
     touchKeys.add(button.dataset.key);
-    if (!online.connected && mode === 'ready' && button.dataset.key === 'ArrowUp') startRace();
   });
   button.addEventListener('lostpointercapture', () => touchKeys.delete(button.dataset.key));
 });
@@ -1445,14 +1429,14 @@ function readInputs(pad) {
 }
 
 function updateLap(dt, now) {
+  if (!lapTimer) return;
   lapClock += dt * 1000;
   const lapMs = lapTimer.observe(vehicle.x, vehicle.z, lapClock);
   if (!validLap(lapMs)) return;
-  lap++;
+  lapTimer = null;
   if (!online.connected) {
     rememberBest(trackId, lapMs);
-    showLapStatus(`Круг засчитан · ${timeFormat(lapMs / 1000)}`);
-  } else if (now - lastLapConfirmation > 1200) {
+  } else {
     lapPendingUntil = now + 4000;
     showLapStatus('Ждём подтверждения круга…');
   }
@@ -1492,16 +1476,28 @@ function updateMeter(meter, value) {
   if (label) label.textContent = `${percent}%`;
 }
 
-function updateHud(input = neutralInput, ghost = null) {
+function updateMapMarkers(ghost) {
+  const [x, y] = trackMap(vehicle.x, vehicle.z);
+  playerDot.setAttribute('cx', x);
+  playerDot.setAttribute('cy', y);
+  ghostDot.toggleAttribute('hidden', !ghost);
+  if (ghost) {
+    const [ghostX, ghostY] = trackMap(ghost.x, ghost.z);
+    ghostDot.setAttribute('cx', ghostX);
+    ghostDot.setAttribute('cy', ghostY);
+  }
+}
+
+function updateHud(input = neutralInput) {
   const diagnostic = online.diagnostics?.latest;
   if (diagnostic) get('diagnostic-summary').textContent =
     `RTT ${diagnostic.rttMs ?? '—'} мс · С последнего снимка: ${diagnostic.snapshotAgeMs === null ? '—' : Math.round(diagnostic.snapshotAgeMs) + ' мс'}`;
   get('boost-level').textContent = Math.round(vehicle.boost);
   get('speed').textContent = String(Math.round(vehicle.speed * 3.6)).padStart(3, '0');
   get('gear').textContent = vehicle.gear < 0 ? 'R' : vehicle.gear === 0 || (transmission === 'auto' && vehicle.speed < .35) ? 'N' : vehicle.gear;
-  get('time').textContent = timeFormat(lapTimer.startedAt === null ? 0 : (lapClock - lapTimer.startedAt) / 1000);
+  get('lap-live').hidden = !lapTimer;
+  if (lapTimer) get('time').textContent = timeFormat(lapTimer.startedAt === null ? 0 : (lapClock - lapTimer.startedAt) / 1000);
   get('best').textContent = bestMs ? timeFormat(bestMs / 1000) : '—';
-  get('lap').textContent = String(lap).padStart(2, '0');
   get('accel').textContent = (vehicle.ax / 9.81).toFixed(2);
   get('lateral').textContent = (Math.abs(vehicle.ay) / 9.81).toFixed(2);
   rpmBars.forEach((bar, i) => bar.classList.toggle('lit', i < vehicle.rpm / 7900 * rpmBars.length));
@@ -1513,15 +1509,6 @@ function updateHud(input = neutralInput, ghost = null) {
     loadBars[i].querySelector('b').style.width = `${Math.min(100, wheel.load / (vehicle.spec.mass * 9.81 * .45) * 100)}%`;
     loadBars[i].title = `${Math.round(wheel.load)} Н · ${Math.round(wheel.grip * 100)}% сцепления`;
   });
-  const [x, y] = trackMap(vehicle.x, vehicle.z);
-  get('map-dot').setAttribute('cx', x);
-  get('map-dot').setAttribute('cy', y);
-  ghostDot.toggleAttribute('hidden', !ghost);
-  if (ghost) {
-    const [ghostX, ghostY] = trackMap(ghost.x, ghost.z);
-    ghostDot.setAttribute('cx', ghostX);
-    ghostDot.setAttribute('cy', ghostY);
-  }
   updatePeerMap();
 }
 
@@ -1594,7 +1581,7 @@ function frame(now) {
     raceDeadline = online.raceDeadline() ?? raceDeadline;
     countdown = raceDeadline === null ? countdown - dt : (raceDeadline - now) / 1000;
     if (countdown <= 0) {
-      beginGhostLap();
+      beginRaceLap();
       if (mode === 'paused') {
         pausedFrom = 'running';
         updateStartButton();
@@ -1653,12 +1640,13 @@ function frame(now) {
   audio.update(vehicle, running);
   const ghostAt = ghostLap?.playbackMs;
   const replay = showGhost && ghostCar && ghostAt != null && sampleGhost(ghostReference, ghostAt, ghostCar) ? ghostCar : null;
+  updateMapMarkers(replay);
   view?.draw(vehicle, cockpit, running && vehicle.braking, dt,
     running || online.connected || now < lookSettlesUntil,
     online.peers, cameraLook, online.lobby?.names, replay);
   if ((hudWait -= dt) <= 0) {
     hudWait = .06;
-    updateHud(running ? input : neutralInput, replay);
+    updateHud(running ? input : neutralInput);
   }
   requestAnimationFrame(frame);
 }
@@ -1671,6 +1659,7 @@ showTransmissionSetting();
 showStabilitySetting();
 if (playerSettings.diagnostics === true) applyDiagnosticsSetting(true);
 refreshBindings();
+updateMapMarkers(null);
 updateHud();
 loadTrackGhost();
 if (autoOnline && view) online.connect('');
