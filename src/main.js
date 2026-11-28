@@ -31,7 +31,7 @@ import { actions, Bindings, steeringCurve } from './bindings.js';
 import { drivingMode, modes, selectMode } from './arcade.js';
 import { OnlineSession } from './online.js';
 import { gridSpawn, neutralInput, raceCountdownMs } from './network-state.js';
-import { enableSpeedometerPositioning } from './speedometer-position.js';
+import { enableHudPositioning } from './hud-position.js';
 import { SpinDetector } from './spin-detector.js';
 
 const app = document.querySelector('#app');
@@ -117,19 +117,17 @@ app.innerHTML = `
         </aside>
         <div id="race-message" class="race-message" aria-live="polite" hidden></div>
         <div id="graphics-error" class="race-message" hidden>Для запуска 3D-трассы включите WebGL в браузере.</div>
-        <div class="hud-bottom">
-          <div class="boost-hud" id="boost-hud" hidden>БУСТ <strong id="boost-level">100</strong></div>
-          <div class="minimap" aria-label="Карта трассы">
-            <svg viewBox="0 0 116 104" role="img" aria-label="Положение автомобиля на трассе">
-              <path id="map-outer" class="map-outer" d="${trackPath()}"/><path id="map-path" class="map-path" d="${trackPath()}"/>
-              <circle id="map-start" cx="${trackMap(finish.x, finish.z)[0]}" cy="${trackMap(finish.x, finish.z)[1]}" r="2.2" fill="#f5eee8"/>
-              <g id="peer-dots"></g>
-              <circle id="map-dot" r="3.6"/>
-            </svg>
-            <span id="map-label">BLACKRIDGE</span>
-          </div>
+        <div class="boost-hud" id="boost-hud" hidden>БУСТ <strong id="boost-level">100</strong></div>
+        <div class="minimap movable-hud" id="minimap" role="group" tabindex="0" aria-label="Мини-карта. Перетащи мышью или перемещай стрелками" title="Перетащи мини-карту">
+          <svg viewBox="0 0 116 104" role="img" aria-label="Положение автомобиля на трассе">
+            <path id="map-outer" class="map-outer" d="${trackPath()}"/><path id="map-path" class="map-path" d="${trackPath()}"/>
+            <circle id="map-start" cx="${trackMap(finish.x, finish.z)[0]}" cy="${trackMap(finish.x, finish.z)[1]}" r="2.2" fill="#f5eee8"/>
+            <g id="peer-dots"></g>
+            <circle id="map-dot" r="3.6"/>
+          </svg>
+          <span id="map-label">BLACKRIDGE</span>
         </div>
-        <div class="speedometer" id="speedometer" role="group" tabindex="0" aria-label="Приборы. Перетащи мышью или перемещай стрелками" title="Перетащи приборы">
+        <div class="speedometer movable-hud" id="speedometer" role="group" tabindex="0" aria-label="Приборы. Перетащи мышью или перемещай стрелками" title="Перетащи приборы">
           <div>
             <div class="rpm" id="rpm" aria-hidden="true">${Array.from({ length: 24 }, (_, i) => `<i class="${i > 19 ? 'redline' : ''}"></i>`).join('')}</div>
             <div class="speed-row"><div class="speed-value"><strong id="speed">000</strong> <span>КМ/Ч</span></div><div class="gear"><span id="gear-mode">АВТО</span><strong id="gear">N</strong></div></div>
@@ -137,8 +135,12 @@ app.innerHTML = `
           <div class="driving-meters">
             <div class="steering-meter" id="steering-meter" role="meter" aria-label="Поворот передних колёс" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0"></div>
             <div class="pedal-meters">
-              <div class="pedal-meter brake-meter" id="brake-meter" role="meter" aria-label="Педаль тормоза" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><span aria-hidden="true">Т</span></div>
-              <div class="pedal-meter gas-meter" id="gas-meter" role="meter" aria-label="Педаль газа" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><span aria-hidden="true">Г</span></div>
+              <div class="pedal-meter brake-meter" id="brake-meter" role="meter" aria-label="Педаль тормоза" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div class="pedal-track" aria-hidden="true"><i></i></div><span class="pedal-value" aria-hidden="true">0%</span><span aria-hidden="true">Тормоз</span>
+              </div>
+              <div class="pedal-meter gas-meter" id="gas-meter" role="meter" aria-label="Педаль газа" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div class="pedal-track" aria-hidden="true"><i></i></div><span class="pedal-value" aria-hidden="true">0%</span><span aria-hidden="true">Газ</span>
+              </div>
             </div>
           </div>
         </div>
@@ -205,7 +207,9 @@ app.innerHTML = `
                   <div class="minimap-control">
                     <label for="${key}">${label}</label><output id="${key}-value" for="${key}">${initial}%</output>
                     <input id="${key}" type="range" min="${min}" max="${max}" step="5" value="${initial}">
-                  </div>`).join('')}</div>
+                  </div>`).join('')}
+                  <button type="button" class="small-toggle" id="minimap-reset">Вернуть мини-карту вправо</button>
+                </div>
               </div>
               <div>
                 <button type="button" class="small-toggle" id="speedometer-reset">Вернуть спидометр вниз</button>
@@ -338,8 +342,10 @@ const viewport = get('viewport');
 const spinIndicator = get('spin-indicator');
 const spinDetector = new SpinDetector();
 let spinIndicatorUntil = 0;
-enableSpeedometerPositioning(viewport, get('speedometer'), get('speedometer-reset'), playerSettings.speedometerPosition,
+enableHudPositioning(viewport, get('speedometer'), get('speedometer-reset'), playerSettings.speedometerPosition,
   position => savePlayerSettings({ speedometerPosition: position }));
+enableHudPositioning(viewport, get('minimap'), get('minimap-reset'), playerSettings.minimapPosition,
+  position => savePlayerSettings({ minimapPosition: position }));
 const startButton = get('start');
 const menuToggle = get('menu-toggle');
 const message = get('race-message');
@@ -1194,6 +1200,8 @@ function updateMeter(meter, value) {
   if (meter.getAttribute('aria-valuenow') === percent) return;
   meter.setAttribute('aria-valuenow', percent);
   meter.style.setProperty('--meter-level', `${percent}%`);
+  const label = meter.querySelector('.pedal-value');
+  if (label) label.textContent = `${percent}%`;
 }
 
 function updateHud(input = neutralInput) {

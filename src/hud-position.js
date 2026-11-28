@@ -2,7 +2,7 @@ const inset = 8;
 const fraction = value => Math.max(0, Math.min(1, value));
 const keyboardSteps = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -12], ArrowDown: [0, 12] };
 
-export function enableSpeedometerPositioning(viewport, speedometer, resetButton, saved, save) {
+export function enableHudPositioning(viewport, panel, resetButton, saved, save) {
   let position = Number.isFinite(saved?.x) && Number.isFinite(saved?.y)
     ? { x: fraction(saved.x), y: fraction(saved.y) }
     : null;
@@ -10,22 +10,22 @@ export function enableSpeedometerPositioning(viewport, speedometer, resetButton,
 
   function availableSpace() {
     return {
-      x: Math.max(0, viewport.clientWidth - speedometer.offsetWidth - 2 * inset),
-      y: Math.max(0, viewport.clientHeight - speedometer.offsetHeight - 2 * inset),
+      x: Math.max(0, viewport.clientWidth - panel.offsetWidth - 2 * inset),
+      y: Math.max(0, viewport.clientHeight - panel.offsetHeight - 2 * inset),
     };
   }
 
   function render() {
-    speedometer.classList.toggle('positioned', Boolean(position));
+    panel.classList.toggle('positioned', Boolean(position));
     resetButton.disabled = !position;
     if (!position) {
-      speedometer.style.left = '';
-      speedometer.style.top = '';
+      panel.style.left = '';
+      panel.style.top = '';
       return;
     }
     const space = availableSpace();
-    speedometer.style.left = `${inset + position.x * space.x}px`;
-    speedometer.style.top = `${inset + position.y * space.y}px`;
+    panel.style.left = `${inset + position.x * space.x}px`;
+    panel.style.top = `${inset + position.y * space.y}px`;
   }
 
   function moveTo(clientX, clientY) {
@@ -38,33 +38,33 @@ export function enableSpeedometerPositioning(viewport, speedometer, resetButton,
     render();
   }
 
-  speedometer.addEventListener('pointerdown', event => {
+  panel.addEventListener('pointerdown', event => {
     if (event.button !== 0 || drag) return;
-    const rect = speedometer.getBoundingClientRect();
+    const rect = panel.getBoundingClientRect();
     drag = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top,
       startX: event.clientX, startY: event.clientY, moved: false };
-    speedometer.setPointerCapture(event.pointerId);
-    speedometer.classList.add('dragging');
+    panel.setPointerCapture(event.pointerId);
+    panel.classList.add('dragging');
     event.preventDefault();
   });
-  speedometer.addEventListener('pointermove', event => {
+  panel.addEventListener('pointermove', event => {
     if (drag?.id !== event.pointerId) return;
     if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 2) return;
     drag.moved = true;
     moveTo(event.clientX - drag.x, event.clientY - drag.y);
   });
-  speedometer.addEventListener('lostpointercapture', event => {
+  panel.addEventListener('lostpointercapture', event => {
     if (drag?.id !== event.pointerId) return;
     if (drag.moved) save(position);
     drag = null;
-    speedometer.classList.remove('dragging');
+    panel.classList.remove('dragging');
   });
-  speedometer.addEventListener('keydown', event => {
+  panel.addEventListener('keydown', event => {
     const step = keyboardSteps[event.code];
     if (!step || event.ctrlKey || event.altKey || event.metaKey) return;
     event.preventDefault();
     event.stopPropagation();
-    const rect = speedometer.getBoundingClientRect();
+    const rect = panel.getBoundingClientRect();
     moveTo(rect.left + step[0], rect.top + step[1]);
     save(position);
   });
@@ -76,6 +76,6 @@ export function enableSpeedometerPositioning(viewport, speedometer, resetButton,
 
   const observer = new ResizeObserver(render);
   observer.observe(viewport);
-  observer.observe(speedometer);
+  observer.observe(panel);
   render();
 }

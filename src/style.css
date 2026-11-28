@@ -46,12 +46,10 @@ h1 span { color: #a19ca0; }
 .dashboard { display: grid; grid-template-columns: minmax(0, 1fr) 310px; align-items: start; gap: 17px; }
 .main-column { min-width: 0; }
 .viewport { position: relative; height: clamp(420px, 37.3vw, 630px); background: #35363b; border: 1px solid #373639; border-radius: 7px 7px 0 0; overflow: hidden; isolation: isolate; }
-.viewport { --minimap-scale: var(--minimap-windowed, 1); --speedometer-width: 182px; --map-hud-clearance: 66px; }
+.viewport { container-type: inline-size; --minimap-scale: var(--minimap-windowed, 1); --speedometer-width: 214px; --map-hud-clearance: 72px; --hud-edge: 17px; --hud-bottom: 16px; }
 #track, .vignette { position: absolute; inset: 0; width: 100%; height: 100%; }
 .vignette { pointer-events: none; background: linear-gradient(180deg, #13131863 0%, transparent 25%, transparent 70%, #0a0a0fa8 100%), radial-gradient(ellipse at 50% 46%, transparent 53%, #13101949 100%); }
-.hud-top, .hud-bottom { position: absolute; inset-inline: 17px; display: flex; justify-content: space-between; align-items: start; gap: 10px; pointer-events: none; z-index: 2; }
-.hud-top { top: 16px; }
-.hud-bottom { bottom: 16px; align-items: end; }
+.hud-top { position: absolute; top: 16px; inset-inline: var(--hud-edge); display: flex; justify-content: space-between; align-items: start; gap: 10px; pointer-events: none; z-index: 3; }
 .lap-clock, .view-tools button { border: 1px solid #ffffff25; border-radius: 5px; background: #141416dc; box-shadow: 0 2px 12px #0002; }
 .lap-clock { display: grid; grid-auto-flow: column; }
 .lap-clock > div { padding: 9px 13px 10px; min-width: 132px; }
@@ -66,10 +64,11 @@ h1 span { color: #a19ca0; }
 .view-tools svg { width: 15px; height: 15px; }
 #menu-toggle { font: 700 10px var(--mono); }
 #menu-toggle[aria-expanded="true"] { color: #ff967a; border-color: #af503b; }
-.speedometer { position: absolute; z-index: 2; bottom: 16px; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: minmax(0, 1fr) 38px; align-items: center; gap: 11px; padding: 8px 7px 4px; width: var(--speedometer-width); border-radius: 5px; text-shadow: 0 1px 3px #000, 0 1px 6px #000; cursor: grab; touch-action: none; user-select: none; }
+.movable-hud { position: absolute; z-index: 2; cursor: grab; touch-action: none; user-select: none; }
+.movable-hud.dragging { cursor: grabbing; }
+.movable-hud:focus-visible { outline: 2px solid #ffc3af; outline-offset: 2px; }
+.speedometer { bottom: 16px; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: minmax(0, 1fr) 64px; align-items: center; gap: 11px; padding: 8px 7px 4px; width: var(--speedometer-width); border-radius: 5px; text-shadow: 0 1px 3px #000, 0 1px 6px #000; }
 .speedometer.positioned { bottom: auto; transform: none; }
-.speedometer.dragging { cursor: grabbing; }
-.speedometer:focus-visible { outline: 2px solid #ffc3af; outline-offset: 2px; }
 .speedometer::before { position: absolute; inset: 2px auto auto 50%; width: 19px; height: 2px; transform: translateX(-50%); border-radius: 2px; background: #fff7; box-shadow: 0 1px 3px #000; content: ''; }
 .rpm { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; }
 .rpm i { height: 4px; background: #49474b; transform: skew(-13deg); box-shadow: 0 1px 3px #000; }
@@ -85,14 +84,36 @@ h1 span { color: #a19ca0; }
 .driving-meters { display: grid; gap: 4px; }
 .steering-meter { position: relative; height: 8px; margin-inline: 2px; background: linear-gradient(#ddd9, #ddd9) center / 100% 1px no-repeat, linear-gradient(#ddd9, #ddd9) center / 1px 5px no-repeat; }
 .steering-meter::after { content: ''; position: absolute; top: 50%; left: calc(50% + var(--meter-level, 0%) / 2); transform: translate(-50%, -50%); width: 5px; height: 5px; border-radius: 50%; background: #fff; box-shadow: 0 0 3px #000; transition: left .065s linear; }
-.pedal-meters { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; padding-bottom: 10px; }
-.pedal-meter { position: relative; height: 23px; border: 1px solid #fff6; border-radius: 2px; background: #1b1a1d73; }
-.pedal-meter i { position: absolute; inset: auto 0 0; height: var(--meter-level, 0%); background: var(--pedal-color); }
-.pedal-meter span { position: absolute; top: 100%; width: 100%; text-align: center; font: 700 8px/10px var(--mono); }
+.pedal-meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.pedal-meter { display: grid; justify-items: center; font: 700 10px/11px "Roboto Condensed Variable", sans-serif; }
+.pedal-track { position: relative; width: 18px; height: 22px; overflow: hidden; border: 1px solid #fff6; border-radius: 2px; background: #1b1a1d73; }
+.pedal-track i { position: absolute; inset: auto 0 0; height: var(--meter-level, 0%); background: var(--pedal-color); }
+.pedal-value { margin-top: 2px; color: var(--pedal-color); font: 700 10px/12px var(--mono); }
 .brake-meter { --pedal-color: #ff7366; }
 .gas-meter { --pedal-color: #85dc9b; }
-.minimap { --minimap-width: 122px; --minimap-height: 89px; --map-width: calc(var(--minimap-width) * var(--minimap-scale)); --map-background: var(--minimap-background-opacity, 1); min-width: 0; width: var(--map-width); max-width: 100%; margin-inline-start: auto; margin-bottom: clamp(0px, (var(--map-width) + var(--speedometer-width) / 2 + 7px - 50%) * 8, var(--map-hud-clearance)); padding: 5px 7px 8px; border: 1px solid rgb(255 255 255 / calc(.145 * var(--map-background))); border-radius: 5px; background: rgb(20 20 22 / calc(.86 * var(--map-background))); text-align: center; }
-.minimap svg { width: 100%; height: calc(var(--minimap-height) * var(--minimap-scale)); }
+.minimap {
+  --minimap-width: 122px;
+  --minimap-height: 89px;
+  --map-width: calc(var(--minimap-width) * var(--minimap-scale));
+  --map-background: var(--minimap-background-opacity, 1);
+  --map-lift: clamp(0px, (var(--map-width) + var(--speedometer-width) / 2 + var(--hud-edge) + 7px - 50cqw) * 8, var(--map-hud-clearance));
+  --map-bottom: calc(var(--hud-bottom) + var(--map-lift));
+  right: var(--hud-edge);
+  bottom: var(--map-bottom);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: var(--map-width);
+  max-width: calc(100% - 2 * var(--hud-edge));
+  max-height: calc(100% - var(--map-bottom) - var(--hud-edge));
+  padding: 5px 7px 8px;
+  border: 1px solid rgb(255 255 255 / calc(.145 * var(--map-background)));
+  border-radius: 5px;
+  background: rgb(20 20 22 / calc(.86 * var(--map-background)));
+}
+.minimap.positioned { right: auto; bottom: auto; }
+.minimap svg { flex: 0 1 auto; min-height: 0; width: 100%; height: calc(var(--minimap-height) * var(--minimap-scale)); }
 .minimap span { color: #f0edeb; font: 650 8px var(--mono); letter-spacing: .17em; text-shadow: 0 1px 3px #000; }
 .map-outer, .map-path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .map-outer { stroke: #111; stroke-width: 7; }
@@ -179,12 +200,11 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
 .track-label svg { width: 14px; height: 14px; }
 .touch-controls { display: none; }
 @media (pointer: coarse) {
-  .viewport { --map-hud-clearance: 105px; }
+  .viewport { --map-hud-clearance: 110px; --hud-bottom: 63px; }
   .touch-controls { display: flex; justify-content: space-between; position: absolute; inset-inline: 12px; bottom: 12px; z-index: 3; pointer-events: none; }
   .touch-controls > div { display: flex; gap: 6px; }
   .touch-controls button { min-width: 47px; height: 43px; padding: 0 8px; display: grid; place-items: center; background: #151418eb; border: 1px solid #ffffff50; border-radius: 5px; touch-action: none; pointer-events: auto; font-size: 12px; font-weight: 820; }
   .touch-controls button:active { background: #a8432d; }
-  .hud-bottom { bottom: 63px; }
   .speedometer:not(.positioned) { bottom: 100px; }
 }
 @media (max-width: 1100px) {
@@ -221,15 +241,14 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
   .page-heading { flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
   h1 { font-size: clamp(39px, 10.2vw, 54px); }
   .primary { height: 39px; min-width: 164px; font-size: 12px; }
-  .hud-top, .hud-bottom { inset-inline: 8px; }
+  .viewport { --hud-edge: 8px; --speedometer-width: 188px; }
   .hud-top { top: 8px; }
   .lap-clock > div { min-width: 100px; padding: 7px 7px 8px; }
   .lap-clock .best { min-width: 49px; }
   .lap-clock strong { font-size: 12px; }
   .lap-clock .eyebrow { font-size: 8px; }
   .view-tools button { padding: 0 6px; height: 30px; }
-  .viewport { --speedometer-width: 158px; }
-  .speedometer { gap: 8px; }
+  .speedometer { grid-template-columns: minmax(0, 1fr) 59px; gap: 8px; }
   .speed-value strong { font-size: 29px; }
   .minimap { --minimap-width: 87px; --minimap-height: 65px; }
   .minimap span { font-size: 7px; }
@@ -258,6 +277,7 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
 .race-settings > h3 { font-size: 17px; margin: 0; }
 .race-settings .subheading h4 { margin: 0; font-size: 12px; letter-spacing: .08em; }
 .minimap-controls { display: grid; gap: 9px; }
+.minimap-controls > button { justify-self: start; }
 .minimap-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 10px; font-size: 13px; }
 .minimap-control output { color: var(--muted); font: 650 11px var(--mono); }
 .minimap-control input { grid-column: 1 / -1; width: 100%; margin: 0; min-height: 21px; accent-color: var(--accent); }
@@ -364,7 +384,7 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
 .binding-head { margin: 9px 0 5px; color: var(--muted); font-size: 11px; }
 .binding-row { margin-bottom: 5px; font-size: 13px; }
 .binding-row button { min-width: 0; overflow-wrap: anywhere; }
-.boost-hud { color: #f2c566; border: 1px solid #665339; background: #151518; border-radius: 4px; padding: 7px 9px; font-size: 11px; }
+.boost-hud { position: absolute; z-index: 2; bottom: var(--hud-bottom); left: var(--hud-edge); pointer-events: none; color: #f2c566; border: 1px solid #665339; background: #151518; border-radius: 4px; padding: 7px 9px; font-size: 11px; }
 .boost-hud strong { margin-left: 3px; font: 650 15px var(--mono); }
 #peer-dots .bot-dot { fill: #d79cec; }
 
