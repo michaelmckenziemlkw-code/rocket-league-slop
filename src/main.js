@@ -134,7 +134,7 @@ app.innerHTML = `
             <circle id="map-start" cx="${trackMap(finish.x, finish.z)[0]}" cy="${trackMap(finish.x, finish.z)[1]}" r="2.2" fill="#f5eee8"/>
             <g id="peer-dots"></g>
             <circle id="map-ghost" r="${mapMarkerRadius}" aria-hidden="true" hidden/>
-            <circle id="map-dot" r="${mapMarkerRadius}"/>
+            <circle id="map-dot" r="3.6"/>
           </svg>
           <span id="map-label">${tracks[trackId].mapName}</span>
         </div>
