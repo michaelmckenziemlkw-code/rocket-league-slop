@@ -32,6 +32,46 @@ function longitudinalDemand(slip, speed) {
   return 1.85 * Math.tanh(ratio * 8.8 / 1.85);
 }
 
+function formulaTireForce(slip, lateral, referenceSpeed, sideDemand, peak) {
+  const longDemand = 8.8 * slip / referenceSpeed;
+  const demand = Math.hypot(longDemand, sideDemand);
+  const ratio = demand / peakTireDemand;
+  if (ratio <= 1) {
+    const scale = peak / peakTireDemand * (1 + ratio - ratio * ratio);
+    return { fx: longDemand * scale, fy: sideDemand * scale, demand };
+  }
+
+  // Past the adhesion peak, the force approaches kinetic friction opposing contact patch slip.
+  const slide = Math.min(1, (ratio - 1) / 3);
+  const blend = slide * slide * (3 - 2 * slide);
+  const rollingScale = peak * (1 - blend) / demand;
+  const slidingScale = .78 * peak * blend / Math.hypot(slip, lateral);
+  return { fx: longDemand * rollingScale + slip * slidingScale,
+    fy: sideDemand * rollingScale - lateral * slidingScale, demand };
+}
+
+function solveFormulaContact(forward, lateral, stiffness, peak, drivenOmega, brakeStep, radius, angularResponse, bodyResponse) {
+  const referenceSpeed = Math.max(3.5, Math.abs(forward));
+  const sideDemand = -Math.atan2(lateral, Math.max(2.4, Math.abs(forward))) * stiffness;
+  const direction = Math.sign(move(drivenOmega, 0, brakeStep) * radius - forward);
+  let lower = 0;
+  let upper = peak * Math.abs(direction);
+  // Find the tire force and wheel speed together after brake torque and road reaction.
+  for (let i = 0; i < 9 && direction; i++) {
+    const force = (lower + upper) / 2;
+    const candidate = direction * force;
+    const omega = move(drivenOmega - candidate * angularResponse, 0, brakeStep);
+    const slip = omega * radius - forward - candidate * bodyResponse;
+    const { fx } = formulaTireForce(slip, lateral, referenceSpeed, sideDemand, peak);
+    if (direction * fx > force) lower = force;
+    else upper = force;
+  }
+  const fx = direction * (lower + upper) / 2;
+  const omega = move(drivenOmega - fx * angularResponse, 0, brakeStep);
+  const { fy, demand } = formulaTireForce(omega * radius - forward - fx * bodyResponse, lateral, referenceSpeed, sideDemand, peak);
+  return { fx, fy, demand, omega };
+}
+
 function gripSteeringAngle(requested, forward, lateral, tireSpeed, stiffness, rearGripFactor) {
   if (requested === 0) return 0;
   const motion = clamp((Math.abs(forward) - 2) / 6, 0, 1);
@@ -65,6 +105,7 @@ export class Vehicle {
     this.braking = false;
     this.brakePressure = 0;
     this.reverseArmed = true;
+    this.longitudinalTireAcceleration = 0;
     this.bodyPitch = 0;
     this.bodyRoll = 0;
     this.pitchRate = 0;
@@ -148,7 +189,8 @@ export class Vehicle {
         Math.min(car.power * 735.5 * .84 / Math.max(4, transmissionSpeed), car.mass * (car.launch ?? 9.6) * (1 - (this.gear - 1) * .1));
     }
 
-    const transferF = car.mass * this.ax * car.center / car.wheelbase;
+    const pitchAcceleration = brakes ? this.longitudinalTireAcceleration : this.ax;
+    const transferF = car.mass * pitchAcceleration * car.center / car.wheelbase;
     const rollMoment = car.mass * this.ay * car.center;
     const downforce = (car.aero ?? 0) * this.speed ** 2;
     // While the rear steps outward, steer for a smaller front slip angle so the
@@ -170,6 +212,7 @@ export class Vehicle {
       totalL -= (right.x * grade.nz - right.z * grade.nx) * slopeForce;
     }
     let moment = 0;
+    let longitudinalTireForce = 0;
 
     for (const wheel of this.wheels) {
       const axleLoad = wheel.front ? frontLoad + .44 * downforce : car.mass * gravity - frontLoad + .56 * downforce;
@@ -197,52 +240,45 @@ export class Vehicle {
       const tangent = Math.tan(this.steer);
       const requested = wheel.front ? Math.atan(tangent / (1 - wheel.x * tangent / car.wheelbase)) : 0;
       wheel.angle = this.stability
-        ? gripSteeringAngle(requested, f, l, nextOmega * car.tire, stiffness, rearGripFactor)
+        ? gripSteeringAngle(requested, f, l, (brakes ? wheel.omega : nextOmega) * car.tire, stiffness, rearGripFactor)
         : requested;
       const sin = Math.sin(wheel.angle);
       const cos = Math.cos(wheel.angle);
       const wheelF = f * cos + l * sin;
       const wheelL = l * cos - f * sin;
-      const slip = nextOmega * car.tire - wheelF;
-      const slipAngle = Math.atan2(wheelL, Math.max(2.4, Math.abs(wheelF)));
-      const longDemand = longitudinalDemand(slip, wheelF);
-      const sideDemand = -slipAngle * stiffness;
-      const demand = Math.hypot(longDemand, sideDemand);
-      const fade = 1 - (wheel.front ? .22 : .18) * Math.tanh(Math.max(0, demand - peakTireDemand) * .85);
-      const scale = peak * fade / Math.max(1, demand);
-      let longForce = longDemand * scale;
-      let fy = sideDemand * scale;
-      if (brakes && brakeTorque) {
-        // A locked tire slides against its direction of travel, regardless of its steering angle.
-        const brakingSlip = -slip * Math.sign(wheelF) / Math.max(3.5, Math.abs(wheelF));
-        const locked = clamp((brakingSlip - .18) / .68, 0, 1);
-        if (locked > 0) {
-          const slide = locked * .78 * peak / Math.max(2.4, Math.hypot(wheelF, wheelL));
-          longForce = longForce * (1 - locked) - wheelF * slide;
-          fy = fy * (1 - locked) - wheelL * slide;
-        }
-      }
-      const matchingForce = slip / (dt * (car.tire ** 2 / wheelInertia + 1 / car.mass));
-      const fx = clamp(longForce, Math.min(0, matchingForce), Math.max(0, matchingForce));
-      wheel.omega = nextOmega - fx * car.tire * dt / wheelInertia;
-      if (brakeTorque && Math.abs(nextOmega) < .01) {
-        // Only the torque left after stopping the wheel can keep it locked against the road.
-        const holdingStep = brakes ? Math.max(0, brakeStep - Math.abs(drivenOmega)) : brakeStep;
-        wheel.omega = move(wheel.omega, 0, holdingStep);
+      let fx, fy;
+      if (brakes) {
+        const contact = solveFormulaContact(wheelF, wheelL, stiffness, peak, drivenOmega, brakeStep,
+          car.tire, car.tire * dt / wheelInertia, dt / car.mass);
+        ({ fx, fy, omega: wheel.omega, demand: wheel.demand } = contact);
+      } else {
+        const slip = nextOmega * car.tire - wheelF;
+        const slipAngle = Math.atan2(wheelL, Math.max(2.4, Math.abs(wheelF)));
+        const longDemand = longitudinalDemand(slip, wheelF);
+        const sideDemand = -slipAngle * stiffness;
+        wheel.demand = Math.hypot(longDemand, sideDemand);
+        const fade = 1 - (wheel.front ? .22 : .18) * Math.tanh(Math.max(0, wheel.demand - peakTireDemand) * .85);
+        const scale = peak * fade / Math.max(1, wheel.demand);
+        const matchingForce = slip / (dt * (car.tire ** 2 / wheelInertia + 1 / car.mass));
+        fx = clamp(longDemand * scale, Math.min(0, matchingForce), Math.max(0, matchingForce));
+        fy = sideDemand * scale;
+        wheel.omega = nextOmega - fx * car.tire * dt / wheelInertia;
+        if (brakeTorque && Math.abs(nextOmega) < .01) wheel.omega = move(wheel.omega, 0, brakeStep);
       }
       wheel.spin = (wheel.spin + wheel.omega * dt) % (2 * Math.PI);
-      wheel.demand = demand;
       wheel.grip = Math.hypot(fx, fy) / peak;
 
       const along = fx * cos - fy * sin - clamp(wheelF, -1, 1) * surface.drag * wheel.load;
       const across = fx * sin + fy * cos;
       totalF += along;
+      longitudinalTireForce += along;
       totalL += across;
       moment += wheel.y * across - wheel.x * along;
     }
 
     const ax = totalF / car.mass;
     const ay = totalL / car.mass;
+    this.longitudinalTireAcceleration = longitudinalTireForce / car.mass;
     this.ax += (ax - this.ax) * Math.min(1, dt * 11);
     this.ay += (ay - this.ay) * Math.min(1, dt * 11);
     // Damped chassis movement follows the load transfer without snapping on weight changes.

@@ -63,6 +63,8 @@ h1 span { color: #a19ca0; }
 .view-tools button { display: flex; justify-content: center; align-items: center; padding: 0 9px; height: 34px; gap: 7px; font-size: 11px; font-weight: 800; letter-spacing: .05em; }
 .view-tools button:hover { background: #333034; }
 .view-tools svg { width: 15px; height: 15px; }
+#menu-toggle { font: 700 10px var(--mono); }
+#menu-toggle[aria-expanded="true"] { color: #ff967a; border-color: #af503b; }
 .speedometer { padding: 10px 11px 7px; width: 205px; }
 .rpm { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; }
 .rpm i { height: 5px; background: #49474b; transform: skew(-13deg); }
@@ -230,10 +232,14 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
 .car-thumb::before { inset-block: 35px 6px; }
 .race-settings {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px 18px;
-  padding: 16px 18px 18px;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #131315;
 }
+.race-settings > h3 { font-size: 17px; margin: 0; }
+.race-settings .subheading h4 { margin: 0; font-size: 12px; letter-spacing: .08em; }
 .small-toggle, .axle-row button {
   border: 1px solid #3b383d;
   border-radius: 4px;
@@ -265,7 +271,6 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
   .view-tools { gap: 3px; }
   .view-tools button { padding: 0 4px; }
   .pad-info { align-items: start; }
-  .race-settings { grid-template-columns: 1fr; }
 }
 
 .gamepad-navigation button:focus { outline: 2px solid #ffc3af; outline-offset: 2px; }
@@ -287,11 +292,8 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
 .network-form button { min-width: 109px; padding: 0 8px; }
 #peer-dots circle { fill: #7cd1fa; stroke: #1c334d; stroke-width: 1px; }
 
-.pause-actions, .room-buttons { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
-.viewport[data-mode="paused"] .race-message { width: 395px; }
-.pause-actions { justify-content: center; }
-.pause-actions button { background: #242429; border: 1px solid #61534d; border-radius: 4px; padding: 7px 10px; pointer-events: auto; }
-.room-settings { grid-column: 1 / -1; padding-top: 12px; border-top: 1px solid var(--line); }
+.room-buttons { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+.room-settings { padding-top: 12px; border-top: 1px solid var(--line); }
 #car-settings-open { grid-column: 1 / -1; margin-top: 8px; padding: 4px 8px; }
 .room-buttons button, .binding-area button { padding: 4px 8px; }
 .game-dialog {
@@ -311,6 +313,9 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
 .game-dialog-header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .game-dialog-header h2 { margin: 0; font-size: 23px; }
 .game-dialog-header button, .bot-dialog .small-toggle { min-height: 34px; padding: 4px 8px; }
+.pause-menu { width: min(540px, calc(100% - 24px)); scroll-padding-top: 112px; }
+.pause-menu .game-dialog-header { display: grid; gap: 8px; }
+.pause-menu-body { display: grid; gap: 12px; padding: 16px 18px 18px; }
 .bot-dialog-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; padding: 16px 18px 18px; }
 .bot-dialog-body section { min-width: 0; padding: 12px; background: #131315; border: 1px solid var(--line); border-radius: 6px; }
 #bot-setup[hidden] + section { grid-column: 1 / -1; }
@@ -331,7 +336,6 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
 @media (max-width: 540px) {
   .bot-dialog-body { grid-template-columns: 1fr; }
 }
-.binding-area { grid-column: 1 / -1; }
 .binding-head, .binding-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; align-items: center; }
 .binding-head { margin: 9px 0 5px; color: var(--muted); font-size: 11px; }
 .binding-row { margin-bottom: 5px; font-size: 13px; }

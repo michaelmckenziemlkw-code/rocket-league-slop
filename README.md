@@ -89,6 +89,57 @@ bash scripts/deploy-public.sh ПУБЛИЧНЫЙ_IP_VPS 3100
 
 Подставьте IPv4, назначенный интерфейсу VPS. Скрипт собирает отдельную копию и управляет сессией `apex-public`. Экземпляр игры, привязанный к внутреннему адресу VPN, продолжает работать в своей сессии и обслуживает отдельную комнату. Для прямого входа все игроки открывают публичный URL с выключенным VPN. Локальная проверка в скрипте проверяет запуск Node.js. Доступность TCP-порта извне зависит от настроек провайдера и VPS.
 
+### Автообновление на VPS
+
+На Ubuntu с установленным `cron` выполните этот блок от `root` один раз. Используйте адрес и порт публичного экземпляра игры.
+
+```bash
+cd /home/apexgame
+runuser -u apexgame -- git -C /home/apexgame/rocket-league-slop pull --ff-only origin main &&
+  bash /home/apexgame/rocket-league-slop/scripts/install-auto-update.sh 91.205.220.52 3100
+```
+
+Каждые пять минут `apexgame` проверяет `main` и сверяет хеш сборки с `/api/session`. При обновлении публичный экземпляр перезапускается. Журнал команды развёртывания доступен в реальном времени.
+
+```bash
+journalctl -t apex-auto-update -n 40 -f
+```
+
+#### Доступ к закрытому репозиторию
+
+Если установщик сообщает, что `apexgame` не может прочитать `main` без входа, создайте отдельный ключ для обновления.
+
+```bash
+cd /home/apexgame
+install -d -m 0700 -o apexgame -g "$(id -gn apexgame)" /home/apexgame/.ssh
+runuser -u apexgame -- bash <<'APEX'
+set -e
+key="$HOME/.ssh/apex-github"
+if [ ! -f "$key" ]; then ssh-keygen -q -t ed25519 -N '' -f "$key"; fi
+cat "$key.pub"
+APEX
+```
+
+Скопируйте выведенную строку `ssh-ed25519 …` в **Add deploy key**. Оставьте **Allow write access** выключенным. [Deploy keys репозитория](https://github.com/michaelmckenziemlkw-code/rocket-league-slop/settings/keys)
+
+Настройте ключ в клоне на VPS и повторите установку. SSH использует порт 443 и опубликованный ключ сервера GitHub. [Ключи GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)
+
+```bash
+cd /home/apexgame
+runuser -u apexgame -- bash <<'APEX'
+set -e
+cd "$HOME/rocket-league-slop"
+printf '%s\n' '[ssh.github.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$HOME/.ssh/apex-known-hosts"
+remote=ssh://git@ssh.github.com:443/michaelmckenziemlkw-code/rocket-league-slop.git
+ssh_command="ssh -F /dev/null -i $HOME/.ssh/apex-github -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/apex-known-hosts -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=10"
+git -c core.sshCommand="$ssh_command" ls-remote --exit-code "$remote" refs/heads/main
+git config core.sshCommand "$ssh_command"
+git remote set-url origin "$remote"
+APEX
+```
+
+### Тестовый экземпляр
+
 Чтобы проверить новую ветку рядом с работающей игрой, используйте порт 3102 и цель `preview`. Скрипт загружает выбранный коммит в отдельный каталог, запускает свою сессию `apex-preview` и печатает URL после HTTP-проверки хеша сборки.
 
 ```sh

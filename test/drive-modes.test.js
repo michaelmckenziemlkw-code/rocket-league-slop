@@ -135,6 +135,28 @@ test('locked front tires give up turn-in until the brake pedal is released', () 
   assert.ok(released.heading > locked.heading + .09);
 });
 
+test('light braking loads the front tires while both axles keep rolling below peak slip', () => {
+  const dry = { surface: () => ({ grip: 1, drag: .014 }), constrain() {} };
+  for (const spec of cars.slice(-2)) {
+    const moving = () => {
+      const vehicle = new Vehicle(spec, compounds[1], { x: 0, z: 0, heading: 0 });
+      vehicle.vz = -110 / 3.6;
+      for (const wheel of vehicle.wheels) wheel.omega = -vehicle.vz / spec.tire;
+      return vehicle;
+    };
+    const braking = moving();
+    const coasting = moving();
+    for (let i = 0; i < 8; i++) {
+      braking.step({ ...neutralInput, reverse: .32 }, dry);
+      coasting.step(neutralInput, dry);
+    }
+    assert.ok(braking.wheels[0].load > coasting.wheels[0].load + 100);
+    assert.ok(braking.wheels[2].load < coasting.wheels[2].load - 100);
+    assert.ok(braking.wheels.every(wheel => wheel.omega * spec.tire > braking.speed * .9));
+    assert.ok(braking.wheels.every(wheel => wheel.demand < 1));
+  }
+});
+
 test('the formula brake stays a brake through a stop, then reverses on a fresh press', () => {
   const dry = { surface: () => ({ grip: 1, drag: .014 }), constrain() {} };
   for (const spec of cars.slice(-2)) {
