@@ -42,7 +42,7 @@ function updateProjection() {
   projectMap = (x, z) => [58 + (x - (minX + maxX) / 2) * scale, 52 + (z - (minZ + maxZ) / 2) * scale];
 }
 const trackMap = (x, z) => projectMap(x, z);
-const mapMarkerRadius = 3;
+const mapMarkerRadius = 2.5;
 const trackPath = () => samples.filter((_, i) => i % (trackId === 'spa' ? 9 : 4) === 0).map(({ x, z }, i) =>
   `${i ? 'L' : 'M'}${trackMap(x, z).map(p => p.toFixed(1)).join(' ')}`).join(' ') + 'Z';
 const lapDistance = () => (lapLength / 1000).toFixed(2).replace('.', ',') + ' км';
@@ -134,7 +134,7 @@ app.innerHTML = `
             <circle id="map-start" cx="${trackMap(finish.x, finish.z)[0]}" cy="${trackMap(finish.x, finish.z)[1]}" r="2.2" fill="#f5eee8"/>
             <g id="peer-dots"></g>
             <circle id="map-ghost" r="${mapMarkerRadius}" aria-hidden="true" hidden/>
-            <circle id="map-dot" r="3.6"/>
+            <circle id="map-dot" r="${mapMarkerRadius}"/>
           </svg>
           <span id="map-label">${tracks[trackId].mapName}</span>
         </div>

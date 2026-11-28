@@ -111,6 +111,9 @@ svg { display: block; width: 17px; height: 17px; stroke-width: 1.75; flex: none;
 .map-path { stroke: #a9a5a4; stroke-width: 3; }
 #map-dot { fill: #fff; }
 #map-ghost { fill: #7d7d7d; }
+#peer-dots circle { fill: #e54545; }
+#peer-dots .bot-dot { fill: #303030; }
+#map-dot, #peer-dots circle { stroke: #000; stroke-width: .8px; }
 .spin-indicator { position: absolute; z-index: 3; top: 55px; right: 18px; width: 9px; height: 9px; border: 1px solid #783728; border-radius: 50%; background: #ff936c; box-shadow: 0 0 6px #ff613b9c; pointer-events: none; }
 .race-message { z-index: 3; position: absolute; left: 50%; top: 43%; transform: translate(-50%, -50%); min-width: 174px; max-width: 85%; padding: 12px 23px; border: 1px solid #ffffff23; border-radius: 5px; text-align: center; background: #161417e6; }
 .race-message strong, .race-message span { display: block; }
@@ -272,7 +275,6 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
 .nickname-setting { display: grid; gap: 5px; font-size: 13px; }
 .nickname-setting input { width: 100%; min-width: 0; min-height: 34px; padding: 0 8px; border: 1px solid #3b383d; border-radius: 4px; background: #141416; color: var(--text); font: inherit; }
 .network-form button { min-width: 109px; padding: 0 8px; }
-#peer-dots circle { fill: var(--accent); }
 
 .room-buttons { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
 .room-settings { padding-top: 12px; border-top: 1px solid var(--line); }
@@ -373,7 +375,6 @@ kbd { display: inline-grid; place-items: center; height: 20px; min-width: 19px; 
 .binding-row button { min-width: 0; overflow-wrap: anywhere; }
 .boost-hud { position: absolute; z-index: 2; bottom: var(--hud-bottom); left: var(--hud-edge); pointer-events: none; color: #f2c566; border: 1px solid #665339; background: #151518; border-radius: 4px; padding: 7px 9px; font-size: 11px; }
 .boost-hud strong { margin-left: 3px; font: 650 15px var(--mono); }
-#peer-dots .bot-dot { fill: #d79cec; }
 
 .stunt-hint { margin: 0 0 9px; color: #b5a9a3; font-size: 12px; }
 
