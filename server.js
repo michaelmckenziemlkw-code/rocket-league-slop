@@ -13,6 +13,7 @@ import { RaceResults } from './src/race-results.js';
 import { LapTimer } from './src/lap-timer.js';
 import { TrackRecords } from './src/track-records.js';
 import { driverName, normalizeNickname } from './src/nickname.js';
+import { BrowserUpdates } from './src/browser-updates.js';
 import { gridSpawn, playerLimit, protocolVersion, raceCountdownMs, validVehicleState, vehicleState } from './src/network-state.js';
 
 const webRoot = fileURLToPath(new URL('./dist/', import.meta.url));
@@ -28,6 +29,10 @@ const commitPattern = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const build = process.env.APEX_BUILD ?? null;
 const deployedAt = Number.isFinite(Date.parse(process.env.APEX_DEPLOYED_AT)) ? process.env.APEX_DEPLOYED_AT : null;
 const historyPath = process.env.APEX_DEPLOY_HISTORY;
+const port = Number(process.env.PORT ?? 3000);
+const host = process.env.HOST ?? '0.0.0.0';
+const updates = new BrowserUpdates({ repo: process.env.APEX_BROWSER_UPDATE_REPO,
+  file: process.env.APEX_BROWSER_UPDATE_STATE, host, port, build });
 const records = new TrackRecords(process.env.APEX_RECORDS_PATH ?? fileURLToPath(new URL('./.apex-track-records.json', import.meta.url)));
 await records.load();
 selectTrack(defaultTrack);
@@ -42,11 +47,21 @@ async function deploymentHistory() {
 
 const server = createServer(async (request, response) => {
   try {
+    const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    if (pathname === '/api/update' && (request.method === 'GET' || request.method === 'POST')) {
+      if (request.method === 'POST' && !validUpdateRequest(request)) {
+        response.writeHead(403).end();
+        return;
+      }
+      const update = request.method === 'POST' ? await updates.start() : await updates.status();
+      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      response.end(JSON.stringify(update));
+      return;
+    }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       response.writeHead(405, { Allow: 'GET, HEAD' }).end();
       return;
     }
-    const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
     if (pathname === '/api/version') {
       const data = JSON.stringify({ build, deployedAt, history: await deploymentHistory() });
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -70,7 +85,8 @@ const server = createServer(async (request, response) => {
     let body = source;
     if (file === resolve(webRoot, 'index.html')) {
       const clientBuild = commitPattern.test(build) ? `<meta name="apex-client-build" content="${build}">` : '';
-      body = Buffer.from(source.toString().replace('</head>', `<meta name="apex-online" content="same-origin">${clientBuild}</head>`));
+      const updateMeta = updates.enabled ? '<meta name="apex-browser-updates" content="enabled">' : '';
+      body = Buffer.from(source.toString().replace('</head>', `<meta name="apex-online" content="same-origin">${clientBuild}${updateMeta}</head>`));
     }
     response.writeHead(200, {
       'Content-Type': type,
@@ -83,6 +99,13 @@ const server = createServer(async (request, response) => {
     response.writeHead(404).end();
   }
 });
+
+function validUpdateRequest({ headers }) {
+  const origin = headers.origin;
+  return (origin === `http://${headers.host}` || origin === `https://${headers.host}`) &&
+    (!headers['sec-fetch-site'] || headers['sec-fetch-site'] === 'same-origin') &&
+    !headers['transfer-encoding'] && !Number(headers['content-length']);
+}
 
 const wsServer = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
 const players = new Map();
@@ -359,6 +382,4 @@ server.on('close', () => {
   diagnostics.histogram.disable();
 });
 
-const port = Number(process.env.PORT ?? 3000);
-const host = process.env.HOST ?? '0.0.0.0';
 server.listen(port, host, () => console.log(`Apex Circuit listening on http://${host}:${server.address().port} · ${playerLimit} players`));

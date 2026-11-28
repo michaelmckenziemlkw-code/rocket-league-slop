@@ -33,6 +33,17 @@ test('ignores reversing from a stop and a U-turn with the car pointed into the t
   assert.equal(drive(detector, 120, turn, turn), 0);
 });
 
+test('catches a spin where the car almost stops before it can slide backwards', () => {
+  const detector = new SpinDetector();
+  drive(detector, 30, () => 0);
+  assert.equal(drive(detector, 85, frame => 2.7 * frame / 85), 0);
+  let detected = false;
+  for (let frame = 0; frame < 10; frame++) {
+    detected ||= detector.step({ heading: Math.PI, vx: 0, vz: -.9, airHeight: 0 }, dt);
+  }
+  assert.ok(detected);
+});
+
 test('clears the approach when resetting or leaving the ground', () => {
   const detector = new SpinDetector();
   drive(detector, 30, () => 0);

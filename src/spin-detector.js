@@ -16,7 +16,7 @@ export class SpinDetector {
 
   step({ heading, vx, vz, airHeight }, dt) {
     const speed = Math.hypot(vx, vz);
-    if (speed < 1.8 || airHeight > 0) {
+    if (speed < .75 || airHeight > 0) {
       this.reset();
       return false;
     }
@@ -44,7 +44,7 @@ export class SpinDetector {
     const spun = Math.abs(angleBetween(heading, this.startHeading)) >= minimumRotation;
     const stayedOnCourse = Math.abs(angleBetween(travel, this.startTravel)) < Math.PI / 2;
     this.reversedTime = spun && stayedOnCourse && alignment < -.7 ? this.reversedTime + dt : 0;
-    if (this.reversedTime < .08) return false;
+    if (this.reversedTime < .05) return false;
     this.reset();
     return true;
   }

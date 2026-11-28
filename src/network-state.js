@@ -34,7 +34,7 @@ export function validVehicleState(state) {
     Number.isInteger(state.gear) && state.gear >= -1 && state.gear <= 8 && typeof state.braking === 'boolean');
 }
 
-function interpolate(from, to, alpha, wraps) {
+export function interpolate(from, to, alpha, wraps) {
   const delta = to - from;
   return from + (wraps ? Math.atan2(Math.sin(delta), Math.cos(delta)) : delta) * alpha;
 }

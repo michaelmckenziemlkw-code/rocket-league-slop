@@ -24,10 +24,13 @@ import { gridSpawn, neutralInput, raceCountdownMs } from './network-state.js';
 import { enableHudPositioning } from './hud-position.js';
 import { SpinDetector } from './spin-detector.js';
 import { driverName, nicknameLength, normalizeNickname } from './nickname.js';
+import { GhostLap, sampleGhost } from './ghost-lap.js';
+import { loadGhost, saveBestGhost } from './ghost-storage.js';
 
 const app = document.querySelector('#app');
 const autoOnline = document.querySelector('meta[name="apex-online"]')?.content === 'same-origin';
 const clientBuild = document.querySelector('meta[name="apex-client-build"]')?.content;
+const browserUpdates = document.querySelector('meta[name="apex-browser-updates"]')?.content === 'enabled';
 const icon = (svg) => svg.replace('<svg', '<svg aria-hidden="true"');
 const apexMark = '<svg class="apex-mark" aria-hidden="true" viewBox="0 0 35 31"><path fill="currentColor" d="M0 28 15.7 2h8.4L8.4 28zm14 0 8.1-13.4L30.3 28zM24.2 4l10.4 18.2h-7.3l-6.8-12z"/></svg>';
 let projectMap;
@@ -159,6 +162,10 @@ app.innerHTML = `
               <button type="button" class="small-toggle" id="start">${icon(playIcon)} <span>Начать заезд</span></button>
               <button type="button" class="small-toggle" data-pause-page="quick" aria-pressed="true">Болид и трасса</button>
               <button type="button" class="small-toggle" data-pause-page="settings" aria-pressed="false">Настройки</button>
+            </div>
+            <div class="ghost-menu">
+              <button type="button" class="small-toggle" id="ghost-toggle" aria-pressed="true">Призрак лучшего круга</button>
+              <span id="ghost-summary" role="status"></span>
             </div>
             <p class="pause-version" ${autoOnline ? '' : 'hidden'}>
               <a href="/version" target="_blank" rel="noopener">Версия сервера <code id="server-build"></code></a>
@@ -300,6 +307,11 @@ app.innerHTML = `
                 </div>
               </section>
               <section class="settings-panel" id="settings-network" role="tabpanel" aria-labelledby="tab-network" hidden>
+                <div class="interface-actions" ${browserUpdates ? '' : 'hidden'}>
+                  <button type="button" class="small-toggle" id="check-update">Проверить обновления</button>
+                  <button type="button" class="small-toggle" id="reload-update" hidden>Перезагрузить игру</button>
+                  <p id="update-status" class="update-status" role="status"></p>
+                </div>
                 <section class="online-settings" aria-label="Сетевая игра">
                   <div class="subheading"><h3>СЕТЕВАЯ ИГРА</h3><span id="net-status" role="status">${autoOnline ? 'Подключение…' : 'Одиночный режим'}</span></div>
                   <form class="network-form" id="net-form" ${autoOnline ? 'hidden' : ''}>
@@ -364,6 +376,8 @@ enableHudPositioning(viewport, get('speedometer'), get('speedometer-reset'), pla
 enableHudPositioning(viewport, get('minimap'), get('minimap-reset'), playerSettings.minimapPosition,
   position => savePlayerSettings({ minimapPosition: position }));
 const startButton = get('start');
+const ghostToggle = get('ghost-toggle');
+const ghostSummary = get('ghost-summary');
 const menuToggle = get('menu-toggle');
 const message = get('race-message');
 const rpmBars = [...get('rpm').children];
@@ -420,6 +434,13 @@ let bestMs = 0;
 const personalBests = {};
 let pausedFrom = 'running';
 let notice = 0;
+let showGhost = playerSettings.showGhost !== false;
+let ghostRacePending = false;
+let ghostLap = null;
+let ghostReference = null;
+let ghostCar = null;
+let ghostStorageError = false;
+const bestGhosts = new Map();
 
 try {
   view = createView(get('track'), get('driver-labels'));
@@ -444,6 +465,73 @@ const timeFormat = (seconds) => {
 };
 
 const validLap = value => Number.isSafeInteger(value) && value > 0;
+const ghostKey = () => `${trackId}:${drivingMode}`;
+
+function updateGhostMenu() {
+  const best = bestGhosts.get(ghostKey());
+  ghostToggle.setAttribute('aria-pressed', showGhost);
+  const summary = best ? `${timeFormat(best.elapsedMs / 1000)} · ${best.car}` : 'Первый полный круг создаст призрака.';
+  ghostSummary.textContent = ghostStorageError ? `${summary} Хранилище браузера недоступно.` : summary;
+}
+
+function adoptGhost(key, record) {
+  if (record && record.elapsedMs < (bestGhosts.get(key)?.elapsedMs ?? Infinity) &&
+      cars.some(car => car.name === record.car) && compounds.some(tire => tire.name === record.tire) &&
+      Number.isFinite(record.front) && Number.isFinite(record.rear)) {
+    bestGhosts.set(key, record);
+  }
+  if (key === ghostKey()) updateGhostMenu();
+}
+
+async function loadTrackGhost() {
+  const key = ghostKey();
+  updateGhostMenu();
+  try {
+    const record = await loadGhost(key);
+    ghostStorageError = false;
+    adoptGhost(key, record);
+  } catch {
+    ghostStorageError = true;
+    updateGhostMenu();
+  }
+}
+
+function clearGhostRace() {
+  ghostRacePending = false;
+  ghostLap = ghostReference = ghostCar = null;
+}
+
+function beginGhostLap() {
+  if (!ghostRacePending) return;
+  ghostRacePending = false;
+  ghostLap = new GhostLap(vehicle, { car: cars[carIndex].name, tire: compounds[tireIndex].name,
+    front: tuning.front, rear: tuning.rear });
+  ghostReference = bestGhosts.get(ghostKey());
+  if (ghostReference) {
+    const { car, tire, front, rear } = ghostReference;
+    ghostCar = new Vehicle(cars.find(spec => spec.name === car), compounds.find(compound => compound.name === tire), start,
+      'auto', { front, rear });
+  }
+}
+
+async function recordGhost(key, candidate) {
+  adoptGhost(key, candidate);
+  try {
+    const best = await saveBestGhost(key, candidate);
+    ghostStorageError = false;
+    adoptGhost(key, best);
+  } catch {
+    ghostStorageError = true;
+    updateGhostMenu();
+  }
+}
+
+ghostToggle.addEventListener('click', () => {
+  showGhost = !showGhost;
+  savePlayerSettings({ showGhost });
+  updateGhostMenu();
+  view?.snap();
+});
 
 function rememberBest(track, elapsedMs) {
   if (!Object.hasOwn(tracks, track) || !validLap(elapsedMs)) return;
@@ -499,6 +587,9 @@ function reset(next = mode) {
   spinDetector.reset();
   spinIndicator.hidden = true;
   spinIndicatorUntil = 0;
+  clearGhostRace();
+  ghostRacePending = next === 'countdown';
+  if (ghostRacePending) loadTrackGhost();
   const spawn = online.connected ? gridSpawn(online.slot) : start;
   vehicle.reset(spawn);
   online.reset({ car: carIndex, tire: tireIndex, front: tuning.front, rear: tuning.rear });
@@ -541,6 +632,7 @@ function updateSettings(track, rules, restart = true) {
     get('boost-hud').hidden = drivingMode !== 'stunt';
     refreshBindings();
     loadBest();
+    loadTrackGhost();
     if (online.connected) {
       online.peers.clear();
       online.timeline.reset();
@@ -704,6 +796,7 @@ function updateConnection(state, message) {
     online.send('nickname', { nickname });
   } else {
     updateLobby(null);
+    clearGhostRace();
     get('peer-dots').replaceChildren();
     view?.snap();
     if (mode === 'ready') updateMode('ready');
@@ -834,6 +927,50 @@ async function refreshVersion() {
     setTimeout(refreshVersion, 12000);
   }
 }
+
+async function updateRequest(method = 'GET') {
+  const response = await fetch('/api/update', { method, cache: 'no-store', signal: AbortSignal.timeout(6000) });
+  if (!response.ok) throw new Error('Update request failed');
+  return response.json();
+}
+
+get('check-update').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const message = get('update-status');
+  const reload = get('reload-update');
+  const deadline = Date.now() + 600000;
+  button.disabled = true;
+  reload.hidden = true;
+  message.textContent = 'Проверяю main…';
+  try {
+    let update = await updateRequest('POST');
+    while (['checking', 'deploying'].includes(update.status) && Date.now() < deadline) {
+      message.textContent = update.status === 'deploying' ? 'Собираю новую версию…' : 'Проверяю main…';
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      try {
+        update = await updateRequest();
+      } catch {
+        message.textContent = 'Жду ответа сервера после перезапуска…';
+      }
+    }
+    const changed = Boolean(update.build && clientBuild && update.build !== clientBuild);
+    reload.hidden = !changed;
+    const status = {
+      current: 'Уже работает последняя версия.',
+      updated: 'Последняя версия установлена.',
+      busy: 'Уже запущена другая проверка. Повтори чуть позже.',
+      failed: 'Сервер не смог выполнить обновление.',
+      unavailable: 'Проверка обновлений недоступна.',
+    };
+    message.textContent = changed ? `На сервере версия ${update.build.slice(0, 8)}.` :
+      status[update.status] ?? 'Проверка ещё выполняется.';
+  } catch {
+    message.textContent = 'Не удалось запустить проверку.';
+  } finally {
+    button.disabled = false;
+  }
+});
+get('reload-update').addEventListener('click', () => location.reload());
 
 function changeCamera(next = !cockpit) {
   cockpit = next;
@@ -1134,6 +1271,7 @@ document.addEventListener('visibilitychange', () => {
   keys.clear();
   touchKeys.clear();
   online.setVisibility(!document.hidden);
+  if (document.hidden && online.connected) clearGhostRace();
   if (!document.hidden) view?.snap();
 });
 document.querySelectorAll('[data-key]').forEach(button => {
@@ -1403,6 +1541,7 @@ function frame(now) {
     raceDeadline = online.raceDeadline() ?? raceDeadline;
     countdown = raceDeadline === null ? countdown - dt : (raceDeadline - now) / 1000;
     if (countdown <= 0) {
+      beginGhostLap();
       if (mode === 'paused') {
         pausedFrom = 'running';
         updateStartButton();
@@ -1420,11 +1559,16 @@ function frame(now) {
     accumulator += dt;
     while (accumulator >= stepTime) {
       vehicle.step(running ? input : neutralInput, course);
+      const ghost = ghostLap?.step(vehicle, stepTime * 1000);
+      if (ghost) {
+        clearGhostRace();
+        if (ghost.elapsedMs < (bestGhosts.get(ghostKey())?.elapsedMs ?? Infinity)) recordGhost(ghostKey(), ghost);
+      }
       if (running) {
         updateLap(stepTime);
         if (spinDetector.step(vehicle, stepTime)) {
           spinIndicator.hidden = false;
-          spinIndicatorUntil = now + 1600;
+          spinIndicatorUntil = now + 2400;
         }
       }
       accumulator -= stepTime;
@@ -1446,9 +1590,11 @@ function frame(now) {
       speedKmh: Math.round(vehicle.speed * 3.6), revision: online.revision });
   }
   audio.update(vehicle, running);
+  const ghostAt = ghostLap?.playbackMs;
+  const replay = showGhost && ghostCar && ghostAt != null && sampleGhost(ghostReference, ghostAt, ghostCar) ? ghostCar : null;
   view?.draw(vehicle, cockpit, running && vehicle.braking, dt,
     running || online.connected || now < lookSettlesUntil,
-    online.peers, cameraLook, nickname || (online.connected ? driverName('', online.id) : ''), online.lobby?.names);
+    online.peers, cameraLook, online.lobby?.names, replay);
   if ((hudWait -= dt) <= 0) {
     hudWait = .06;
     updateHud(running ? input : neutralInput);
@@ -1465,6 +1611,7 @@ showStabilitySetting();
 if (playerSettings.diagnostics === true) applyDiagnosticsSetting(true);
 refreshBindings();
 updateHud();
+loadTrackGhost();
 if (autoOnline && view) online.connect('');
 if (autoOnline) refreshVersion();
 requestAnimationFrame(frame);

@@ -4,6 +4,8 @@ import { driverName } from './nickname.js';
 
 const asphaltColor = 0x4b4b49;
 const ink = 0x1d2021;
+const ghostTint = new T.Color(0x75d9ff);
+const nameplateRangeSquared = 300 ** 2;
 const mat = (color) => new T.MeshStandardMaterial({ color, roughness: .91, flatShading: true });
 const mesh = (geometry, material, parent, x = 0, y = 0, z = 0) => {
   const object = new T.Mesh(geometry, material);
@@ -618,8 +620,9 @@ export function createView(canvas, labels) {
   const desired = new T.Vector3();
   const target = new T.Vector3();
   const labelPosition = new T.Vector3();
-  const ownLabel = createLabel();
   let model;
+  let ghostModel;
+  let renderedGhost;
   let snap = true;
   let lastW;
   let lastH;
@@ -633,13 +636,13 @@ export function createView(canvas, labels) {
     return label;
   }
 
-  function positionLabel(label, name, model, height, width, viewportHeight) {
-    const { x, y, z } = model.car.position;
-    labelPosition.set(x, y + height + .48, z);
-    if (!name || labelPosition.distanceToSquared(camera.position) > 120 ** 2) {
+  function positionLabel(label, name, car, height, width, viewportHeight) {
+    if (car.position.distanceToSquared(model.car.position) > nameplateRangeSquared) {
       label.hidden = true;
       return;
     }
+    labelPosition.copy(car.position);
+    labelPosition.y += height + .48;
     labelPosition.project(camera);
     const { x: horizontal, y: vertical, z: depth } = labelPosition;
     label.hidden = Math.abs(horizontal) > 1 || Math.abs(vertical) > 1 || Math.abs(depth) > 1;
@@ -684,13 +687,13 @@ export function createView(canvas, labels) {
       model.pivots[i].steer.rotation.y = -wheel.angle;
       model.pivots[i].spin.rotation.x = -wheel.spin;
     });
-    shadow.position.y = base + .038;
-    shadow.position.x = vehicle.x;
-    shadow.position.z = vehicle.z;
-    shadow.rotation.z = -vehicle.heading;
+    if (shadow) {
+      shadow.position.set(vehicle.x, base + .038, vehicle.z);
+      shadow.rotation.z = -vehicle.heading;
+    }
   }
 
-  function draw(vehicle, cockpit, braking, dt, active, peers, look, nickname, names) {
+  function draw(vehicle, cockpit, braking, dt, active, peers, look, names, ghost) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     let resized = width !== lastW || height !== lastH;
@@ -717,6 +720,18 @@ export function createView(canvas, labels) {
     model.cockpitRig.visible = cockpit;
     for (const { steer } of model.pivots) steer.visible = !cockpit;
     positionModel(model, vehicle, braking, shadow);
+    if (renderedGhost !== ghost) {
+      renderedGhost = ghost;
+      ghostModel = replaceModel(ghostModel, ghost);
+      ghostModel?.car.traverse(object => {
+        if (!object.isMesh || object.material.transparent) return;
+        object.material.color.lerp(ghostTint, .65);
+        object.material.transparent = true;
+        object.material.opacity = .32;
+        object.material.depthWrite = false;
+      });
+    }
+    if (ghostModel) positionModel(ghostModel, ghost, ghost.braking);
     for (const [id, entry] of peerModels) {
       if (peers.get(id)?.vehicle === entry.vehicle) continue;
       replaceModel(entry.model, null);
@@ -753,9 +768,8 @@ export function createView(canvas, labels) {
     snap = false;
     skybox.position.copy(camera.position);
     renderer.render(scene, camera);
-    positionLabel(ownLabel, cockpit ? '' : nickname, model, vehicle.spec.height, width, height);
     for (const [id, entry] of peerModels) {
-      if (entry.label) positionLabel(entry.label, driverName(names?.[id], id), entry.model, entry.vehicle.spec.height, width, height);
+      if (entry.label) positionLabel(entry.label, driverName(names?.[id], id), entry.model.car, entry.vehicle.spec.height, width, height);
     }
   }
 

@@ -6,29 +6,44 @@ port=${2:-3100}
 repo=${APEX_DEPLOY_REPO:-$HOME/rocket-league-slop}
 export GIT_TERMINAL_PROMPT=0
 
-git_dir=$(git -C "$repo" rev-parse --absolute-git-dir)
+mark_update() {
+  if [[ -z "${APEX_UPDATE_STATE:-}" ]]; then return; fi
+  local step=$1 target=${2:-} temporary
+  temporary=$(mktemp "$APEX_UPDATE_STATE.XXXXXXXX") || return 0
+  if printf '%s\t%s\t%s\n' "$(date +%s)" "$step" "$target" > "$temporary"; then
+    mv -f -- "$temporary" "$APEX_UPDATE_STATE" || true
+  fi
+}
+
+mark_update checking
+git_dir=$(git -C "$repo" rev-parse --absolute-git-dir) || { mark_update failed; exit 1; }
 exec 9>"$git_dir/apex-auto-update.lock"
-flock -n 9 || exit 0
+flock -n 9 || { mark_update busy; exit 0; }
 
 # Keep the deployment target independent of the working branch and FETCH_HEAD.
 ref=refs/apex/auto-update
 if ! timeout 60s git -C "$repo" fetch --quiet --no-tags origin "+refs/heads/main:$ref" 2>/dev/null; then
+  mark_update failed
   echo 'Apex update: cannot fetch main from GitHub. Check access as apexgame.' >&2
   exit 1
 fi
 commit=$(git -C "$repo" rev-parse --verify "$ref^{commit}")
 if status=$(curl --noproxy '*' -fsS --max-time 3 "http://$host:$port/api/session" 2>/dev/null) &&
     [[ "$status" == *'"build":"'"$commit"'"'* ]]; then
+  mark_update current "$commit"
   exit 0
 fi
 
+mark_update deploying "$commit"
 echo "Apex update: deploying $commit to $host:$port"
 runner=$(mktemp)
 trap 'rm -f -- "$runner"' EXIT
 git -C "$repo" show "$commit:scripts/deploy-public.sh" > "$runner"
 if APEX_DEPLOY_REPO="$repo" APEX_DEPLOY_REF="$commit" bash "$runner" "$host" "$port" 9>&-; then
+  mark_update updated "$commit"
   echo "Apex update: $commit is serving on $port"
 else
+  mark_update failed "$commit"
   echo "Apex update: deployment failed for $commit" >&2
   exit 1
 fi
