@@ -21,10 +21,13 @@ exec 9>"$git_dir/apex-auto-update.lock"
 flock -n 9 || { mark_update busy; exit 0; }
 
 # Keep the deployment target independent of the working branch and FETCH_HEAD.
+channel=${APEX_CHANNEL:-$(cat "$HOME/.apex-public/current/release-channel" 2>/dev/null || echo main)}
+case "$channel" in main|apex-next) ;; *) mark_update failed; exit 1 ;; esac
+export APEX_CHANNEL="$channel"
 ref=refs/apex/auto-update
-if ! timeout 60s git -C "$repo" fetch --quiet --no-tags origin "+refs/heads/main:$ref" 2>/dev/null; then
+if ! timeout 60s git -C "$repo" fetch --quiet --no-tags origin "+refs/heads/$channel:$ref" 2>/dev/null; then
   mark_update failed
-  echo 'Apex update: cannot fetch main from GitHub. Check access as apexgame.' >&2
+  echo 'Apex update: cannot fetch branch from GitHub. Check access as apexgame.' >&2
   exit 1
 fi
 commit=$(git -C "$repo" rev-parse --verify "$ref^{commit}")

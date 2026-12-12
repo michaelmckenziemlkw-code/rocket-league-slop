@@ -53,7 +53,8 @@ const server = createServer(async (request, response) => {
         response.writeHead(403).end();
         return;
       }
-      const update = request.method === 'POST' ? await updates.start() : await updates.status();
+      const update = request.method === 'POST' ? await updates.start(request.headers['x-apex-channel'], request.headers['x-apex-code']) : await updates.status();
+      if (!update) return response.writeHead(403).end();
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       response.end(JSON.stringify(update));
       return;
@@ -63,7 +64,7 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (pathname === '/api/version') {
-      const data = JSON.stringify({ build, deployedAt, history: await deploymentHistory() });
+      const data = JSON.stringify({ channel: updates.channel, build, deployedAt, history: await deploymentHistory() });
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       response.end(request.method === 'HEAD' ? undefined : data);
       return;

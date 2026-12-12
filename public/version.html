@@ -63,10 +63,10 @@
       try {
         const response = await fetch('/api/version', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
         if (!response.ok) throw new Error('Version request failed');
-        const { build, deployedAt, history } = await response.json();
+        const { channel, build, deployedAt, history } = await response.json();
         showBuild(get('current-build'), build);
         showTime(get('current-time'), deployedAt);
-        status.textContent = build ? '' : 'Метаданные сборки недоступны';
+        status.textContent = build ? (channel || 'main') : 'Метаданные сборки недоступны';
         const list = get('history');
         get('history-section').hidden = history.length === 0;
         list.replaceChildren(...history.map(entry => {

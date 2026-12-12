@@ -1,3 +1,4 @@
+import { releaseButtons } from './release.js';
 import '@fontsource-variable/roboto-condensed';
 import '@fontsource-variable/roboto-mono';
 import './style.css';
@@ -318,6 +319,7 @@ app.innerHTML = `
               <section class="settings-panel" id="settings-network" role="tabpanel" aria-labelledby="tab-network" hidden>
                 <div class="interface-actions" ${browserUpdates ? '' : 'hidden'}>
                   <button type="button" class="small-toggle" id="check-update">Проверить обновления</button>
+                  <button type="button" class="small-toggle" id="switch-release"></button>
                   <button type="button" class="small-toggle" id="reload-update" hidden>Перезагрузить игру</button>
                   <p id="update-status" class="update-status" role="status"></p>
                 </div>
@@ -967,49 +969,7 @@ async function refreshVersion() {
   }
 }
 
-async function updateRequest(method = 'GET') {
-  const response = await fetch('/api/update', { method, cache: 'no-store', signal: AbortSignal.timeout(6000) });
-  if (!response.ok) throw new Error('Update request failed');
-  return response.json();
-}
-
-get('check-update').addEventListener('click', async event => {
-  const button = event.currentTarget;
-  const message = get('update-status');
-  const reload = get('reload-update');
-  const deadline = Date.now() + 600000;
-  button.disabled = true;
-  reload.hidden = true;
-  message.textContent = 'Проверяю main…';
-  try {
-    let update = await updateRequest('POST');
-    while (['checking', 'deploying'].includes(update.status) && Date.now() < deadline) {
-      message.textContent = update.status === 'deploying' ? 'Собираю новую версию…' : 'Проверяю main…';
-      await new Promise(resolve => setTimeout(resolve, 2500));
-      try {
-        update = await updateRequest();
-      } catch {
-        message.textContent = 'Жду ответа сервера после перезапуска…';
-      }
-    }
-    const changed = Boolean(update.build && clientBuild && update.build !== clientBuild);
-    reload.hidden = !changed;
-    const status = {
-      current: 'Уже работает последняя версия.',
-      updated: 'Последняя версия установлена.',
-      busy: 'Уже запущена другая проверка. Повтори чуть позже.',
-      failed: 'Сервер не смог выполнить обновление.',
-      unavailable: 'Проверка обновлений недоступна.',
-    };
-    message.textContent = changed ? `На сервере версия ${update.build.slice(0, 8)}.` :
-      status[update.status] ?? 'Проверка ещё выполняется.';
-  } catch {
-    message.textContent = 'Не удалось запустить проверку.';
-  } finally {
-    button.disabled = false;
-  }
-});
-get('reload-update').addEventListener('click', () => location.reload());
+if (browserUpdates) releaseButtons('main');
 
 function changeCamera(next = !cockpit) {
   cockpit = next;

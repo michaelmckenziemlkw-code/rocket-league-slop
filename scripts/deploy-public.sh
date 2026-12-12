@@ -46,6 +46,14 @@ if ! flock -n 8; then
   exit 1
 fi
 old_release=$(readlink "$current" || true)
+channel=$(git -C "$repo" show "$commit:release-channel")
+case "$channel" in main|apex-next) ;; *) exit 1 ;; esac
+# A legacy cron runner always fetches main. Never let it downgrade Next.
+if [[ "$session" == apex-public && -f "$current/release-channel" &&
+      "$(cat "$current/release-channel")" != "$channel" && "${APEX_CHANNEL:-}" != "$channel" ]]; then
+  echo 'Changing release channels needs an explicit target.' >&2
+  exit 1
+fi
 release=$(mktemp -d "$releases/release.XXXXXXXX")
 keep_release=false
 history_tmp=
@@ -54,8 +62,9 @@ trap 'if ! $keep_release; then rm -rf -- "$release"; fi; if [[ -n "$history_tmp"
 git -C "$repo" archive "$commit" | tar -x -C "$release"
 (
   cd -- "$release"
-  npm ci
+  npm ci --no-audit --no-fund
   npm run build
+  node --test
 )
 
 if tmux has-session -t "=$session" 2>/dev/null; then
@@ -66,9 +75,14 @@ browser_update=("APEX_BROWSER_UPDATE_REPO=" "APEX_BROWSER_UPDATE_STATE=")
 if [[ "$session" == apex-public ]]; then
   browser_update=("APEX_BROWSER_UPDATE_REPO=$repo" "APEX_BROWSER_UPDATE_STATE=$releases/browser-update.tsv")
 fi
-tmux new-session -d -s "$session" -c "$release" \
-  env "HOST=$host" "PORT=$port" "APEX_BUILD=$commit" "APEX_DEPLOYED_AT=$deployed_at" \
-  "APEX_DEPLOY_HISTORY=$history" "APEX_RACE_RECORDS_PATH=$releases/race-records.json" "${browser_update[@]}" "$node_bin" server.js 8>&-
+start_release() {
+  local dir=$1 hash=$2 timestamp=$3
+  tmux new-session -d -s "$session" -c "$dir" \
+    env "HOST=$host" "PORT=$port" "APEX_BUILD=$hash" "APEX_DEPLOYED_AT=$timestamp" \
+    "APEX_DEPLOY_HISTORY=$history" "APEX_RACE_RECORDS_PATH=$releases/race-records.json" "${browser_update[@]}" "$node_bin" server.js 8>&-
+}
+printf '%s %s\n' "$commit" "$deployed_at" > "$release/.deployment"
+start_release "$release" "$commit" "$deployed_at" || echo 'Startup failed' >&2
 
 for attempt in {1..12}; do
   if tmux has-session -t "=$session" 2>/dev/null &&
@@ -93,5 +107,14 @@ for attempt in {1..12}; do
 done
 
 tmux kill-session -t "=$session" 2>/dev/null || true
+if [[ "$old_release" == "$releases"/release.* && -d "$old_release" ]]; then
+  if [[ -s "$old_release/.deployment" ]]; then
+    read -r previous time < "$old_release/.deployment"
+  elif [[ -s "$history" ]]; then
+    read -r time previous < <(tail -n 1 "$history")
+  fi
+  start_release "$old_release" "${previous:-}" "${time:-}"
+  echo "Restarted previous release." >&2
+fi
 echo "The game did not respond on $host:$port. Check the interface address and listening ports." >&2
 exit 1

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const updater = fileURLToPath(new URL('../scripts/auto-update.sh', import.meta.url));
@@ -8,12 +9,13 @@ const timeout = 600;
 const statuses = new Set(['checking', 'busy', 'current', 'deploying', 'updated', 'failed']);
 
 export class BrowserUpdates {
-  constructor({ repo, file, host, port, build }) {
+  constructor({ repo, file, host, port, build, channel = 'main' }) {
     this.repo = repo;
     this.file = file;
     this.host = host;
     this.port = port;
     this.build = build;
+    this.channel = channel;
     this.enabled = Boolean(repo && file);
     this.started = 0;
     this.active = false;
@@ -30,18 +32,38 @@ export class BrowserUpdates {
     else if (at < this.started) status = this.active ? 'checking' : 'failed';
     else if (status === 'deploying' && target === this.build) status = 'updated';
     else if (!this.active && ['checking', 'deploying'].includes(status) && now - at > timeout) status = 'failed';
-    return { status, build: this.build, retryAfter: Math.max(0, cooldown - (now - Math.max(at || 0, this.started))) };
+    return { status, channel: this.channel, build: this.build, retryAfter: Math.max(0, cooldown - (now - Math.max(at || 0, this.started))) };
   }
 
-  async start() {
+  async authorize(code) {
+    if (!/^[a-f0-9]{32}$/.test(code)) return false;
+    const verifier = await readFile(this.file + '.codes', 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return readFile(new URL('../scripts/switch-verifier.json', import.meta.url), 'utf8');
+    });
+    const { address, hashes } = JSON.parse(verifier);
+    const digest = createHash('sha256').update(code).digest('hex');
+    if (address !== this.host + ':' + this.port || !hashes.includes(digest)) return false;
+    // Exclusive create makes redemption atomic even across restarts.
+    return writeFile(this.file + '.used-' + digest, '', { flag:'wx', mode:0o600 }).then(() => true, () => false);
+  }
+
+  async start(target = this.channel, code = '') {
+    if (!['main','apex-next'].includes(target)) return null;
     const current = await this.status();
-    if (!this.enabled || this.active || current.retryAfter || ['checking', 'deploying'].includes(current.status)) return current;
-    this.started = Math.floor(Date.now() / 1000);
+    if (!this.enabled) return current;
+    if (this.active || ['checking','deploying'].includes(current.status)) return {...current, status:'busy'};
+    if (current.retryAfter) return {...current, status:'cooldown'};
     this.active = true;
+    if (target !== this.channel && !await this.authorize(code).catch(() => false)) {
+      this.active = false;
+      return null;
+    }
+    this.started = Math.floor(Date.now() / 1000);
     this.failed = false;
     const child = spawn('/bin/bash', [updater, this.host, String(this.port)], {
       cwd: this.repo, detached: true, stdio: 'ignore',
-      env: { ...process.env, APEX_DEPLOY_REPO: this.repo, APEX_UPDATE_STATE: this.file },
+      env: { ...process.env, APEX_CHANNEL: target, APEX_DEPLOY_REPO: this.repo, APEX_UPDATE_STATE: this.file },
     });
     child.on('error', () => { this.active = false; this.failed = true; });
     child.on('exit', code => { this.active = false; this.failed = code !== 0; });
