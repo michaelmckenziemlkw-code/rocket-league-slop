@@ -21,3 +21,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Environment lighting (Next)
+
+Poly Haven, CC0 1.0, original 1k Radiance HDR files served locally.
+- https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+- https://polyhaven.com/a/qwantani_sunset_puresky
+- https://polyhaven.com/license

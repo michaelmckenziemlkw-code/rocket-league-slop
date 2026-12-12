@@ -1,6 +1,6 @@
 {
   "name": "apex-circuit",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,8 +10,10 @@
     "start": "node server.js"
   },
   "dependencies": {
+    "@fontsource-variable/golos-text": "^5.3.1",
     "@fontsource-variable/roboto-condensed": "^5.2.8",
     "@fontsource-variable/roboto-mono": "^5.2.8",
+    "@fontsource/teko": "^5.3.1",
     "lucide": "npm:lucide-static@^0.562.0",
     "three": "^0.187.0",
     "ws": "^8.23.1"

@@ -24,7 +24,7 @@ const stunt = {
 const labels = { lx: 'Левый стик ↔', ly: 'Левый стик ↕', rx: 'Правый стик ↔', ry: 'Правый стик ↕',
   rs: 'Нажатие правого стика', ls: 'Нажатие левого стика', start: 'Menu', back: 'View',
   left: 'D-pad ←', right: 'D-pad →', up: 'D-pad ↑', down: 'D-pad ↓' };
-const storageKey = 'apex-keys-v1';
+const storageKey = 'apex-next-bindings';
 
 export const steeringDefaults = { curve: .60, deadZone: .16 };
 const steeringLimits = { curve: 1, deadZone: .35 };
@@ -37,7 +37,7 @@ export class Bindings {
   constructor() {
     this.custom = {};
     try {
-      const saved = JSON.parse(localStorage.getItem(storageKey));
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? localStorage.getItem('apex-keys-v1'));
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) this.custom = saved;
     } catch { /* Session only */ }
     const { steering, race, stunt } = this.custom;
