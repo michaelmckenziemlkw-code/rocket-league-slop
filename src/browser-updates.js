@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const updater = fileURLToPath(new URL('../scripts/auto-update.sh', import.meta.url));
+const companion = fileURLToPath(new URL('../scripts/sync-genesis.sh', import.meta.url));
 const cooldown = 30;
 const timeout = 600;
 const statuses = new Set(['checking', 'busy', 'current', 'deploying', 'updated', 'failed']);
@@ -19,6 +20,38 @@ export class BrowserUpdates {
     this.enabled = Boolean(repo && file);
     this.started = 0;
     this.active = false;
+  }
+
+  // Only the companion page on the configured host gets cross-origin access.
+  // Never pass a request-supplied branch, host or argument to the installer.
+  acceptsGenesis(request) {
+    const { host, origin } = request.headers;
+    return this.enabled && this.channel === 'apex-next' && this.port === 3100 &&
+      host === this.host + ':3100' && origin === 'http://' + this.host + ':3102' &&
+      ['GET', 'POST'].includes(request.method) &&
+      !request.headers['transfer-encoding'] && !Number(request.headers['content-length']);
+  }
+
+  async companionUpdate(start) {
+    const current = await this.status();
+    if (this.syncing) return { status: 'checking' };
+    if (!start) return this.syncError ? { status:'failed' } : current.genesis;
+    if (this.active || ['checking','deploying'].includes(current.status)) return { status:'busy' };
+    const wait = cooldown - Math.floor((Date.now() - (this.syncStart || 0)) / 1000);
+    if (wait > 0) return { status: 'cooldown', retryAfter: wait };
+    this.syncStart = Date.now();
+    this.syncing = true;
+    this.syncError = false;
+    const job = spawn('/bin/bash', [companion, this.repo, this.host, String(this.port)], {
+      cwd: this.repo, stdio: 'ignore',
+      env: { ...process.env, APEX_CHANNEL: this.channel, APEX_UPDATE_STATE: this.file },
+    });
+    job.once('error', () => { this.syncError = true; });
+    job.once('close', code => {
+      this.syncError = code !== 0;
+      this.syncing = false;
+    });
+    return { status: 'checking' };
   }
 
   async genesisStatus() {
@@ -68,7 +101,7 @@ export class BrowserUpdates {
     if (!['main','apex-next'].includes(target)) return null;
     const current = await this.status();
     if (!this.enabled) return current;
-    if (this.active || ['checking','deploying'].includes(current.status)) return {...current, status:'busy'};
+    if (this.active || this.syncing || ['checking','deploying'].includes(current.status)) return {...current, status:'busy'};
     if (current.retryAfter) return {...current, status:'cooldown'};
     this.active = true;
     if (target !== this.channel && !await this.authorize(code).catch(() => false)) {

@@ -69,6 +69,18 @@ async function deploymentHistory() {
 const server = createServer(async (request, response) => {
   try {
     const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    if (pathname === '/api/genesis') {
+      if (!updates.acceptsGenesis(request)) return response.writeHead(403).end();
+      const state = await updates.companionUpdate(request.method === 'POST');
+      response.writeHead(200, {
+        'Access-Control-Allow-Origin': request.headers.origin,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        Vary: 'Origin',
+      });
+      response.end(JSON.stringify(state));
+      return;
+    }
     if (pathname === '/api/update' && (request.method === 'GET' || request.method === 'POST')) {
       if (request.method === 'POST' && !validUpdateRequest(request)) {
         response.writeHead(403).end();

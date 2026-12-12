@@ -41,3 +41,21 @@ test('Next reports the companion deployment separately, without making it a swit
   assert.equal(await new BrowserUpdates({...opts,port:3101}).genesisStatus(), null);
   assert.equal(await new BrowserUpdates({...opts,channel:'main'}).genesisStatus(), null);
 });
+
+test('Genesis may only ask for its own release from its fixed sibling origin', async () => {
+  const options = {repo:'/repo', file:'/state', host:'127.0.0.1', port:3100, channel:'apex-next'};
+  const service = new BrowserUpdates(options);
+  const headers = { host:'127.0.0.1:3100', origin:'http://127.0.0.1:3102' };
+  const request = {method:'POST', headers};
+  assert.equal(service.acceptsGenesis(request),true);
+  assert.equal(service.acceptsGenesis({...request, method:'PUT'}),false);
+  for (const extra of [{origin:'null'}, {host:'example.com'}, {origin:'http://127.0.0.1:3101'}, {'content-length':'10'}, {'transfer-encoding':'chunked'}]) {
+    assert.equal(service.acceptsGenesis({...request, headers:{...headers,...extra}}),false);
+  }
+  assert.equal(new BrowserUpdates({...options,channel:'main'}).acceptsGenesis(request),false);
+  service.syncStart = Date.now();
+  assert.equal((await service.companionUpdate(true)).status,'cooldown');
+  service.syncing = true;
+  assert.equal((await service.companionUpdate(true)).status,'checking');
+  assert.equal((await service.start()).status,'busy');
+});
