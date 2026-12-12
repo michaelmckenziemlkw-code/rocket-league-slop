@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { cars } from './garage.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 
 // A packed edition contains exactly the same bytes as the HTTP edition.
@@ -23,7 +25,7 @@ async function load(file, loader) {
 
 export async function fetchArt(report) {
   const maps = ['asphalt', 'granules', 'grip', 'patches', 'cement', 'cementN', 'verge']
-  const result = {}
+  const result = { vehicles: {} }
   let completed = 0
   const tasks = maps.map(async (key) => {
     const tex = await load(key + '.jpg', new T.TextureLoader())
@@ -33,8 +35,9 @@ export async function fetchArt(report) {
     result[key] = tex
   })
   tasks.push(
-    load('car.glb', new GLTFLoader()).then((g) => {
-      result.vehicle = g.scene
+    ...cars.map(async ({ id }) => {
+      const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+      result.vehicles[id] = (await load(id + '.glb', loader)).scene
     }),
   )
   tasks.push(

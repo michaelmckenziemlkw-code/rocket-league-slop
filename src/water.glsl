@@ -21,10 +21,12 @@ if(!uProbe && uDamp>.0){
 // Short, diverging headlight spill in the spray.
 float beamZ=max(p.y-1.95,.0);
 float beamX=(abs(p.x)-.68-.063*beamZ)/(.26+.175*beamZ);
-outgoingLight+=vec3(.135,.16,.19)*uRain*smoothstep(.15,1.7,beamZ)*exp(-beamZ*.27-beamX*beamX);
+if(uLights) outgoingLight+=vec3(.135,.16,.19)*uRain*smoothstep(.15,1.7,beamZ)*exp(-beamZ*.27-beamX*beamX);
 // Contact under the floor, tyre footprints and accumulated dirt by the walls.
-float floorDist=length(max(abs(p)-vec2(.74,1.42),0.));
-float footprint=length(vec2(abs(p.x)-.98,(abs(p.y+.145)-1.4)*.79));
+float floorDist=length(max(abs(p)-uFloor,0.));
+vec2 wheel=vec2(abs(p.x),p.y);
+vec2 scalePatch=vec2(1.,.79);
+float footprint=min(length((wheel-uAxles.xy)*scalePatch),length((wheel-uAxles.zw)*scalePatch));
 float contact=(.17+.83*smoothstep(.0,.79,floorDist))*(.12+.88*smoothstep(.04,.32,footprint));
 float corner=.45+.55*smoothstep(.0,.73,min(abs(p.x+9.),abs(p.x-9.5)));
 outgoingLight*=mix(contact,1.,float(uProbe))*corner;

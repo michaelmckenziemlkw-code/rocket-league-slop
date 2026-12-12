@@ -45,6 +45,9 @@ export function buildTrack(scene, art, net) {
     uProbe: { value: false },
     uDamp: { value: 0.7 },
     uRain: { value: 0 },
+    uAxles: { value: new T.Vector4() },
+    uFloor: { value: new T.Vector2() },
+    uLights: { value: false },
   }
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
@@ -60,7 +63,9 @@ export function buildTrack(scene, art, net) {
       uniform sampler2D uWear,uGrid,uMirror;
       uniform mat4 uProject;
       uniform float uDamp,uRain,uTime;
-      uniform bool uProbe;
+      uniform bool uProbe, uLights;
+      uniform vec4 uAxles;
+      uniform vec2 uFloor;
       ${shader.fragmentShader}`
       .replace('#include <color_fragment>', pavement)
       .replace(

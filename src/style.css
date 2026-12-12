@@ -109,6 +109,7 @@ footer,
 .heading,
 .setting,
 .studio-actions,
+#garageColors,
 #colors {
   display: flex;
   align-items: center;
@@ -302,6 +303,7 @@ button.accent:hover {
   background: #f0490c;
 }
 #studio,
+#garage,
 #graphics {
   position: fixed;
   right: var(--edge);
@@ -334,6 +336,7 @@ input {
   accent-color: var(--accent);
   height: 5px;
 }
+#garageColors,
 #colors {
   gap: 14px;
   margin: 14px 0 18px 3px;
@@ -503,6 +506,7 @@ dd {
     padding: 0 9px;
   }
   #studio,
+  #garage,
   #graphics {
     top: 68px;
     max-height: calc(100dvh - 135px);
@@ -564,6 +568,7 @@ dd {
     padding-top: 5px;
   }
 }
+#garage,
 #graphics {
   width: min(340px, 100vw - var(--edge) * 2);
   padding: 13px 20px 19px;
@@ -571,6 +576,7 @@ dd {
   scrollbar-width: thin;
   background: linear-gradient(150deg, #1d2732f7, #0b1018f7);
 }
+#garageButton[aria-expanded='true'],
 #graphicsButton[aria-expanded='true'] {
   background: #ffffff24;
 }
@@ -691,6 +697,7 @@ dd {
     transform: scale(0.8);
     transform-origin: top left;
   }
+  #garage,
   #graphics {
     top: 68px;
     max-height: calc(100dvh - 82px);
@@ -701,7 +708,70 @@ dd {
   }
 }
 @media (max-width: 640px) {
-  body:has(#hud:not([hidden]) #graphics:not([hidden])) #performance {
+  body:has(#hud:not([hidden]) :is(#garage, #graphics):not([hidden])) #performance {
     visibility: hidden;
+  }
+}
+#garageButton {
+  width: auto;
+  padding: 0 16px;
+  background-color: #ffffff12;
+}
+#garageButton:hover,
+#garageButton[aria-expanded='true'] {
+  background-color: #ffffff29;
+}
+#cars {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+}
+#cars button {
+  justify-content: space-between;
+  background: #ffffff0b;
+  padding: 0 13px;
+  height: 48px;
+  font-size: 15px;
+}
+#cars small {
+  font-size: 11px;
+  color: #c2cdda;
+}
+#cars button[aria-pressed='true'] {
+  box-shadow: inset 3px 0 var(--accent);
+  background: #ff591923;
+  color: #ff955f;
+}
+#cars button:hover {
+  background: #ffffff20;
+}
+#garage details {
+  border-top: 1px solid #ffffff20;
+  padding-top: 13px;
+  font-size: 12px;
+  color: #c2cdda;
+}
+#garage summary {
+  cursor: pointer;
+}
+#garage a {
+  color: white;
+}
+@media (max-width: 640px) {
+  #garageButton {
+    width: 34px;
+    padding: 0;
+  }
+  #garageButton span {
+    display: none;
+  }
+}
+@media (max-width: 350px) {
+  .brand strong {
+    display: none;
+  }
+  #colors,
+  #garageColors {
+    gap: 9px;
   }
 }

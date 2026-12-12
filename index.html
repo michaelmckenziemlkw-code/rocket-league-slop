@@ -30,6 +30,15 @@
         </div>
         <nav class="toolbox glass" aria-label="Вид">
           <button
+            id="garageButton"
+            data-icon="CarFront"
+            title="Гараж  ·  B"
+            aria-controls="garage"
+            aria-expanded="false"
+          >
+            <span>Гараж</span>
+          </button>
+          <button
             data-icon="SlidersHorizontal"
             id="graphicsButton"
             title="Графика  ·  G"
@@ -84,6 +93,27 @@
           </div>
         </footer>
       </div>
+      <aside id="garage" class="glass" hidden>
+        <div class="heading">
+          Гараж<button id="exitGarage" data-icon="X" title="Закрыть"></button>
+        </div>
+        <div id="cars" role="group" aria-label="Автомобиль"></div>
+        <div class="setting">Цвет кузова <output id="garageFinish"></output></div>
+        <div id="garageColors"></div>
+        <details>
+          <summary>Авторы моделей</summary>
+          <p>
+            Formula 1 · Blender458<br />Porsche · Antonis_zks<br />Mazda3 · David_Holiday<br />Concept
+            · Darmstadt Graphics Group GmbH, Eric Chadwick
+          </p>
+          <p>
+            CC BY 4.0 · Адаптированы для Genesis.
+            <a id="credits" href="./licenses/credits.txt" target="_blank" rel="noopener"
+              >Источники и изменения</a
+            >
+          </p>
+        </details>
+      </aside>
       <aside id="graphics" class="glass" hidden>
         <div class="heading">
           Графика<button id="exitGraphics" data-icon="X" title="Закрыть"></button>
@@ -99,7 +129,7 @@
         >
           <span>Статистика кадров</span><kbd>F3</kbd>
         </button>
-        <div class="version">APEX GENESIS <span>v0.2.2</span></div>
+        <div class="version">APEX GENESIS <span>v0.3.0</span></div>
         <button id="update" data-icon="RefreshCw" hidden title="Проверить обновления">
           <span>Проверить обновления</span>
         </button>
@@ -152,6 +182,8 @@
         <dd>W A S D · Shift</dd>
         <dt>Вниз и вверх</dt>
         <dd>Q · E</dd>
+        <dt>Гараж</dt>
+        <dd>B</dd>
         <dt>Графика</dt>
         <dd>G</dd>
         <dt>Статистика кадров</dt>

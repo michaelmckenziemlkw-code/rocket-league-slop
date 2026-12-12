@@ -3,7 +3,7 @@ import { readGraphics, mirrorScales, shadowSizes, performancePanel } from './gra
 import { settingsPanel } from './settings.js'
 import * as T from 'three'
 import { fetchArt } from './assets.js'
-import { buildVehicle, setFinish } from './vehicle.js'
+import { buildGarage } from './vehicle.js'
 import { buildForest } from './forest.js'
 import { buildTrack } from './track.js'
 import { buildCircuit } from './architecture.js'
@@ -50,9 +50,9 @@ async function main() {
   await nextFrame()
   const net = buildCircuit(scene, art)
   const road = buildTrack(scene, art, net)
-  const car = buildVehicle(art.vehicle, scene, road.uniforms.uRain)
+  const garage = buildGarage(art.vehicles, scene, road.uniforms)
   const forest = buildForest(scene, art)
-  const light = lighting(scene, art, renderer, car, road, forest)
+  const light = lighting(scene, art, renderer, garage.root, road, forest)
   const rain = drizzle(scene)
   const post = film(renderer)
   let dir,
@@ -135,8 +135,11 @@ async function main() {
     changeSky: (key) => {
       pending = key
     },
-    color: (index) => {
-      setFinish(car, index)
+    choose: (car, index) => {
+      if (garage.display(car, index)) {
+        light.invalidate()
+        monitor.reset()
+      }
       reflectionDirty = dirty = true
     },
     lens: (ev, amount) => {

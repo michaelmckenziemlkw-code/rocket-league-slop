@@ -1,5 +1,6 @@
 import {
   createElement,
+  CarFront,
   Keyboard,
   SlidersHorizontal,
   Activity,
@@ -25,9 +26,10 @@ import {
   ArrowUpToLine,
 } from 'lucide'
 import { views } from './camera.js'
-import { finishes } from './vehicle.js'
+import { cars, finishes, preferences } from './garage.js'
 
 const icons = {
+  CarFront,
   Keyboard,
   SlidersHorizontal,
   Activity,
@@ -85,7 +87,7 @@ function icon(b, name) {
 function pressed(list, condition) {
   list.forEach((b, i) => b.setAttribute('aria-pressed', condition(b, i)))
 }
-export function bindUI({ rig, weather, changeSky, color, lens, download, monitor }) {
+export function bindUI({ rig, weather, changeSky, choose, lens, download, monitor }) {
   all('[data-icon]').forEach((b) => icon(b, b.dataset.icon))
   // A mouse click must not redirect the next Space / Enter shortcut to the
   // previous button. Preserve normal focus and activation for keyboard users.
@@ -110,13 +112,32 @@ export function bindUI({ rig, weather, changeSky, color, lens, download, monitor
     reveal()
   }
   function graphics(open = $('graphics').hidden) {
-    if (open) studio.hidden = true
+    if (open) {
+      studio.hidden = true
+      garage(false)
+    }
     $('graphics').hidden = !open
     $('graphicsButton').setAttribute('aria-expanded', open)
   }
   $('graphicsButton').onclick = () => graphics()
   $('exitGraphics').onclick = () => graphics(false)
+  function garage(open = $('garage').hidden) {
+    if (open) {
+      studio.hidden = true
+      graphics(false)
+    }
+    $('garage').hidden = !open
+    $('garageButton').setAttribute('aria-expanded', open)
+  }
+  $('garageButton').onclick = () => garage()
+  $('exitGarage').onclick = () => garage(false)
+  if ($('licenses')) {
+    $('credits').href = URL.createObjectURL(
+      new Blob([$('licenses').textContent], { type: 'text/plain;charset=utf-8' }),
+    )
+  }
   function photo() {
+    garage(false)
     graphics(false)
     studio.hidden = !studio.hidden
     if (!studio.hidden) rig.stop()
@@ -175,21 +196,43 @@ export function bindUI({ rig, weather, changeSky, color, lens, download, monitor
         skyState(b.dataset.sky)
       }),
   )
-  function paint(index) {
-    color(index)
-    $('finishName').textContent = finishes[index][0]
-    pressed(all('.swatch'), (_, i) => index === i)
+  const selection = preferences()
+  function refreshCar() {
+    const { active, finish } = selection
+    choose(active, finish)
+    $('finishName').textContent = $('garageFinish').textContent = finishes[finish][0]
+    pressed(all('#cars button'), (_, i) => cars[i] === active)
+    pressed(all('.swatch'), (b) => Number(b.dataset.finish) === finish)
   }
-  finishes.forEach(([label, hex], i) => {
-    const b = document.createElement('button')
-    b.style.setProperty('--paint', '#' + hex.toString(16).padStart(6, '0'))
-    b.className = 'swatch'
-    b.title = label
-    b.setAttribute('aria-label', label)
-    b.onclick = () => paint(i)
-    $('colors').appendChild(b)
-  })
-  paint(0)
+  function paint(index) {
+    selection.select(selection.active, index)
+    refreshCar()
+  }
+  for (const car of cars) {
+    const button = document.createElement('button')
+    button.textContent = car.name
+    const series = document.createElement('small')
+    series.textContent = car.series
+    button.append(series)
+    button.onclick = () => {
+      selection.select(car)
+      refreshCar()
+    }
+    $('cars').append(button)
+  }
+  for (const palette of [$('colors'), $('garageColors')]) {
+    finishes.forEach(([label, hex], i) => {
+      const b = document.createElement('button')
+      b.style.setProperty('--paint', '#' + hex.toString(16).padStart(6, '0'))
+      b.className = 'swatch'
+      b.dataset.finish = i
+      b.title = label
+      b.setAttribute('aria-label', label)
+      b.onclick = () => paint(i)
+      palette.appendChild(b)
+    })
+  }
+  refreshCar()
   function changeLens() {
     showLens()
     lens(Number($('exposure').value), Number($('aperture').value) / 100)
@@ -203,7 +246,7 @@ export function bindUI({ rig, weather, changeSky, color, lens, download, monitor
     $('exposure').value = 0
     $('aperture').value = 17
     rig.preset(0, false)
-    paint(0)
+    paint(selection.active.finish)
     changeLens()
   }
   changeLens()
@@ -223,6 +266,7 @@ export function bindUI({ rig, weather, changeSky, color, lens, download, monitor
     KeyH: toggleHud,
     KeyP: photo,
     KeyG: graphics,
+    KeyB: garage,
     F3: monitor.toggle,
     Space: rig.toggleOrbit,
     Slash: help,
@@ -231,6 +275,7 @@ export function bindUI({ rig, weather, changeSky, color, lens, download, monitor
     if (!$('loading').hidden || dialog.open || e.altKey || e.ctrlKey || e.metaKey) return
     if (e.code === 'Escape') {
       if ($('hud').hidden) toggleHud()
+      else if (!$('garage').hidden) garage(false)
       else if (!$('graphics').hidden) graphics(false)
       else if (!studio.hidden) photo()
       else if (rig.free) rig.toggleFlight()
@@ -247,9 +292,10 @@ export function bindUI({ rig, weather, changeSky, color, lens, download, monitor
     if (shortcuts[e.code]) {
       e.preventDefault()
       if (e.repeat) return
-      if ($('hud').hidden && ['KeyG', 'KeyP'].includes(e.code)) {
+      if ($('hud').hidden && ['KeyG', 'KeyB', 'KeyP'].includes(e.code)) {
         toggleHud()
         if (e.code === 'KeyG') return graphics(true)
+        if (e.code === 'KeyB') return garage(true)
         studio.hidden = true
       }
       shortcuts[e.code]()

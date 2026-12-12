@@ -188,7 +188,7 @@ export function lighting(scene, art, renderer, car, road, forest) {
     if (scene.fog) scene.fog.density = density
     shadows.configure(size)
   }
-  return { select, follow: shadows.follow, configure }
+  return { select, follow: shadows.follow, configure, invalidate: shadows.invalidate }
 }
 
 export function drizzle(scene) {
