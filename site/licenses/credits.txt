@@ -21,3 +21,18 @@ verge.jpg   https://polyhaven.com/a/grass_path_2
 Software and fonts
 Three.js, Lucide, Manrope, Orbitron, Barlow Condensed and IBM Plex Mono.
 Licence texts accompany this distribution.
+
+Additional vehicle models, Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+formula.glb  F1 2022 by Blender458 (https://sketchfab.com/Blender458)
+https://sketchfab.com/3d-models/f1-2022-f5b9ca6095124bf796934c150d178a02
+gt3.glb  Porsche 911 GT3 RS 4_0 997 by Antonis_zks (https://sketchfab.com/Antonis_zks)
+https://sketchfab.com/3d-models/porsche-911-gt3-rs-4-0-997-95226a73526b46e680b091f1caf6191f
+mazda.glb  Mazda-3 by David_Holiday (https://sketchfab.com/David_Holiday)
+https://sketchfab.com/3d-models/mazda-3-0811f0d3785243a5ad05bd1b84457273
+
+Based on the Sketchfab models distributed via Objaverse. Adapted for Genesis:
+reoriented and scaled, removed supporting geometry and unused attributes, grouped
+by surface and compressed with meshoptimizer. Replaced materials and paint.
+The Formula car uses new wheel assemblies and markings. No endorsement implied.

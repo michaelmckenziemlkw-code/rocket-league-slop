@@ -9,8 +9,8 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 42 32'%3E%3Cpath fill='%23ff581f' d='M1 30L22 1H30L42 30H31L25 14L13 30Z'/%3E%3C/svg%3E"
     />
-    <script type="module" crossorigin src="./assets/index-8EE2V-sy.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-QoDVGMVn.css">
+    <script type="module" crossorigin src="./assets/index--aYKOe1p.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CJJ6iz0z.css">
   </head>
   <body>
     <canvas id="view" aria-label="Трёхмерная сцена трассы Спа-Франкоршам"></canvas>
@@ -31,6 +31,15 @@
           <strong>APEX</strong><span>GENESIS</span>
         </div>
         <nav class="toolbox glass" aria-label="Вид">
+          <button
+            id="garageButton"
+            data-icon="CarFront"
+            title="Гараж  ·  B"
+            aria-controls="garage"
+            aria-expanded="false"
+          >
+            <span>Гараж</span>
+          </button>
           <button
             data-icon="SlidersHorizontal"
             id="graphicsButton"
@@ -86,6 +95,27 @@
           </div>
         </footer>
       </div>
+      <aside id="garage" class="glass" hidden>
+        <div class="heading">
+          Гараж<button id="exitGarage" data-icon="X" title="Закрыть"></button>
+        </div>
+        <div id="cars" role="group" aria-label="Автомобиль"></div>
+        <div class="setting">Цвет кузова <output id="garageFinish"></output></div>
+        <div id="garageColors"></div>
+        <details>
+          <summary>Авторы моделей</summary>
+          <p>
+            Formula 1 · Blender458<br />Porsche · Antonis_zks<br />Mazda3 · David_Holiday<br />Concept
+            · Darmstadt Graphics Group GmbH, Eric Chadwick
+          </p>
+          <p>
+            CC BY 4.0 · Адаптированы для Genesis.
+            <a id="credits" href="./licenses/credits.txt" target="_blank" rel="noopener"
+              >Источники и изменения</a
+            >
+          </p>
+        </details>
+      </aside>
       <aside id="graphics" class="glass" hidden>
         <div class="heading">
           Графика<button id="exitGraphics" data-icon="X" title="Закрыть"></button>
@@ -101,7 +131,7 @@
         >
           <span>Статистика кадров</span><kbd>F3</kbd>
         </button>
-        <div class="version">APEX GENESIS <span>v0.2.2</span></div>
+        <div class="version">APEX GENESIS <span>v0.3.0</span></div>
         <button id="update" data-icon="RefreshCw" hidden title="Проверить обновления">
           <span>Проверить обновления</span>
         </button>
@@ -154,6 +184,8 @@
         <dd>W A S D · Shift</dd>
         <dt>Вниз и вверх</dt>
         <dd>Q · E</dd>
+        <dt>Гараж</dt>
+        <dd>B</dd>
         <dt>Графика</dt>
         <dd>G</dd>
         <dt>Статистика кадров</dt>
