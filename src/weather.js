@@ -46,7 +46,58 @@ export const presets = {
   },
 }
 
-export function lighting(scene, art, renderer, car, road) {
+const skyShader = `
+      uniform sampler2D panorama;
+      uniform vec3 lightDir,haze;
+      uniform vec2 source;
+      uniform float intensity,rain;
+      vec3 skyRadiance(vec3 dir){
+        vec2 uv=vec2(atan(dir.z,dir.x)/6.2831853,asin(clamp(dir.y,-1.,1.))/3.14159265)+source;
+        uv.y=max(.501,uv.y);
+        vec3 sky=textureLod(panorama,uv,0.).rgb*intensity;
+        sky=mix(sky,sky*vec3(.47,.67,1.),rain*.72);
+        float halo=pow(max(0.,dot(lightDir,dir)),50.);
+        sky+=halo*haze*.83*(1.-rain);
+        sky=mix(haze,sky,smoothstep(-.05,.085,dir.y));
+        return min(sky,vec3(240.));
+      }
+`
+
+// Share the actual HDR sky with the landscape. Mist sits lower in the
+// valleys, while visibility in rain drops even at the highest treetops.
+function atmosphere(material, params) {
+  const limit = { value: 1800 }
+  material.onBeforeRender = (_renderer, _scene, camera) => {
+    limit.value = camera.far
+  }
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, params, { vistaFar: limit })
+    shader.fragmentShader =
+      skyShader +
+      '\nuniform float vistaFar;\n' +
+      shader.fragmentShader.replace(
+        '#include <fog_fragment>',
+        `
+    #ifdef FOG_EXP2
+      vec3 ray=-vViewPosition*mat3(viewMatrix);
+      float distanceToEye=length(ray);
+      vec3 dir=ray/max(.001,distanceToEye);
+      float altitude=cameraPosition.y+ray.y;
+      float air=mix(1.,.51,smoothstep(8.,190.,altitude)*(1.-rain*.75));
+      float extinction=distanceToEye*fogDensity;
+      float mist=1.-exp(-extinction*extinction*air*mix(.68,1.,rain));
+      float forwardGlow=pow(max(0.,dot(dir,lightDir)),6.);
+      vec3 scatter=mix(haze*vec3(.48,.63,.79),haze,forwardGlow);
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,mix(scatter,haze,rain),mist);
+      float fade=max(smoothstep(.78,1.,vFogDepth/vistaFar),rain*smoothstep(.63,1.,mist));
+      if(fade>0.) gl_FragColor.rgb=mix(gl_FragColor.rgb,skyRadiance(dir),fade);
+    #endif
+    `,
+      )
+  }
+}
+
+export function lighting(scene, art, renderer, car, road, forest) {
   const params = {
     panorama: { value: null },
     source: { value: new T.Vector2() },
@@ -55,6 +106,7 @@ export function lighting(scene, art, renderer, car, road) {
     intensity: { value: 1 },
     rain: { value: 0 },
   }
+  for (const material of forest.materials) atmosphere(material, params)
   const sky = new T.Mesh(
     new T.SphereGeometry(1024, 48, 32),
     new T.ShaderMaterial({
@@ -69,20 +121,9 @@ export function lighting(scene, art, renderer, car, road) {
       }`,
       fragmentShader: `
       varying vec3 vDirection;
-      uniform sampler2D panorama;
-      uniform vec3 lightDir,haze;
-      uniform vec2 source;
-      uniform float intensity,rain;
+      ${skyShader}
       void main(){
-        vec3 dir=normalize(vDirection);
-        vec2 uv=vec2(atan(dir.z,dir.x)/6.2831853,asin(dir.y)/3.14159265)+source;
-        uv.y=max(.501,uv.y);
-        vec3 sky=texture2D(panorama,uv).rgb*intensity;
-        sky=mix(sky,sky*vec3(.47,.67,1.),rain*.72);
-        float halo=pow(max(0.,dot(lightDir,dir)),50.);
-        sky+=halo*haze*.83*(1.-rain);
-        sky=mix(haze,sky,smoothstep(-.05,.085,dir.y));
-        gl_FragColor=vec4(min(sky,vec3(240.)),1.);
+        gl_FragColor=vec4(skyRadiance(normalize(vDirection)),1.);
       }`,
     }),
   )

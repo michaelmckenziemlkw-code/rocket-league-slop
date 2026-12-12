@@ -1,32 +1,18 @@
 import * as T from 'three'
 import { rng, Section, surface } from './objects.js'
+import { hill, terrain, foliageMaterial, distantForest } from './landscape.js'
 
-const { sin, cos, max, abs } = Math
-function hill(x, z) {
-  const verge = max(0, abs(x) - 32, abs(z + 83) - 330)
-  const rise = Math.min(1, verge / 94)
-  return (
-    -0.085 +
-    rise *
-      (18 +
-        11 * cos(x * 0.021 + z * 0.007) +
-        6 * sin(z * 0.049) +
-        2.4 * sin(x * 0.13 + z * 0.051) +
-        1.2 * sin(x * 0.34 - z * 0.25)) +
-    verge * 0.122 +
-    Math.min(1, verge / 164) *
-      (18 * sin(x * 0.016 + z * 0.012) +
-        12 * cos(x * 0.021 - z * 0.009) +
-        3 * sin(x * 0.24 + z * 0.15))
-  )
-}
-
+const { sin, cos } = Math
 // Each tree is a spiral of drooping, bifurcating boughs. Needles on the outside
 // have lighter vertex colours, while the crown occludes light near the stem.
 function spruceGeometry(random, levels, detail) {
   const pos = [],
+    uv = [],
     rgb = []
   function triangle(a, b, c, light) {
+    const u = random(),
+      v = random()
+    uv.push(u, v, u + 0.19, v + 0.07, u + 0.05, v + 0.25)
     for (const point of [a, b, c]) {
       pos.push(...point.slice(0, 3))
       const k = point[3] * light
@@ -37,9 +23,9 @@ function spruceGeometry(random, levels, detail) {
     const t = n / levels
     const y = 0.18 + 0.81 * t
     const angle = n * 2.399
-    const size = (0.07 + 0.113 * random()) * Math.pow(1 - t, 0.63)
+    const size = (0.104 + 0.082 * random()) * Math.pow(1 - t, 0.63)
     const drop = size * (0.35 + random() * 0.44) - t * 0.044
-    const root = [0, y, 0, 0.13]
+    const root = [0, y + 0.108 * (1 - t), 0, 0.085]
     function point(d, w, h, lum) {
       return [
         size * (d * cos(angle) + w * sin(angle)),
@@ -48,10 +34,10 @@ function spruceGeometry(random, levels, detail) {
         lum,
       ]
     }
-    const ridge = point(0.44, 0, 0.19, 0.74)
+    const ridge = point(0.44, 0, 0.35, 0.74)
     const light = (0.44 + 0.44 * random()) * (0.63 + t * 0.57)
     for (const side of [-1, 1]) {
-      const flank = point(0.46, side * 0.4, -0.17, 0.54)
+      const flank = point(0.52, side * 0.77, -0.17, 0.54)
       const tip = point(1, 0, -0.074, 0.89)
       triangle(root, flank, ridge, light)
       triangle(flank, ridge, tip, light)
@@ -70,19 +56,14 @@ function spruceGeometry(random, levels, detail) {
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
   geo.setAttribute('color', new T.Float32BufferAttribute(rgb, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   geo.computeVertexNormals()
   return geo
 }
 
 export function buildForest(scene, art) {
   const random = rng(1827)
-  const ground = new T.PlaneGeometry(1370, 1600, 200, 200).rotateX(-Math.PI / 2)
-  const p = ground.attributes.position
-  for (let i = 0; i < p.count; i++) p.setY(i, hill(p.getX(i), p.getZ(i)))
-  ground.computeVertexNormals()
-  art.verge.repeat.set(194, 228)
-  const land = new T.Mesh(ground, surface(0x838860, 1, 0, { map: art.verge }))
-  land.receiveShadow = true
+  const land = terrain(art.verge)
   scene.add(land)
   const inner = new T.Group()
   scene.add(inner)
@@ -94,14 +75,15 @@ export function buildForest(scene, art) {
   }
   const bark = surface(0xffffff, 0.93, 0)
   const canopy = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
-  const crowns = [spruceGeometry(random, 106, 2), spruceGeometry(random, 45, 0)]
+  const needles = foliageMaterial()
+  const crowns = [spruceGeometry(random, 88, 2), spruceGeometry(random, 43, 0)]
   const scratch = new T.Object3D()
   for (let row = 0; row < 14; row++) {
     const near = row < 3
     for (const side of [1, -1]) {
-      const count = near ? 83 : 67
+      const count = near ? 83 : 87
       const stems = new Section(inner)
-      const trees = new T.InstancedMesh(crowns[near ? 0 : 1], canopy, count)
+      const trees = new T.InstancedMesh(crowns[near ? 0 : 1], needles, count)
       for (let j = 0; j < count; j++) {
         const z =
           ((((j * 37) % count) + random()) / count) * (near ? 490 : 810) - (near ? 335 : 480)
@@ -109,7 +91,7 @@ export function buildForest(scene, art) {
         const y = hill(x, z)
         const height = (near ? 12 : 17) + random() * 17
         const w = height * (0.73 + random() * 0.59)
-        scratch.position.set(x, y - 1.6, z)
+        scratch.position.set(x, y - (near ? 1.6 : 3.5), z)
         scratch.rotation.y = random() * 6
         scratch.scale.set(w, height, w)
         scratch.updateMatrix()
@@ -119,7 +101,7 @@ export function buildForest(scene, art) {
           new T.Color().setHSL(
             0.22 + random() * 0.128,
             0.24 + random() * 0.31,
-            0.07 + random() * 0.16,
+            0.046 + random() * 0.096,
           ),
         )
         if (near)
@@ -135,47 +117,24 @@ export function buildForest(scene, art) {
   }
   // Close the vista beyond either end of the demonstration segment.
   for (const z0 of [-426, 272]) {
-    const ridge = new T.InstancedMesh(crowns[1], canopy, 490)
-    for (let i = 0; i < 490; i++) {
+    const ridge = new T.InstancedMesh(crowns[1], needles, 690)
+    for (let i = 0; i < ridge.count; i++) {
       const x = (random() - 0.5) * 310
       const z = z0 + Math.sign(z0) * random() * 132
-      const h = 14 + random() * 26
+      const h = 12 + random() * 13 + Math.abs(x) * 0.043
       scratch.position.set(x, hill(x, z) - 4, z)
       scratch.rotation.y = random() * 6
-      scratch.scale.setScalar(h)
+      scratch.scale.set(h * 1.25, h, h * 1.25)
       scratch.updateMatrix()
       ridge.setMatrixAt(i, scratch.matrix)
-      ridge.setColorAt(i, new T.Color().setHSL(0.26, 0.41, 0.09 + random() * 0.085))
+      ridge.setColorAt(
+        i,
+        new T.Color().setHSL(0.23 + random() * 0.1, 0.37, 0.052 + random() * 0.064),
+      )
     }
     canopyLayer(ridge)
   }
-  // Staggered, receding ridge lines behind the first band of trees.
-  for (const sign of [-1, 1]) {
-    for (let band = 0; band < 3; band++) {
-      const geo = new T.PlaneGeometry(2600, 1, 420, 1)
-      const positions = geo.attributes.position
-      for (let j = 0; j < positions.count; j++) {
-        const x = positions.getX(j)
-        const z = sign * (630 + band * 278 + sin(x * 0.004) * 38) - 83
-        const height =
-          92 +
-          band * 75 +
-          26 * cos(x * 0.016 + band * 5) +
-          14 * sin(x * 0.032 + band * 3) +
-          8 * sin(x * 0.063) +
-          random() * 8
-        positions.setXYZ(j, x, positions.getY(j) > 0 ? height : -20, z)
-      }
-      const ridge = new T.Mesh(
-        geo,
-        new T.MeshBasicMaterial({
-          color: [0x32473f, 0x405862, 0x586973][band],
-          side: T.DoubleSide,
-        }),
-      )
-      scene.add(ridge)
-    }
-  }
+  distantForest(canopyLayer, needles)
   // Clumps of windblown meadow grass and small flowers behind the guardrails.
   const blades = [],
     colors = []
@@ -219,9 +178,8 @@ export function buildForest(scene, art) {
   canopyLayer(meadow)
   // Keep the culling bounds valid when a saved low density is later raised.
   for (const [mesh] of layers) mesh.computeBoundingSphere()
-  // The reflecting camera must not see the underside of the embankment.
   return {
-    land,
+    materials: [land.material, canopy, needles, bark],
     density(fraction) {
       for (const [mesh, total] of layers) mesh.count = Math.round(total * fraction)
     },

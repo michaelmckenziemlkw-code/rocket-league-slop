@@ -52,7 +52,7 @@ async function main() {
   const car = buildVehicle(art.vehicle, scene, road.uniforms.uRain)
   const forest = buildForest(scene, art)
   buildCircuit(scene, art)
-  const light = lighting(scene, art, renderer, car, road)
+  const light = lighting(scene, art, renderer, car, road, forest)
   const rain = drizzle(scene)
   const post = film(renderer)
   let dir,
@@ -97,9 +97,8 @@ async function main() {
     light.follow(camera.position)
     road.uniforms.uTime.value = rain.time.value = time
     if (road.uniforms.uDamp.value > 0 && reflectionDirty) {
-      forest.land.visible = rain.rain.visible = false
+      rain.rain.visible = false
       road.reflect(renderer, camera)
-      forest.land.visible = true
       rain.rain.visible = weather === 'rain'
     }
     post.u.exposure.value = presets[weather].exposure * 2 ** exposure
