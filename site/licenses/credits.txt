@@ -38,3 +38,5 @@ by surface and compressed with meshoptimizer. Replaced materials and paint.
 The Formula car uses new wheel assemblies and markings. No endorsement implied.
 Genesis 0.3.1 adds per-vertex light visibility to formula.glb, gt3.glb and
 mazda.glb and new runtime shading for the four vehicles.
+Genesis 0.4.0 separates wheel assemblies on the Porsche at runtime for steering,
+wheel rotation and sprung body motion. The source GLB is unchanged from 0.3.1.
