@@ -60,6 +60,7 @@ export function preferences() {
   }
   let active = cars.find((c) => c.id === saved?.id) ?? cars[0]
   return {
+    colorFor: (car) => colors[car.id],
     get active() {
       return active
     },

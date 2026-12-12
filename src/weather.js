@@ -203,7 +203,14 @@ export function lighting(scene, art, renderer, car, road, forest) {
     shadows.configure(size)
   }
   const needsProbe = (level) => resolution !== undefined && resolution !== probeSize(level)
-  return { select, needsProbe, follow: shadows.follow, configure, invalidate: shadows.invalidate }
+  return {
+    select,
+    needsProbe,
+    follow: shadows.follow,
+    configure,
+    invalidate: shadows.invalidate,
+    moved: shadows.moved,
+  }
 }
 
 export function drizzle(scene) {

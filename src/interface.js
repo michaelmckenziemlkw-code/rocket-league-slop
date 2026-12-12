@@ -1,5 +1,6 @@
 import {
   createElement,
+  Gauge,
   CarFront,
   Keyboard,
   SlidersHorizontal,
@@ -29,6 +30,7 @@ import { views } from './camera.js'
 import { cars, finishes, preferences } from './garage.js'
 
 const icons = {
+  Gauge,
   CarFront,
   Keyboard,
   SlidersHorizontal,

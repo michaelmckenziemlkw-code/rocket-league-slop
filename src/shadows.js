@@ -168,5 +168,15 @@ export function circuitShadows(scene, renderer) {
     follow(center.setScalar(0))
     invalidate()
   }
-  return { sun, detail, select, configure, follow, invalidate }
+  return {
+    sun,
+    detail,
+    select,
+    configure,
+    follow,
+    invalidate,
+    moved() {
+      renderer.shadowMap.needsUpdate = close.needsUpdate = true
+    },
+  }
 }

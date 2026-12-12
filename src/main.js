@@ -1,4 +1,6 @@
 import './style.css'
+import { course } from './drive/course.js'
+import { session } from './drive/session.js'
 import { readGraphics, mirrorScales, shadowSizes, performancePanel } from './graphics.js'
 import { settingsPanel } from './settings.js'
 import * as T from 'three'
@@ -52,6 +54,7 @@ async function main() {
   const road = buildTrack(scene, art, net)
   const garage = buildGarage(art.vehicles, scene, road.uniforms)
   const forest = buildForest(scene, art)
+  const markers = course(scene)
   const light = lighting(scene, art, renderer, garage.root, road, forest)
   const rain = drizzle(scene)
   const post = film(renderer)
@@ -77,7 +80,8 @@ async function main() {
       h = canvas.clientHeight
     camera.aspect = w / h
     camera.far = prefs.distance
-    rig.resize()
+    if (drive.active) drive.resize()
+    else rig.resize()
     forest.density(prefs.trees / 100)
     light.configure(
       shadowSizes[prefs.shadows],
@@ -107,7 +111,7 @@ async function main() {
       rain.rain.visible = weather === 'rain'
     }
     post.u.exposure.value = presets[weather].exposure * 2 ** exposure
-    post.u.lens.value.set(camera.near, camera.far, rig.focus, aperture)
+    post.u.lens.value.set(camera.near, camera.far, drive.active ? 0 : rig.focus, aperture)
     post.render(scene, camera, dir)
     reflectionDirty = dirty = false
   }
@@ -129,6 +133,7 @@ async function main() {
   settingsPanel(prefs, () => {
     reconfigure = true
   })
+  let selected, color
   bindUI({
     monitor,
     rig,
@@ -137,6 +142,8 @@ async function main() {
       pending = key
     },
     choose: (car, index) => {
+      selected = car
+      color = index
       if (garage.display(car, index)) {
         light.invalidate()
         monitor.reset()
@@ -149,6 +156,19 @@ async function main() {
       dirty = true
     },
     download,
+  })
+  const drive = session({
+    garage,
+    camera,
+    rig,
+    light,
+    monitor,
+    markers,
+    weather: () => pending ?? weather,
+    restore: () => {
+      garage.display(selected, color)
+      dirty = reflectionDirty = true
+    },
   })
   size()
   reconfigure = false
@@ -179,7 +199,7 @@ async function main() {
       select(pending)
       pending = null
     }
-    if (rig.update(dt)) dirty = reflectionDirty = true
+    if (drive.update(dt) || (!drive.active && rig.update(dt))) dirty = reflectionDirty = true
     if (dirty || weather === 'rain' || monitor.active) {
       render(ms / 1000)
       monitor.sample(ms, renderer)

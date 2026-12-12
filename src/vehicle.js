@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { chassis } from './drive/chassis.js'
 import { aero } from './aero.js'
 import livery from './livery.glsl?raw'
 import { detailGarage } from './coachwork.js'
@@ -197,6 +198,11 @@ export function buildGarage(models, scene, uniforms) {
     fleet[id].visible = false
   }
   detailGarage(root, uniforms)
+  const motion = chassis(fleet.gt3, cars.find((c) => c.id === 'gt3').axles, root, uniforms)
+  fleet.gt3.visible = true
+  fleet.gt3 = motion.holder
+  fleet.gt3.visible = false
+  root.add(fleet.gt3)
   let current
   function display(car, index) {
     const next = fleet[car.id]
@@ -210,5 +216,5 @@ export function buildGarage(models, scene, uniforms) {
     uniforms.uLights.value = car.headlights
     return true
   }
-  return { root, display }
+  return { root, display, pose: motion.pose }
 }

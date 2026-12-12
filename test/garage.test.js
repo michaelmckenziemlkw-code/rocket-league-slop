@@ -81,3 +81,49 @@ test('All additional GLBs decode locally with credit metadata and metre-scale bo
     }
   }
 })
+
+test('997 preserves triangles, steers calipers with hubs and rotates tyres independently', async () => {
+  const { chassis } = await import('../src/drive/chassis.js')
+  const { createCar } = await import('../src/drive/gt3.js')
+  const bytes = await readFile('public/art/gt3.glb')
+  const { scene } = await new GLTFLoader()
+    .setMeshoptDecoder(MeshoptDecoder)
+    .parseAsync(Uint8Array.from(bytes).buffer, '')
+  const count = (o) => {
+    let total = 0
+    o.traverse((obj) => {
+      if (obj.isMesh) total += obj.geometry.index.count
+    })
+    return total
+  }
+  const old = count(scene),
+    root = new T.Group(),
+    matrix = new T.Matrix4()
+  const { holder, pose } = chassis(scene, cars[1].axles, root, { uVehicleFrame: { value: matrix } })
+  root.add(holder)
+  assert.equal(count(holder), old)
+  const s = createCar()
+  s.wheels[0].steer = 0.2
+  s.wheels[0].spin = 1
+  pose(s, 3, -185, 0.5)
+  root.updateMatrixWorld()
+  assert.ok(new T.Vector3(3, 0, -185).applyMatrix4(matrix).length() < 1e-8)
+  const hubs = holder.children.slice(1)
+  assert.equal(hubs.length, 4)
+  for (const [i, hub] of hubs.entries()) {
+    const rim = hub.children[0]
+    assert.equal(hub.rotation.y, i ? 0 : 0.2)
+    assert.equal(rim.rotation.x, i ? 0 : 1)
+    assert.ok(hub.children.some((c) => c.material?.name === 'Yellow'))
+    const tyre = rim.children.find((c) => c.material.name === 'Rubber')
+    const attr = tyre.geometry.attributes.position
+    const point = new T.Vector3()
+    for (let j = 0; j < tyre.geometry.index.count; j += 43) {
+      point.fromBufferAttribute(attr, tyre.geometry.index.getX(j)).applyMatrix4(tyre.matrix)
+      assert.ok(Math.abs(point.x) < 0.2 && Math.hypot(point.y, point.z) < 0.36)
+    }
+  }
+  pose()
+  assert.ok(matrix.equals(new T.Matrix4()))
+  assert.equal(hubs[0].children[0].rotation.x, 0)
+})

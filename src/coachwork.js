@@ -67,16 +67,18 @@ export function detailGarage(root, uniforms) {
         uGrain: grain,
         uWetBody: uniforms.uRain,
         uWheelAxes: uniforms.uAxles,
+        uVehicleFrame: uniforms.uVehicleFrame,
       })
       const varyings = 'varying vec3 vBody;\n' + (baked ? 'varying float vAccess;\n' : '')
       shader.vertexShader =
+        'uniform mat4 uVehicleFrame;\n' +
         varyings +
         (baked ? 'attribute float _visibility;\n' : '') +
         shader.vertexShader.replace(
           '#include <begin_vertex>',
           `
           #include <begin_vertex>
-          vBody=(modelMatrix*vec4(transformed,1.)).xyz;
+          vBody=(uVehicleFrame*modelMatrix*vec4(transformed,1.)).xyz;
           ${baked ? 'vAccess=_visibility;' : ''}
         `,
         )

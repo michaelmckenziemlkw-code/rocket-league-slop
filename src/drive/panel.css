@@ -1,0 +1,318 @@
+body.driving :is(#view, #hud, #show) {
+  pointer-events: none;
+}
+body.driving :is(#hud, #show) {
+  display: none;
+}
+#driving {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(transparent 74%, #05090e66);
+  font-variant-numeric: tabular-nums;
+}
+#driving .glass {
+  background: #0b111ae0;
+  border: 1px solid #ffffff36;
+  box-shadow: 0 6px 24px #08080b33;
+}
+#driving small {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+  color: #dfe3ed;
+  text-transform: uppercase;
+}
+.trial-info,
+.telemetry,
+.test-tools,
+#driveHints {
+  position: absolute;
+  left: var(--edge);
+}
+.trial-info,
+.test-tools {
+  top: var(--bottom);
+}
+.trial-info,
+.telemetry {
+  padding: 14px 19px;
+}
+#surface {
+  color: #ff8457;
+  margin-left: 12px;
+}
+#stageName {
+  display: block;
+  font:
+    italic 700 34px 'Barlow Condensed',
+    'Manrope Variable',
+    sans-serif;
+  margin: 3px 0;
+}
+#reading,
+#acceleration,
+#forces,
+.digits > div {
+  font:
+    500 13px 'IBM Plex Mono',
+    monospace;
+}
+#best {
+  color: #85e7d8;
+  font-size: 12px;
+}
+#best:not(:empty) {
+  margin-top: 5px;
+}
+.test-tools,
+#driveHints {
+  left: auto;
+  right: var(--edge);
+  display: flex;
+  gap: 8px;
+}
+.test-tools button {
+  padding: 0 17px;
+}
+#cue {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 22%;
+  text-align: center;
+  padding: 9px 20px;
+  background: #101721df;
+  border-radius: 8px;
+  border-left: 4px solid var(--accent);
+  font-weight: 800;
+  font-size: 16px;
+}
+#cue:empty {
+  display: none;
+}
+.telemetry,
+#driveHints,
+.cluster {
+  bottom: var(--bottom);
+}
+#driveHints {
+  white-space: pre;
+  text-align: right;
+  font-size: 13px;
+  line-height: 2;
+  text-shadow: 0 1px 5px #000;
+}
+#forces {
+  margin: 8px 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+  font-size: 11px;
+  color: #bdc6d3;
+}
+#forces b {
+  color: #fff;
+  font-size: 14px;
+}
+#acceleration {
+  white-space: pre;
+  font-size: 11px;
+}
+.cluster {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 260px;
+  padding: 12px 17px;
+}
+#driving i,
+.tacho,
+.rack {
+  display: block;
+  height: 4px;
+  background: #ffffff30;
+}
+#driving em {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+}
+.digits,
+.pedals {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.digits strong {
+  font: italic 700 55px/1.17 'Barlow Condensed';
+  width: 76px;
+  text-align: right;
+}
+.digits small {
+  letter-spacing: 0 !important;
+}
+.digits > div {
+  text-align: right;
+  font-size: 11px;
+  color: #c0ccd8;
+  margin-left: auto;
+}
+.digits b {
+  color: white;
+  display: block;
+  margin-bottom: 3px;
+}
+#gear {
+  font: bold italic 30px 'Barlow Condensed';
+  color: #ff733a;
+}
+.digits .active {
+  color: #ffc14b;
+}
+.digits .off {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+.pedals i {
+  flex: 1;
+}
+#braking {
+  background: #ff5440;
+  transform-origin: right !important;
+}
+#throttle {
+  background: #68e0ad;
+}
+.rack {
+  height: 2px;
+  position: relative;
+  margin: 10px 0 2px;
+}
+#steering {
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  background: #fff;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+#driving .pause {
+  pointer-events: auto;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #03070c90;
+}
+#driving .pause > div {
+  width: min(410px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  padding: 21px;
+}
+#driving .pause h2 {
+  font:
+    italic 700 40px 'Barlow Condensed',
+    'Manrope Variable',
+    sans-serif;
+  margin: 0 0 12px;
+}
+.pause button {
+  display: flex;
+  width: 100%;
+  justify-content: start;
+  padding: 0 14px;
+  margin-bottom: 3px;
+}
+.pause button:not(.accent) {
+  background: #ffffff0b;
+}
+.pause button:hover,
+.pause button:focus-visible {
+  outline: 2px solid #ffa67b;
+  outline-offset: -2px;
+}
+.pause p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #c8d1de;
+  margin: 10px 0 0;
+}
+@media (max-width: 750px), (max-height: 520px) {
+  .telemetry,
+  #driveHints {
+    display: none;
+  }
+  #cue {
+    top: 31%;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .trial-info {
+    padding: 7px 10px;
+  }
+  .test-tools {
+    flex-direction: column;
+  }
+  #stageName {
+    font-size: 24px;
+  }
+  .cluster {
+    transform: translateX(-50%) scale(0.75);
+    transform-origin: bottom;
+  }
+}
+@media (max-width: 460px) {
+  #switchTest {
+    display: none;
+  }
+  .test-tools button {
+    padding: 0 8px;
+  }
+  #cue {
+    top: 34%;
+  }
+}
+@media (min-width: 510px) {
+  #testDrive {
+    font-size: 13px;
+    gap: 6px;
+    padding: 0 12px;
+  }
+}
+#driving div.glass {
+  display: block;
+}
+body.driving #performance {
+  top: calc(var(--bottom) + 145px);
+}
+@media (max-height: 680px) {
+  .cluster {
+    transform: translateX(-50%) scale(0.8);
+    transform-origin: bottom;
+  }
+  body.driving #performance {
+    top: calc(var(--bottom) + 132px);
+    transform: scale(0.75);
+    transform-origin: top left;
+  }
+}
+@media (max-height: 480px) {
+  .cluster {
+    transform: translateX(-50%) scale(0.6);
+  }
+  .trial-info {
+    transform: scale(0.8);
+    transform-origin: top left;
+  }
+  #cue {
+    top: 15px;
+  }
+}
+@media (max-width: 600px) and (max-height: 480px) {
+  #cue {
+    top: 26%;
+  }
+}
