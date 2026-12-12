@@ -44,9 +44,12 @@ void main(){
   }
   float lum=dot(c,vec3(.2126,.7152,.0722));
   c*=mix(vec3(.81,.95,1.12),vec3(1.09,1.,.92),smoothstep(.04,.85,lum))*warm+(1.-warm);
+  // Keep cool fill in the shaded pit lane and cream in the directly lit concrete.
+  float day = 1.-max(warm,cold);
+  c *= mix(vec3(1.),mix(vec3(.78,.97,1.22),vec3(1.055,1.,.945),smoothstep(.06,.68,lum)),day);
   c*=mix(vec3(1.),vec3(.72,.92,1.09),cold);
   c=curve(max(c-.004,0.)*exposure*.72*(1.12-edge*.82));
-  c=mix(vec3(dot(c,vec3(.23,.7,.07))),c,1.05);
+  c=mix(vec3(dot(c,vec3(.23,.7,.07))),c,1.05-day*.08);
   c=pow(max(vec3(.0),c),vec3(.48));
   c+=vec3(.012,.017,.024)*(1.-c);
   float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));

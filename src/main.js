@@ -1,4 +1,6 @@
 import './style.css'
+import { readGraphics, mirrorScales, shadowSizes, performancePanel } from './graphics.js'
+import { settingsPanel } from './settings.js'
 import * as T from 'three'
 import { fetchArt } from './assets.js'
 import { buildVehicle, setFinish } from './vehicle.js'
@@ -36,6 +38,9 @@ async function main() {
     failed(new Error('Потерян графический контекст. Перезагрузите страницу.'))
   })
   const renderer = new T.WebGLRenderer({ canvas, context: gl })
+  renderer.info.autoReset = false
+  const prefs = readGraphics()
+  const monitor = performancePanel()
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(32, innerWidth / innerHeight, 0.055, 1450)
   const rig = cameraRig(camera, canvas, cameraState)
@@ -45,7 +50,7 @@ async function main() {
   await nextFrame()
   const road = buildTrack(scene, art)
   const car = buildVehicle(art.vehicle, scene, road.uniforms.uRain)
-  const land = buildForest(scene, art)
+  const forest = buildForest(scene, art)
   buildCircuit(scene, art)
   const light = lighting(scene, art, renderer, car, road)
   const rain = drizzle(scene)
@@ -54,13 +59,14 @@ async function main() {
     weather = 'sunset',
     pending = null,
     exposure = 0,
-    aperture = 0.32
+    aperture = 0.17
   let dirty = true,
     reflectionDirty = true
   function select(key) {
     weather = key
     rain.rain.visible = false
-    dir = light.select(key)
+    dir = light.select(key, prefs.fog / 100)
+    monitor.reset()
     post.u.warm.value = +(key === 'sunset')
     post.u.cold.value = +(key === 'rain')
     rain.rain.visible = key === 'rain'
@@ -70,24 +76,30 @@ async function main() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight
     camera.aspect = w / h
+    camera.far = prefs.distance
     rig.resize()
+    forest.density(prefs.trees / 100)
+    light.configure(shadowSizes[prefs.shadows], (presets[weather].density * prefs.fog) / 100)
+    monitor.reset()
     // Cap the HDR multisample buffers on Retina and UHD displays.
-    const scale = Math.min(devicePixelRatio, Math.sqrt(2950000 / (w * h)), 2)
+    const scale = Math.min((devicePixelRatio * prefs.scale) / 100, Math.sqrt(4400000 / (w * h)), 2)
     const width = Math.round(w * scale),
       height = Math.round(h * scale)
-    renderer.setSize(width, height, false)
-    road.rt.setSize(Math.ceil(width * 0.76), Math.ceil(height * 0.76))
+    if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false)
+    const mirror = mirrorScales[prefs.reflections]
+    road.rt.setSize(Math.ceil(width * mirror), Math.ceil(height * mirror))
     post.resize(width, height)
     dirty = reflectionDirty = true
   }
   function render(time) {
+    renderer.info.reset()
     camera.updateMatrixWorld()
     light.follow(camera.position)
     road.uniforms.uTime.value = rain.time.value = time
     if (road.uniforms.uDamp.value > 0 && reflectionDirty) {
-      land.visible = rain.rain.visible = false
+      forest.land.visible = rain.rain.visible = false
       road.reflect(renderer, camera)
-      land.visible = true
+      forest.land.visible = true
       rain.rain.visible = weather === 'rain'
     }
     post.u.exposure.value = presets[weather].exposure * 2 ** exposure
@@ -109,7 +121,12 @@ async function main() {
       setTimeout(() => URL.revokeObjectURL(link.href), 30000)
     }, 'image/png')
   }
+  let reconfigure = false
+  settingsPanel(prefs, () => {
+    reconfigure = true
+  })
   bindUI({
+    monitor,
     rig,
     weather,
     changeSky: (key) => {
@@ -127,7 +144,10 @@ async function main() {
     download,
   })
   size()
-  window.addEventListener('resize', size)
+  reconfigure = false
+  window.addEventListener('resize', () => {
+    reconfigure = true
+  })
   progress(0.78, 'Расчёт освещения и отражений')
   await nextFrame()
   select(weather)
@@ -144,12 +164,19 @@ async function main() {
   function frame(ms) {
     const dt = Math.min(0.09, (ms - last) / 1000)
     last = ms
+    if (reconfigure) {
+      size()
+      reconfigure = false
+    }
     if (pending) {
       select(pending)
       pending = null
     }
     if (rig.update(dt)) dirty = reflectionDirty = true
-    if (dirty || weather === 'rain') render(ms / 1000)
+    if (dirty || weather === 'rain' || monitor.active) {
+      render(ms / 1000)
+      monitor.sample(ms, renderer)
+    }
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)

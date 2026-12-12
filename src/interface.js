@@ -1,6 +1,9 @@
 import {
   createElement,
   Keyboard,
+  SlidersHorizontal,
+  Activity,
+  RefreshCw,
   Eye,
   EyeOff,
   Maximize,
@@ -26,6 +29,9 @@ import { finishes } from './vehicle.js'
 
 const icons = {
   Keyboard,
+  SlidersHorizontal,
+  Activity,
+  RefreshCw,
   Eye,
   EyeOff,
   Maximize,
@@ -79,7 +85,7 @@ function icon(b, name) {
 function pressed(list, condition) {
   list.forEach((b, i) => b.setAttribute('aria-pressed', condition(b, i)))
 }
-export function bindUI({ rig, weather, changeSky, color, lens, download }) {
+export function bindUI({ rig, weather, changeSky, color, lens, download, monitor }) {
   all('[data-icon]').forEach((b) => icon(b, b.dataset.icon))
   // A mouse click must not redirect the next Space / Enter shortcut to the
   // previous button. Preserve normal focus and activation for keyboard users.
@@ -103,7 +109,15 @@ export function bindUI({ rig, weather, changeSky, color, lens, download }) {
     $('show').hidden = !$('hud').hidden
     reveal()
   }
+  function graphics(open = $('graphics').hidden) {
+    if (open) studio.hidden = true
+    $('graphics').hidden = !open
+    $('graphicsButton').setAttribute('aria-expanded', open)
+  }
+  $('graphicsButton').onclick = () => graphics()
+  $('exitGraphics').onclick = () => graphics(false)
   function photo() {
+    graphics(false)
     studio.hidden = !studio.hidden
     if (!studio.hidden) rig.stop()
   }
@@ -187,7 +201,7 @@ export function bindUI({ rig, weather, changeSky, color, lens, download }) {
   $('exposure').oninput = $('aperture').oninput = changeLens
   $('reset').onclick = () => {
     $('exposure').value = 0
-    $('aperture').value = 32
+    $('aperture').value = 17
     rig.preset(0, false)
     paint(0)
     changeLens()
@@ -208,13 +222,16 @@ export function bindUI({ rig, weather, changeSky, color, lens, download }) {
     KeyF: rig.toggleFlight,
     KeyH: toggleHud,
     KeyP: photo,
+    KeyG: graphics,
+    F3: monitor.toggle,
     Space: rig.toggleOrbit,
     Slash: help,
   }
   window.addEventListener('keydown', (e) => {
-    if (dialog.open || e.altKey || e.ctrlKey || e.metaKey) return
+    if (!$('loading').hidden || dialog.open || e.altKey || e.ctrlKey || e.metaKey) return
     if (e.code === 'Escape') {
       if ($('hud').hidden) toggleHud()
+      else if (!$('graphics').hidden) graphics(false)
       else if (!studio.hidden) photo()
       else if (rig.free) rig.toggleFlight()
       else rig.stop()
@@ -229,7 +246,13 @@ export function bindUI({ rig, weather, changeSky, color, lens, download }) {
       return
     if (shortcuts[e.code]) {
       e.preventDefault()
-      if (!e.repeat) shortcuts[e.code]()
+      if (e.repeat) return
+      if ($('hud').hidden && ['KeyG', 'KeyP'].includes(e.code)) {
+        toggleHud()
+        if (e.code === 'KeyG') return graphics(true)
+        studio.hidden = true
+      }
+      shortcuts[e.code]()
     } else if (/^Digit[1-6]$/.test(e.code) && !e.repeat) rig.preset(Number(e.code.slice(-1)) - 1)
     else rig.button(e.code, true)
   })

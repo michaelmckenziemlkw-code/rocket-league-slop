@@ -10,25 +10,25 @@ export const presets = {
     color: 0xffbd78,
     intensity: 9.1,
     fog: 0xf9d9be,
-    density: 0.00235,
+    density: 0.00155,
     ambient: 0.56,
     light: 1.3,
     wet: 0.83,
     exposure: 1.07,
   },
   day: {
-    sky: 1.27,
+    sky: 1.09,
     sourceU: 0.5947,
     sourceV: 0.7666,
-    direction: [0.58, 1.22, 0.81],
-    color: 0xfff6df,
-    intensity: 5.35,
-    fog: 0xbedaff,
-    density: 0.0028,
-    ambient: 0.83,
-    light: 0.93,
+    direction: [-0.92, 0.83, -0.51],
+    color: 0xffe6bf,
+    intensity: 6.85,
+    fog: 0xabc7df,
+    density: 0.00115,
+    ambient: 0.72,
+    light: 1.1,
     wet: 0,
-    exposure: 0.94,
+    exposure: 1.01,
   },
   rain: {
     sky: 0.41,
@@ -38,7 +38,7 @@ export const presets = {
     color: 0xbfdbff,
     intensity: 0.67,
     fog: 0x9caec2,
-    density: 0.0073,
+    density: 0.0044,
     ambient: 0.42,
     light: 0.72,
     wet: 1,
@@ -117,7 +117,7 @@ export function lighting(scene, art, renderer, car, road) {
   probe.position.y = 1.02
   const skyPMREM = new T.PMREMGenerator(renderer)
   let env
-  function select(key) {
+  function select(key, fogScale) {
     const w = presets[key]
     params.panorama.value = art[key]
     const dir = params.lightDir.value.set(...w.direction).normalize()
@@ -131,8 +131,10 @@ export function lighting(scene, art, renderer, car, road) {
     sun.position.copy(dir).multiplyScalar(85)
     sun.color.set(w.color)
     sun.intensity = w.intensity
+    bounce.color.set(key === 'day' ? 0x92beff : 0xc5deff)
+    bounce.groundColor.set(key === 'day' ? 0xd59860 : 0xdca67f)
     bounce.intensity = w.light * 0.43
-    scene.fog = new T.FogExp2(w.fog, w.density)
+    scene.fog = new T.FogExp2(w.fog, w.density * fogScale)
     env?.dispose()
     env = skyPMREM.fromEquirectangular(art[key])
     scene.environment = env.texture
@@ -162,7 +164,19 @@ export function lighting(scene, art, renderer, car, road) {
       renderer.shadowMap.needsUpdate = true
     }
   }
-  return { select, follow }
+  function configure(size, density) {
+    if (scene.fog) scene.fog.density = density
+    const shadow = sun.shadow
+    const pixels = Math.min(size, renderer.capabilities.maxTextureSize)
+    if (shadow.mapSize.x !== pixels) {
+      shadow.map?.dispose()
+      shadow.map = null
+      shadow.mapSize.set(pixels, pixels)
+      shadow.normalBias = 0.018 * Math.sqrt(2048 / pixels)
+      renderer.shadowMap.needsUpdate = true
+    }
+  }
+  return { select, follow, configure }
 }
 
 export function drizzle(scene) {

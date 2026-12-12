@@ -29,6 +29,12 @@
           <strong>APEX</strong><span>GENESIS</span>
         </div>
         <nav class="toolbox glass" aria-label="Вид">
+          <button
+            data-icon="SlidersHorizontal"
+            id="graphicsButton"
+            title="Графика  ·  G"
+            aria-expanded="false"
+          ></button>
           <button data-icon="Keyboard" id="help" title="Управление  ·  ?"></button>
           <button data-icon="EyeOff" id="hide" title="Скрыть интерфейс  ·  H"></button>
           <button data-icon="Maximize" id="fullscreen" title="На весь экран  ·  Enter"></button>
@@ -78,6 +84,27 @@
           </div>
         </footer>
       </div>
+      <aside id="graphics" class="glass" hidden>
+        <div class="heading">
+          Графика<button id="exitGraphics" data-icon="X" title="Закрыть"></button>
+        </div>
+        <div id="profiles" role="group" aria-label="Качество графики"></div>
+        <div id="options"></div>
+        <span id="storage" hidden>Хранение настроек недоступно.</span>
+        <button
+          id="monitor"
+          aria-pressed="false"
+          title="Статистика кадров  ·  F3"
+          data-icon="Activity"
+        >
+          <span>Статистика кадров</span><kbd>F3</kbd>
+        </button>
+        <div class="version">APEX GENESIS <span>v0.2.0</span></div>
+        <button id="update" data-icon="RefreshCw" hidden title="Проверить обновления">
+          <span>Проверить обновления</span>
+        </button>
+        <div id="updateLine" role="status"></div>
+      </aside>
       <aside id="studio" class="glass" hidden>
         <div class="heading">
           Фоторежим<button data-icon="X" id="close" title="Закрыть"></button>
@@ -85,9 +112,9 @@
         <div class="setting">Цвет кузова <output id="finishName"></output></div>
         <div id="colors"></div>
         <label class="setting" for="fov">Угол обзора <output></output></label>
-        <input id="fov" type="range" min="18" max="76" step="1" value="32" />
+        <input id="fov" type="range" min="18" max="76" step="1" value="34" />
         <label class="setting" for="aperture">Размытие фона <output></output></label>
-        <input id="aperture" type="range" min="0" max="100" step="1" value="32" />
+        <input id="aperture" type="range" min="0" max="100" step="1" value="17" />
         <label class="setting" for="exposure">Экспозиция <output></output></label>
         <input id="exposure" type="range" min="-2" max="2" step=".1" value="0" />
         <div class="studio-actions">
@@ -96,6 +123,15 @@
         </div>
       </aside>
     </main>
+    <aside id="performance" hidden>
+      <div><b>—</b> FPS <small></small></div>
+      <canvas width="240" height="36"></canvas>
+      <div>Средний FPS <b>—</b></div>
+      <div>1% Low <b>—</b></div>
+      <div>Кадр, мс <b>—</b></div>
+      <div>Треугольники <b>—</b></div>
+      <div>Вызовы отрисовки <b>—</b></div>
+    </aside>
     <button data-icon="Eye" id="show" title="Показать интерфейс  ·  H" hidden></button>
     <dialog id="instructions">
       <div class="heading">
@@ -116,6 +152,10 @@
         <dd>W A S D · Shift</dd>
         <dt>Вниз и вверх</dt>
         <dd>Q · E</dd>
+        <dt>Графика</dt>
+        <dd>G</dd>
+        <dt>Статистика кадров</dt>
+        <dd>F3</dd>
         <dt>Фоторежим</dt>
         <dd>P</dd>
         <dt>Скрыть интерфейс</dt>
