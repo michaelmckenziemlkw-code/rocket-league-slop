@@ -48,10 +48,10 @@ async function main() {
   const art = await fetchArt((v) => progress(v * 0.62))
   progress(0.65, 'Сборка стартовой прямой')
   await nextFrame()
-  const road = buildTrack(scene, art)
+  const net = buildCircuit(scene, art)
+  const road = buildTrack(scene, art, net)
   const car = buildVehicle(art.vehicle, scene, road.uniforms.uRain)
   const forest = buildForest(scene, art)
-  buildCircuit(scene, art)
   const light = lighting(scene, art, renderer, car, road, forest)
   const rain = drizzle(scene)
   const post = film(renderer)
@@ -79,7 +79,11 @@ async function main() {
     camera.far = prefs.distance
     rig.resize()
     forest.density(prefs.trees / 100)
-    light.configure(shadowSizes[prefs.shadows], (presets[weather].density * prefs.fog) / 100)
+    light.configure(
+      shadowSizes[prefs.shadows],
+      (presets[weather].density * prefs.fog) / 100,
+      prefs.trees,
+    )
     monitor.reset()
     // Cap the HDR multisample buffers on Retina and UHD displays.
     const scale = Math.min((devicePixelRatio * prefs.scale) / 100, Math.sqrt(4400000 / (w * h)), 2)

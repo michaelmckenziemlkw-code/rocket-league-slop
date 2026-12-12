@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { circuitShadows } from './shadows.js'
 import { rng } from './objects.js'
 
 export const presets = {
@@ -130,25 +131,10 @@ export function lighting(scene, art, renderer, car, road, forest) {
   sky.frustumCulled = false
   sky.renderOrder = 10
   scene.add(sky)
-  const sun = new T.DirectionalLight()
-  sun.castShadow = true
-  sun.shadow.mapSize.set(2048, 2048)
-  Object.assign(sun.shadow.camera, {
-    left: -29,
-    right: 29,
-    bottom: -26,
-    top: 26,
-    near: 0.25,
-    far: 175,
-  })
-  sun.shadow.normalBias = 0.018
-  sun.shadow.bias = -0.00014
-  sun.shadow.radius = 2
+  const shadows = circuitShadows(scene, renderer)
+  const { sun } = shadows
   const bounce = new T.HemisphereLight(0xc5deff, 0xdca67f, 0.54)
-  scene.add(sun, sun.target, bounce)
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = T.PCFShadowMap
-  renderer.shadowMap.autoUpdate = false
+  scene.add(bounce)
   const cube = new T.WebGLCubeRenderTarget(256, {
     type: T.HalfFloatType,
     generateMipmaps: true,
@@ -168,8 +154,7 @@ export function lighting(scene, art, renderer, car, road, forest) {
     params.haze.value.set(w.fog)
     params.rain.value = road.uniforms.uRain.value = +(key === 'rain')
     road.uniforms.uDamp.value = w.wet
-    sun.target.position.set(0, 0, 0)
-    sun.position.copy(dir).multiplyScalar(85)
+    shadows.select(dir)
     sun.color.set(w.color)
     sun.intensity = w.intensity
     bounce.color.set(key === 'day' ? 0x92beff : 0xc5deff)
@@ -182,12 +167,11 @@ export function lighting(scene, art, renderer, car, road, forest) {
     scene.environmentIntensity = w.ambient
     scene.environmentRotation.y = angle * Math.PI * 2
     car.visible = false
-    renderer.shadowMap.needsUpdate = true
     road.uniforms.uProbe.value = true
     probe.update(renderer, scene)
     car.visible = true
     road.uniforms.uProbe.value = false
-    renderer.shadowMap.needsUpdate = true
+    shadows.invalidate()
     car.traverse((o) => {
       if (!o.isMesh) return
       o.material.envMap = cube.texture
@@ -195,29 +179,16 @@ export function lighting(scene, art, renderer, car, road, forest) {
     })
     return dir
   }
-  // The hero area keeps the highest shadow texel density. In free flight, move
-  // the shadow volume in fixed increments instead of shimmering every frame.
-  function follow(position) {
-    const target = sun.target.position
-    if (Math.abs(position.z - target.z) > 20) {
-      target.z = Math.round(position.z / 24) * 24
-      sun.position.copy(params.lightDir.value).multiplyScalar(85).add(target)
-      renderer.shadowMap.needsUpdate = true
+  let treeDensity
+  function configure(size, density, trees) {
+    if (treeDensity !== trees) {
+      treeDensity = trees
+      shadows.invalidate()
     }
-  }
-  function configure(size, density) {
     if (scene.fog) scene.fog.density = density
-    const shadow = sun.shadow
-    const pixels = Math.min(size, renderer.capabilities.maxTextureSize)
-    if (shadow.mapSize.x !== pixels) {
-      shadow.map?.dispose()
-      shadow.map = null
-      shadow.mapSize.set(pixels, pixels)
-      shadow.normalBias = 0.018 * Math.sqrt(2048 / pixels)
-      renderer.shadowMap.needsUpdate = true
-    }
+    shadows.configure(size)
   }
-  return { select, follow, configure }
+  return { select, follow: shadows.follow, configure }
 }
 
 export function drizzle(scene) {

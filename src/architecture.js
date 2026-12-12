@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { Section, rng, surface } from './objects.js'
+import { fence } from './fence.js'
 import { signs } from './lettering.js'
 
 const halfPi = Math.PI / 2
@@ -139,13 +140,14 @@ function grandstand(s, a, z, index) {
 }
 function safety(s, a, x, z, concrete, section, side) {
   const angle = -side * halfPi
-  for (let i = 0; i < 4; i++) {
-    const p = z + i * 3 - 4.5
+  const span = fence.section / fence.panels
+  for (let i = 0; i < fence.panels; i++) {
+    const p = z + (i + 0.5) * span - fence.section / 2
     s.box(concrete, 0xbfbdb8, x, 0.58, p, 0.56, 1.16, 2.978)
     s.box(metal, iron, x, 1.17, p, 0.42, 0.056, 3)
     s.box(metal, iron, x, 2.625, p - 1.49, 0.091, 3.01, 0.082)
     s.rod(metal, iron, [x, 4.12, p - 1.49], [x - side * 0.62, 4.74, p - 1.49], 0.041)
-    s.sign(a.net, x - side * 0.05, 2.6, p, 3, 2.85, angle)
+    s.sign(a.net, x - side * fence.inset, fence.center, p, span, fence.height, angle)
     for (let j = 0; j < 2; j++)
       s.rod(
         metal,
@@ -209,14 +211,16 @@ export function buildCircuit(scene, maps) {
         geo,
         surface(0xffffff, 0.8, 0, { side: T.DoubleSide, map: flagTexture }),
       )
+      flag.castShadow = flag.receiveShadow = true
       flag.position.set(x, 12.67, z)
       flag.rotation.y = 0.56
       scene.add(flag)
     }
   }
   for (let i = -24; i < 10; i++) grandstand(s, a, i * 6, i + 24)
-  for (let i = -28; i <= 13; i++)
-    for (let d of [-1, 1]) safety(s, a, d === 1 ? 9.5 : -9, i * 12, concrete, i, d)
+  for (let i = fence.first; i <= fence.last; i++)
+    for (let d of [-1, 1])
+      safety(s, a, d === 1 ? fence.right : fence.left, i * fence.section, concrete, i, d)
   // Freestanding timing tower with illuminated split positions.
   const x = 10.82,
     z = -59
@@ -237,6 +241,7 @@ export function buildCircuit(scene, maps) {
       )
   }
   s.flush()
+  return a.net
 }
 const flagTexture = new T.DataTexture(
   new Uint8Array([25, 24, 22, 255, 255, 205, 20, 255, 243, 29, 25, 255]),

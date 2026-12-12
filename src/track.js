@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { paint, surface } from './objects.js'
+import { meshUniforms } from './fence.js'
+import fenceShader from './fence.glsl?raw'
 import pavement from './pavement.glsl?raw'
 import finish from './water.glsl?raw'
 
@@ -26,7 +28,7 @@ function startingBoxes() {
   })
 }
 
-export function buildTrack(scene, art) {
+export function buildTrack(scene, art, net) {
   const mat = surface(0xa6a6a6, 0.81, 0, {
     map: art.asphalt,
     normalMap: art.granules,
@@ -34,6 +36,7 @@ export function buildTrack(scene, art) {
     roughnessMap: art.grip,
   })
   const uniforms = {
+    ...meshUniforms(net),
     uWear: { value: art.patches },
     uGrid: { value: startingBoxes() },
     uMirror: { value: null },
@@ -52,6 +55,7 @@ export function buildTrack(scene, art) {
         '#include <begin_vertex>\nvRoad=(modelMatrix*vec4(position,1.)).xyz;',
       )
     shader.fragmentShader = `
+      ${fenceShader}
       varying vec3 vRoad;
       uniform sampler2D uWear,uGrid,uMirror;
       uniform mat4 uProject;
