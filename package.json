@@ -1,0 +1,23 @@
+{
+  "name": "apex-genesis",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "pack": "npm run build && node scripts/standalone.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.2.0",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.2.0",
+    "@fontsource/orbitron": "^5.3.1",
+    "lucide": "^1.91.0",
+    "three": "0.185.0"
+  },
+  "devDependencies": {
+    "vite": "^7.3.1"
+  }
+}

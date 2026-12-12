@@ -1,0 +1,23 @@
+APEX GENESIS | Third-party assets
+
+Car Concept © 2024 Darmstadt Graphics Group GmbH, model and textures by Eric Chadwick.
+Source: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+The original GLB is included without modifications. Runtime adaptations consist of
+material, glass, light, wheel, licence plate and car finish adjustments.
+Khronos and 3D Commerce marks belong to their respective owners. See khronos.txt.
+
+Panoramas and textures by Poly Haven contributors, CC0
+https://polyhaven.com/license
+day.hdr     https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+rain.hdr    https://polyhaven.com/a/kloofendal_overcast_puresky
+sunset.hdr  https://polyhaven.com/a/industrial_sunset_02_puresky
+asphalt.jpg, granules.jpg, grip.jpg    https://polyhaven.com/a/asphalt_track
+patches.jpg https://polyhaven.com/a/asphalt_04
+cement.jpg, cementN.jpg    https://polyhaven.com/a/concrete_wall_006
+verge.jpg   https://polyhaven.com/a/grass_path_2
+
+Software and fonts
+Three.js, Lucide, Manrope, Orbitron, Barlow Condensed and IBM Plex Mono.
+Licence texts accompany this distribution.

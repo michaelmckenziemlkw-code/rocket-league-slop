@@ -1,0 +1,30 @@
+if(!uProbe && uDamp>.0){
+  vec4 projected=uProject*vec4(vRoad,1.);
+  vec2 texcoord=projected.xy/projected.w*.5+.5;
+  float grazing=pow(1.-clamp(abs(dot(normalize(vViewPosition),nonPerturbedNormal)),.0,1.),3.);
+  vec2 offset=texture2D(normalMap,vNormalMapUv).xy-.5;
+  vec2 waviness=texture2D(normalMap,p*.038).xy-.5;
+  texcoord+=(offset*(1.-water)*.059+waviness*.018)*vec2(.55,1.);
+  if(uRain>.5){
+    vec2 grid=p*3.1;
+    vec2 seed=floor(grid);
+    float random=fract(sin(dot(mod(seed,113.),vec2(12.32,34.41)))*1234.56);
+    float age=fract(uTime*1.9+random*13.);
+    vec2 delta=fract(grid)-.5+.32*vec2(random-.5,fract(random*7.)-.5);
+    float radius=length(delta);
+    texcoord+=delta*.075*sin(100.*(radius-age*.46))*(1.-smoothstep(.0,.11,abs(radius-age*.46)))*(1.-age);
+  }
+  vec3 reflected=textureLod(uMirror,clamp(texcoord,.002,.998),max(0.,3.8-3.6*water)).rgb;
+  float shine=mix(.05,.87,grazing)*(.08*uDamp+.92*water);
+  outgoingLight=mix(outgoingLight,min(reflected,vec3(16.)),shine);
+}
+// Short, diverging headlight spill in the spray.
+float beamZ=max(p.y-1.95,.0);
+float beamX=(abs(p.x)-.68-.063*beamZ)/(.26+.175*beamZ);
+outgoingLight+=vec3(.135,.16,.19)*uRain*smoothstep(.15,1.7,beamZ)*exp(-beamZ*.27-beamX*beamX);
+// Contact under the floor, tyre footprints and accumulated dirt by the walls.
+float floorDist=length(max(abs(p)-vec2(.74,1.42),0.));
+float footprint=length(vec2(abs(p.x)-.98,(abs(p.y+.145)-1.4)*.79));
+float contact=(.17+.83*smoothstep(.0,.79,floorDist))*(.12+.88*smoothstep(.04,.32,footprint));
+float corner=.45+.55*smoothstep(.0,.73,min(abs(p.x+9.),abs(p.x-9.5)));
+outgoingLight*=mix(contact,1.,float(uProbe))*corner;

@@ -1,0 +1,210 @@
+import * as T from 'three'
+import { rng } from './objects.js'
+
+export const presets = {
+  sunset: {
+    sky: 0.73,
+    sourceU: 0.5996,
+    sourceV: 0.5127,
+    direction: [-0.46, 0.252, -1],
+    color: 0xffbd78,
+    intensity: 9.1,
+    fog: 0xf9d9be,
+    density: 0.00235,
+    ambient: 0.56,
+    light: 1.3,
+    wet: 0.83,
+    exposure: 1.07,
+  },
+  day: {
+    sky: 1.27,
+    sourceU: 0.5947,
+    sourceV: 0.7666,
+    direction: [0.58, 1.22, 0.81],
+    color: 0xfff6df,
+    intensity: 5.35,
+    fog: 0xbedaff,
+    density: 0.0028,
+    ambient: 0.83,
+    light: 0.93,
+    wet: 0,
+    exposure: 0.94,
+  },
+  rain: {
+    sky: 0.41,
+    sourceU: 0.5815,
+    sourceV: 0.6289,
+    direction: [-0.45, 0.5, -1],
+    color: 0xbfdbff,
+    intensity: 0.67,
+    fog: 0x9caec2,
+    density: 0.0073,
+    ambient: 0.42,
+    light: 0.72,
+    wet: 1,
+    exposure: 1.09,
+  },
+}
+
+export function lighting(scene, art, renderer, car, road) {
+  const params = {
+    panorama: { value: null },
+    source: { value: new T.Vector2() },
+    lightDir: { value: new T.Vector3() },
+    haze: { value: new T.Color() },
+    intensity: { value: 1 },
+    rain: { value: 0 },
+  }
+  const sky = new T.Mesh(
+    new T.SphereGeometry(1024, 48, 32),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      uniforms: params,
+      vertexShader: `
+      varying vec3 vDirection;
+      void main(){
+        vDirection=position;
+        gl_Position=(projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.)).xyww;
+      }`,
+      fragmentShader: `
+      varying vec3 vDirection;
+      uniform sampler2D panorama;
+      uniform vec3 lightDir,haze;
+      uniform vec2 source;
+      uniform float intensity,rain;
+      void main(){
+        vec3 dir=normalize(vDirection);
+        vec2 uv=vec2(atan(dir.z,dir.x)/6.2831853,asin(dir.y)/3.14159265)+source;
+        uv.y=max(.501,uv.y);
+        vec3 sky=texture2D(panorama,uv).rgb*intensity;
+        sky=mix(sky,sky*vec3(.47,.67,1.),rain*.72);
+        float halo=pow(max(0.,dot(lightDir,dir)),50.);
+        sky+=halo*haze*.83*(1.-rain);
+        sky=mix(haze,sky,smoothstep(-.05,.085,dir.y));
+        gl_FragColor=vec4(min(sky,vec3(240.)),1.);
+      }`,
+    }),
+  )
+  sky.frustumCulled = false
+  sky.renderOrder = 10
+  scene.add(sky)
+  const sun = new T.DirectionalLight()
+  sun.castShadow = true
+  sun.shadow.mapSize.set(2048, 2048)
+  Object.assign(sun.shadow.camera, {
+    left: -29,
+    right: 29,
+    bottom: -26,
+    top: 26,
+    near: 0.25,
+    far: 175,
+  })
+  sun.shadow.normalBias = 0.018
+  sun.shadow.bias = -0.00014
+  sun.shadow.radius = 2
+  const bounce = new T.HemisphereLight(0xc5deff, 0xdca67f, 0.54)
+  scene.add(sun, sun.target, bounce)
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
+  renderer.shadowMap.autoUpdate = false
+  const cube = new T.WebGLCubeRenderTarget(256, {
+    type: T.HalfFloatType,
+    generateMipmaps: true,
+    minFilter: T.LinearMipMapLinearFilter,
+  })
+  const probe = new T.CubeCamera(0.1, 1400, cube)
+  probe.position.y = 1.02
+  const skyPMREM = new T.PMREMGenerator(renderer)
+  let env
+  function select(key) {
+    const w = presets[key]
+    params.panorama.value = art[key]
+    const dir = params.lightDir.value.set(...w.direction).normalize()
+    params.intensity.value = w.sky
+    const angle = w.sourceU - Math.atan2(dir.z, dir.x) / (Math.PI * 2)
+    params.source.value.set(angle, w.sourceV - Math.asin(dir.y) / Math.PI)
+    params.haze.value.set(w.fog)
+    params.rain.value = road.uniforms.uRain.value = +(key === 'rain')
+    road.uniforms.uDamp.value = w.wet
+    sun.target.position.set(0, 0, 0)
+    sun.position.copy(dir).multiplyScalar(85)
+    sun.color.set(w.color)
+    sun.intensity = w.intensity
+    bounce.intensity = w.light * 0.43
+    scene.fog = new T.FogExp2(w.fog, w.density)
+    env?.dispose()
+    env = skyPMREM.fromEquirectangular(art[key])
+    scene.environment = env.texture
+    scene.environmentIntensity = w.ambient
+    scene.environmentRotation.y = angle * Math.PI * 2
+    car.visible = false
+    renderer.shadowMap.needsUpdate = true
+    road.uniforms.uProbe.value = true
+    probe.update(renderer, scene)
+    car.visible = true
+    road.uniforms.uProbe.value = false
+    renderer.shadowMap.needsUpdate = true
+    car.traverse((o) => {
+      if (!o.isMesh) return
+      o.material.envMap = cube.texture
+      o.material.envMapIntensity = 1
+    })
+    return dir
+  }
+  // The hero area keeps the highest shadow texel density. In free flight, move
+  // the shadow volume in fixed increments instead of shimmering every frame.
+  function follow(position) {
+    const target = sun.target.position
+    if (Math.abs(position.z - target.z) > 20) {
+      target.z = Math.round(position.z / 24) * 24
+      sun.position.copy(params.lightDir.value).multiplyScalar(85).add(target)
+      renderer.shadowMap.needsUpdate = true
+    }
+  }
+  return { select, follow }
+}
+
+export function drizzle(scene) {
+  const rand = rng(824)
+  const positions = [],
+    speeds = []
+  for (let i = 0; i < 5800; i++) {
+    const x = rand() * 32,
+      y = rand() * 18,
+      z = rand() * 32
+    positions.push(x, y, z, x, y, z)
+    const n = rand()
+    speeds.push(n, n)
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('drift', new T.Float32BufferAttribute(speeds, 1))
+  const time = { value: 0 }
+  const rain = new T.LineSegments(
+    geo,
+    new T.ShaderMaterial({
+      uniforms: { time },
+      depthWrite: false,
+      transparent: true,
+      blending: T.AdditiveBlending,
+      vertexShader: `
+      attribute float drift;
+      uniform float time;
+      varying float strength;
+      void main(){
+        float t=time*(9.+drift*4.);
+        vec3 radius=vec3(16.,9.,16.);
+        vec3 local=mod(position-cameraPosition+vec3(t*.19,-t,t*.04),2.*radius)-radius;
+        float end=mod(float(gl_VertexID),2.);
+        vec3 p=cameraPosition+local+end*vec3(.042,-.21,.008)*(drift+.4);
+        strength=end*(1.-smoothstep(4.,15.,length(local)))*smoothstep(0.,.26,p.y)*.29;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+      fragmentShader: `varying float strength;void main(){gl_FragColor=vec4(.54,.65,.76,strength);}`,
+    }),
+  )
+  rain.frustumCulled = false
+  scene.add(rain)
+  return { rain, time }
+}

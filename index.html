@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#111217" />
+    <title>APEX GENESIS | Spa-Francorchamps</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 42 32'%3E%3Cpath fill='%23ff581f' d='M1 30L22 1H30L42 30H31L25 14L13 30Z'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <canvas id="view" aria-label="Трёхмерная сцена трассы Спа-Франкоршам"></canvas>
+    <div id="loading" role="status">
+      <strong>APEX <span>GENESIS</span></strong>
+      <div><i id="progress"></i></div>
+      <p id="stage">Загрузка сцены</p>
+    </div>
+    <main id="hud" hidden>
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 56 34" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M0 33 23 1h8L8 33zm13 0L36 1h7l13 32H45l-6-16-5 7h6l3 9z"
+            />
+          </svg>
+          <strong>APEX</strong><span>GENESIS</span>
+        </div>
+        <nav class="toolbox glass" aria-label="Вид">
+          <button data-icon="Keyboard" id="help" title="Управление  ·  ?"></button>
+          <button data-icon="EyeOff" id="hide" title="Скрыть интерфейс  ·  H"></button>
+          <button data-icon="Maximize" id="fullscreen" title="На весь экран  ·  Enter"></button>
+        </nav>
+      </header>
+      <div id="pad" hidden aria-label="Движение камеры">
+        <button data-key="KeyQ" data-icon="ArrowDownToLine" title="Опустить"></button>
+        <button data-key="KeyW" data-icon="ChevronUp" title="Вперёд"></button>
+        <button data-key="KeyE" data-icon="ArrowUpToLine" title="Поднять"></button>
+        <button data-key="KeyA" data-icon="ChevronLeft" title="Влево"></button>
+        <button data-key="KeyS" data-icon="ChevronDown" title="Назад"></button>
+        <button data-key="KeyD" data-icon="ChevronRight" title="Вправо"></button>
+      </div>
+      <div class="lower">
+        <section class="scene">
+          <div class="location">
+            <div class="eyebrow"><i></i> Бельгия <b></b> Стартовая прямая</div>
+            <h1>SPA-FRANCORCHAMPS</h1>
+          </div>
+          <div class="glass weather" role="group" aria-label="Условия">
+            <button data-icon="Sun" data-sky="day" title="День">День</button>
+            <button data-icon="Sunset" data-sky="sunset" title="Закат">Закат</button>
+            <button data-icon="CloudRain" data-sky="rain" title="Дождь">Дождь</button>
+          </div>
+        </section>
+        <footer>
+          <div class="switch">
+            <div class="glass arrows">
+              <button data-icon="ChevronLeft" id="prev" title="Предыдущий ракурс  ·  ←"></button>
+              <button data-icon="ChevronRight" id="next" title="Следующий ракурс  ·  →"></button>
+            </div>
+            <div class="position" aria-live="polite">
+              <div class="counter"><span id="current">01</span> / 06</div>
+              <div id="angle"></div>
+            </div>
+          </div>
+          <div class="actions">
+            <button data-icon="Orbit" id="orbit" title="Автооблёт  ·  Пробел">
+              <span>Облёт</span>
+            </button>
+            <button data-icon="Move3d" id="fly" title="Свободная камера  ·  F">
+              <span>Свободная камера</span>
+            </button>
+            <button data-icon="Camera" id="photo" class="accent" title="Фоторежим  ·  P">
+              Фоторежим
+            </button>
+          </div>
+        </footer>
+      </div>
+      <aside id="studio" class="glass" hidden>
+        <div class="heading">
+          Фоторежим<button data-icon="X" id="close" title="Закрыть"></button>
+        </div>
+        <div class="setting">Цвет кузова <output id="finishName"></output></div>
+        <div id="colors"></div>
+        <label class="setting" for="fov">Угол обзора <output></output></label>
+        <input id="fov" type="range" min="18" max="76" step="1" value="32" />
+        <label class="setting" for="aperture">Размытие фона <output></output></label>
+        <input id="aperture" type="range" min="0" max="100" step="1" value="32" />
+        <label class="setting" for="exposure">Экспозиция <output></output></label>
+        <input id="exposure" type="range" min="-2" max="2" step=".1" value="0" />
+        <div class="studio-actions">
+          <button id="reset" data-icon="RotateCcw" title="Сбросить параметры"></button>
+          <button id="download" data-icon="Download" class="accent">Сохранить PNG</button>
+        </div>
+      </aside>
+    </main>
+    <button data-icon="Eye" id="show" title="Показать интерфейс  ·  H" hidden></button>
+    <dialog id="instructions">
+      <div class="heading">
+        Управление<button data-icon="X" id="dismiss" title="Закрыть"></button>
+      </div>
+      <dl>
+        <dt>Вращать камеру</dt>
+        <dd>Перетаскивание</dd>
+        <dt>Приблизить</dt>
+        <dd>Колесо или щипок</dd>
+        <dt>Выбрать ракурс</dt>
+        <dd>← → или 1 – 6</dd>
+        <dt>Автооблёт</dt>
+        <dd>Пробел</dd>
+        <dt>Свободная камера</dt>
+        <dd>F</dd>
+        <dt>Полёт и ускорение</dt>
+        <dd>W A S D · Shift</dd>
+        <dt>Вниз и вверх</dt>
+        <dd>Q · E</dd>
+        <dt>Фоторежим</dt>
+        <dd>P</dd>
+        <dt>Скрыть интерфейс</dt>
+        <dd>H или двойной клик</dd>
+        <dt>Весь экран</dt>
+        <dd>Enter</dd>
+      </dl>
+      <p>
+        APEX GENESIS · Графическая демоверсия. Автомобиль неподвижен. Трасса представлена в
+        художественной интерпретации.
+      </p>
+      <p>
+        Car Concept © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick · CC BY 4.0 · Материалы
+        изменены. Окружение и поверхности Poly Haven · CC0.
+      </p>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
