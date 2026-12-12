@@ -30,7 +30,9 @@ export function releaseButtons(channel) {
       let result = await response.json();
       const until = Date.now() + 600000;
       while (['checking','deploying'].includes(result.status) && Date.now() < until) {
-        if (result.status === 'deploying') message.textContent = 'Сборка ' + branch + '…';
+        if (result.genesis?.status === 'fetch') message.textContent = 'Загружаю Genesis…';
+        else if (result.genesis?.status === 'install') message.textContent = 'Запускаю Genesis…';
+        else if (result.status === 'deploying') message.textContent = 'Сборка ' + branch + '…';
         await new Promise(resolve => setTimeout(resolve, 2000));
         try {
           result = await (await fetch('/api/update', {cache:'no-store',signal:AbortSignal.timeout(6000)})).json();
@@ -42,6 +44,11 @@ export function releaseButtons(channel) {
         ({current:'Уже работает последняя версия.', updated:'Версия установлена.',busy:'Проверка занята. Повтори позже.',
           failed:'Ошибка обновления. Проверь доступ к GitHub.',unavailable:'Обновление недоступно.',
           cooldown:'Повтори через ' + result.retryAfter + ' с. Код не использован.'})[result.status] ?? 'Обновление ещё выполняется.';
+      if (['updated','current'].includes(result.status) && result.genesis) {
+        message.textContent += result.genesis.status === 'ready'
+          ? ' Genesis установлена на порту 3102.'
+          : ' Проверь состояние Genesis на странице версий.';
+      }
     } catch { message.textContent = 'Сервер не ответил. Проверь /version.'; }
     finally { box.disabled = change.disabled = false; }
   }

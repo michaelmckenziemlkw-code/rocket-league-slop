@@ -8,7 +8,7 @@ case "${3:-public}" in
   public) ;;
   preview)
     if [[ "$port" == 3100 || "$port" == 3101 ]]; then
-      echo "Use a separate port for the preview, for example 3102." >&2
+      echo "Use a separate port for the preview, for example 3103." >&2
       exit 1
     fi
     session=apex-preview
@@ -101,6 +101,12 @@ for attempt in {1..12}; do
       rm -rf -- "$old_release"
     fi
     echo "Game URL: http://$host:$port/"
+    # The old updater runs this script straight from the fetched commit. Sync
+    # only after the new game is healthy and outside its rollback path.
+    if [[ $session == apex-public && $channel == apex-next ]]; then
+      bash "$release/scripts/sync-genesis.sh" "$repo" "$host" "$port" 8>&- ||
+        echo 'Genesis update failed. Next is running. See /version.' >&2
+    fi
     exit 0
   fi
   sleep .5

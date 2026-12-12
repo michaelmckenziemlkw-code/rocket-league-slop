@@ -33,6 +33,11 @@ fi
 commit=$(git -C "$repo" rev-parse --verify "$ref^{commit}")
 if status=$(curl --noproxy '*' -fsS --max-time 3 "http://$host:$port/api/session" 2>/dev/null) &&
     [[ "$status" == *'"build":"'"$commit"'"'* ]]; then
+  # A retry or a new web build needs no restart of the game.
+  if [[ $channel == apex-next && -n ${APEX_UPDATE_STATE:-} ]]; then
+    bash "$(dirname "${BASH_SOURCE[0]}")/sync-genesis.sh" "$repo" "$host" "$port" 9>&- ||
+      echo 'Genesis update failed. Next is running. See /version.' >&2
+  fi
   mark_update current "$commit"
   exit 0
 fi

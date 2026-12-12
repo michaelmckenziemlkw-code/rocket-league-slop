@@ -32,6 +32,13 @@
       <time id="current-time">—</time>
     </div>
     <p id="status" role="status">Загрузка версии…</p>
+    <section id="genesis" hidden>
+      <h2>Apex Genesis · порт 3102</h2>
+      <div class="current">
+        <span id="genesis-status" role="status"></span>
+        <a id="open-genesis" hidden target="_blank" rel="noopener">Открыть Genesis ↗</a>
+      </div>
+    </section>
     <section id="history-section" hidden aria-labelledby="history-title">
       <h2 id="history-title">Последние развёртывания</h2>
       <ol id="history"></ol>
@@ -58,12 +65,32 @@
       element.textContent = value ? dateFormat.format(new Date(value)) : 'Время развёртывания неизвестно';
     }
 
+    function showGenesis(genesis) {
+      get('genesis').hidden = !genesis;
+      if (!genesis) return;
+      const messages = {
+        fetch: 'Загрузка сборки из GitHub…',
+        install: 'Запуск и проверка сервера…',
+        ready: 'Установлена версия ' + (genesis.revision?.slice(0, 8) || ''),
+        'fetch-failed': 'Не удалось скачать сборку. Повторите проверку обновлений в Next.',
+        'verify-failed': 'Серверная часть не прошла проверку. Требуется обновление Next.',
+        'install-failed': 'Ошибка запуска на 3102. Повторите проверку обновлений в Next.',
+        timeout: 'Проверка прервалась. Повторите её в Next.',
+      };
+      get('genesis-status').textContent = messages[genesis.status] || 'Состояние неизвестно';
+      const url = new URL('/', location.href);
+      url.port = '3102';
+      get('open-genesis').href = url.href;
+      get('open-genesis').hidden = genesis.status !== 'ready';
+    }
+
     async function refresh() {
       const status = get('status');
       try {
         const response = await fetch('/api/version', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
         if (!response.ok) throw new Error('Version request failed');
-        const { channel, build, deployedAt, history } = await response.json();
+        const { channel, build, deployedAt, history, genesis } = await response.json();
+        showGenesis(genesis);
         showBuild(get('current-build'), build);
         showTime(get('current-time'), deployedAt);
         status.textContent = build ? (channel || 'main') : 'Метаданные сборки недоступны';

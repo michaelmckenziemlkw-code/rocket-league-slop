@@ -124,7 +124,8 @@ export function menu({ session, bindings, act }) {
  ${toggle('diagnostics', 'Записывать сетевые логи')}${button('download', 'Скачать JSON')}
  <p class="hint">До 600 последних замеров. Повторы TCP относятся ко всему серверу.</p>
  <div ${updates ? '' : 'hidden'}>${label('Версия сервера　/　NEXT')}<div class="choices">${button('check-update', 'Проверить обновления')}${button('switch-release', 'Вернуться в Classic')}</div>
- <button id="reload-update" hidden>Перезагрузить игру</button><p role="status" id="update-status"></p></div>
+ <button id="reload-update" hidden>Перезагрузить игру</button><p role="status" id="update-status"></p>
+ <a href="/version" target="_blank" rel="noopener" class="hint">Версии и запуск Genesis ↗</a></div>
  </section>
  </main></article>`;
   if (updates) releaseButtons('apex-next');

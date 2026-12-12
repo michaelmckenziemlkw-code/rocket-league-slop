@@ -93,6 +93,7 @@ const server = createServer(async (request, response) => {
         build,
         deployedAt,
         history: await deploymentHistory(),
+        genesis: await updates.genesisStatus(),
       });
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       response.end(request.method === 'HEAD' ? undefined : data);

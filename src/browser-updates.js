@@ -21,18 +21,34 @@ export class BrowserUpdates {
     this.active = false;
   }
 
+  async genesisStatus() {
+    if (!this.enabled || this.channel !== 'apex-next' || this.port !== 3100) return null;
+    const line = await readFile(this.file + '.genesis', 'utf8').catch(() => '');
+    const [when, phase, revision] = line.trim().split('\t');
+    if (!phase) return null;
+    const active = phase === 'fetch' || phase === 'install';
+    const expired = active && Date.now() / 1000 - Number(when) > timeout;
+    return {
+      status: expired ? 'timeout' : phase,
+      revision: /^[a-f0-9]{40}$/.test(revision) ? revision : null,
+    };
+  }
+
   async status() {
     if (!this.enabled) return { status: 'unavailable', build: this.build };
     const now = Math.floor(Date.now() / 1000);
+    const genesis = await this.genesisStatus();
     const line = await readFile(this.file, 'utf8').catch(() => '');
     const [when, phase, target] = line.trim().split('\t');
     const at = Number(when);
     let status = statuses.has(phase) ? phase : 'idle';
     if (this.failed) status = 'failed';
     else if (at < this.started) status = this.active ? 'checking' : 'failed';
-    else if (status === 'deploying' && target === this.build) status = 'updated';
+    else if (status === 'deploying' && target === this.build) {
+      status = ['fetch','install'].includes(genesis?.status) ? 'deploying' : 'updated';
+    }
     else if (!this.active && ['checking', 'deploying'].includes(status) && now - at > timeout) status = 'failed';
-    return { status, channel: this.channel, build: this.build, retryAfter: Math.max(0, cooldown - (now - Math.max(at || 0, this.started))) };
+    return { status, genesis, channel: this.channel, build: this.build, retryAfter: Math.max(0, cooldown - (now - Math.max(at || 0, this.started))) };
   }
 
   async authorize(code) {
