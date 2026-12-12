@@ -1,25 +1,25 @@
 import * as T from 'three'
 import { aero } from './aero.js'
 import livery from './livery.glsl?raw'
-import drops from './drops.glsl?raw'
+import { detailGarage } from './coachwork.js'
 import { paint } from './objects.js'
 
 import { finishes, cars } from './garage.js'
 import { fitWheels } from './slicks.js'
 
 export function setFinish(car, index) {
-  const [, paint, trim, metal] = finishes[index]
+  const [, paint, trim, metal, rough, coat] = finishes[index]
   car.traverse((o) => {
     const m = o.material
     if (!m?.name.startsWith('Paint')) return
     const base = m.name.startsWith('Paint_1') || m.name.startsWith('Paint 1')
     m.color.set(base ? paint : trim)
     m.metalness = base ? metal : 0.45
-    m.roughness = base ? 0.245 : 0.33
-    m.clearcoat = 1
-    m.clearcoatRoughness = 0.095
+    m.roughness = base ? rough : 0.32
+    m.clearcoat = base ? 1 : 0.68
+    m.clearcoatRoughness = base ? coat : 0.16
     m.iridescence = 0
-    m.normalScale?.setScalar(0.1)
+    m.normalScale?.setScalar(0.18)
   })
 }
 
@@ -37,38 +37,19 @@ function lettering(text, w, h, background = false) {
   })
 }
 
-function wetBody(m, wetness, racing = false) {
-  const labels = racing
-    ? {
-        uTeam: { value: lettering('A P E X', 768, 166) },
-        uNumber: { value: lettering('27', 256, 256) },
-      }
-    : null
-  m.customProgramCacheKey = () => (racing ? 'race-livery' : 'wet-body')
-
+function teamGraphics(m) {
+  const logo = { value: lettering('A P E X', 768, 166) }
+  const number = { value: lettering('27', 256, 256) }
+  m.customProgramCacheKey = () => 'race-livery'
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uWetBody = wetness
-    shader.vertexShader =
-      'varying vec3 vBody;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\nvBody=(modelMatrix*vec4(position,1.)).xyz;',
-      )
+    shader.uniforms.uTeam = logo
+    shader.uniforms.uNumber = number
     shader.fragmentShader =
-      'varying vec3 vBody;uniform float uWetBody;\n' +
+      'uniform sampler2D uTeam,uNumber;\n' +
       shader.fragmentShader.replace(
-        '#include <normal_fragment_maps>',
-        '#include <normal_fragment_maps>\n' + drops,
+        '#include <color_fragment>',
+        '#include <color_fragment>\n' + livery,
       )
-    if (labels) {
-      Object.assign(shader.uniforms, labels)
-      shader.fragmentShader =
-        'uniform sampler2D uTeam,uNumber;\n' +
-        shader.fragmentShader.replace(
-          '#include <color_fragment>',
-          '#include <color_fragment>\n' + livery,
-        )
-    }
   }
 }
 
@@ -90,7 +71,7 @@ function plates(o, m) {
   m.color.set(0xffffff)
 }
 
-function concept(model, scene, wetness) {
+function concept(model, scene) {
   // Register the tyre contact patches against the actual vertices, not rotated AABBs.
   const box = new T.Box3().setFromObject(model, true)
   const center = box.getCenter(new T.Vector3())
@@ -112,19 +93,16 @@ function concept(model, scene, wetness) {
     o.castShadow = o.receiveShadow = true
     const m = o.material
     m.envMapIntensity = 1
-    if (m.name === 'Glass' || m.name.startsWith('Paint')) {
-      wetBody(m, wetness)
-    }
     if (m.name === 'Glass') {
       m.transmission = 0
       m.transparent = true
       m.opacity = 0.48
       m.color.set(0x26323e)
-      m.metalness = 0.18
+      m.metalness = 0
       m.roughness = 0.055
       m.depthWrite = false
       m.side = T.FrontSide
-      m.specularIntensity = 2.2
+      m.specularIntensity = 1.65
     }
     if (m.name === 'Headlight') {
       m.emissive.set(0xcbe5ff)
@@ -154,32 +132,32 @@ const surfaces = {
   Paint_1: [0xffffff, 0.25, 0.5],
   Graphite: [0x252931, 0.36, 0.48],
   Matte: [0x111419, 0.58, 0.07],
-  Carbon: [0x181b21, 0.29, 0.45],
-  Tint: [0x111a22, 0.075, 0.34],
-  RearGlass: [0x0e161c, 0.088, 0.36],
+  Carbon: [0x25272a, 0.41, 0.19],
+  Tint: [0x0b141a, 0.054, 0],
+  RearGlass: [0x0c1017, 0.063, 0],
   Tail: [0x96051a, 0.14, 0.29, 0xfa0210, 0.37],
   Led: [0xe0ebff, 0.1, 0.4, 0xc3e6ff, 10],
   RedLamp: [0xe10712, 0.1, 0.36, 0xff0008, 4],
-  Chrome: [0xd9dfe9, 0.15, 0.96],
-  Metal: [0x3c4047, 0.28, 0.8],
-  Silver: [0xbec5ce, 0.24, 0.82],
+  Chrome: [0xecf1f8, 0.11, 0.99],
+  Metal: [0x555962, 0.215, 0.9],
+  Silver: [0xadb3ba, 0.285, 0.94],
   Yellow: [0xffba04, 0.26, 0.4],
-  Rotor: [0x82868c, 0.39, 0.87],
-  Rubber: [0x222326, 0.67, 0],
+  Rotor: [0x9b9792, 0.35, 0.9],
+  Rubber: [0x262525, 0.72, 0],
   Caliper: [0xaeb0b6, 0.43, 0.65],
   Plate: [0x141519, 0.3, 0.28],
   Amber: [0xff9900, 0.18, 0.3],
   Interior: [0x1e2025, 0.67, 0],
   Lens: [0xabc6db, 0.08, 0.28],
 }
-function finishModel(model, wetness, id) {
+function finishModel(model, id) {
   model.updateMatrixWorld(true)
   model.traverse((o) => {
     if (!o.isMesh) return
     const name = o.material.name
     const [color, roughness, metalness, emissive = 0, emissiveIntensity = 0] = surfaces[name]
     const body = name === 'Paint_1' || name === 'Tint' || name === 'RearGlass'
-    const Material = body ? T.MeshPhysicalMaterial : T.MeshStandardMaterial
+    const Material = body || name === 'Carbon' ? T.MeshPhysicalMaterial : T.MeshStandardMaterial
     const m = new Material({
       name,
       color,
@@ -189,10 +167,11 @@ function finishModel(model, wetness, id) {
       emissiveIntensity,
       side: T.DoubleSide,
     })
-    if (body) {
-      m.clearcoat = 1
-      m.clearcoatRoughness = 0.08
-      wetBody(m, wetness, id === 'formula' && name === 'Paint_1')
+    if (id === 'formula' && name === 'Paint_1') teamGraphics(m)
+    if (name === 'Tint' || name === 'RearGlass') m.ior = 1.52
+    if (name === 'Carbon') {
+      m.clearcoat = 0.7
+      m.clearcoatRoughness = 0.145
     }
     if (name === 'Plate' && id === 'gt3') plates(o, m)
     if (name === 'Lens')
@@ -208,15 +187,16 @@ export function buildGarage(models, scene, uniforms) {
   const fleet = {}
   for (const { id, axles } of cars) {
     const model = models[id]
-    if (id === 'car') fleet[id] = concept(model, root, uniforms.uRain)
+    if (id === 'car') fleet[id] = concept(model, root)
     else {
-      finishModel(model, uniforms.uRain, id)
+      finishModel(model, id)
       if (id === 'formula') fitWheels(model, axles)
       root.add(model)
       fleet[id] = model
     }
     fleet[id].visible = false
   }
+  detailGarage(root, uniforms)
   let current
   function display(car, index) {
     const next = fleet[car.id]

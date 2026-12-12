@@ -47,7 +47,19 @@ test('All additional GLBs decode locally with credit metadata and metre-scale bo
     assert.match(credit.license, /CC-BY-4.0/)
     assert.ok(text.includes(credit.source) && text.includes(credit.author))
     const { scene } = gltf
-    assert.ok(scene.getObjectByName('Paint_1'))
+    const { position, _visibility: visibility } =
+      scene.getObjectByName('Paint_1').geometry.attributes
+    assert.ok(visibility?.normalized)
+    assert.equal(visibility.count, position.count)
+    let dark = 0,
+      light = 0
+    for (let i = 0; i < visibility.count; i++) {
+      const v = visibility.getX(i)
+      assert.ok(v >= 0 && v <= 1)
+      if (v < 0.4) dark++
+      if (v > 0.89) light++
+    }
+    assert.ok(dark > 0 && light > 0, car.name + ' must have both occluded and exposed surfaces')
     const body = new T.Box3().setFromObject(scene, true)
     assert.ok(body.max.z > 2 && body.min.z < -2 && body.max.z < 2.7)
     assert.ok(body.min.y > -0.005 && body.min.y < 0.14)

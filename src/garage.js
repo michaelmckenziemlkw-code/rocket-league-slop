@@ -38,13 +38,14 @@ export const cars = [
     headlights: true,
   },
 ]
+// Name, pigment, trim, metallic response, base roughness and lacquer roughness.
 export const finishes = [
-  ['Магма', 0xff5010, 0x231e21, 0.47],
-  ['Ледник', 0xe7ecf2, 0x161b23, 0.47],
-  ['Ультрамарин', 0x144ba6, 0x0b121e, 0.55],
-  ['Графит', 0x424650, 0x141519, 0.79],
-  ['Рубин', 0xcc0b23, 0x15151b, 0.48],
-  ['Лайм', 0xc2ec26, 0x121921, 0.38],
+  ['Магма', 0xfc4909, 0x231e21, 0.71, 0.275, 0.07],
+  ['Ледник', 0xd3d9df, 0x161b23, 0.35, 0.37, 0.059],
+  ['Ультрамарин', 0x1254bf, 0x0b121e, 0.82, 0.26, 0.062],
+  ['Графит', 0x545860, 0x141519, 0.87, 0.31, 0.135],
+  ['Рубин', 0xc90718, 0x15151b, 0.76, 0.23, 0.054],
+  ['Лайм', 0xbadc22, 0x121921, 0.29, 0.41, 0.085],
 ]
 const key = 'apex.genesis.garage.v1'
 export function preferences() {

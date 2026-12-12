@@ -14,7 +14,11 @@ if (uWetBody > .5){
   float d=length(local)/radius;
   float bead=smoothstep(.22,.6,hash.z)*(1.-smoothstep(.42,1.+aa,d))*(1.-smoothstep(.18,.8,aa));
   vec3 offset=an.y>max(an.x,an.z)?vec3(local.x,0.,local.y):(an.x>an.z?vec3(0.,local.y,local.x):vec3(local,0.));
-  normal=normalize(normal+mat3(viewMatrix)*offset*bead*3.);
+  vec3 slope=mat3(viewMatrix)*offset*bead*3.;
+  normal=normalize(normal+slope);
+  #ifdef USE_CLEARCOAT
+    clearcoatNormal=normalize(clearcoatNormal+slope);
+  #endif
   roughnessFactor=mix(roughnessFactor,.055,bead);
   diffuseColor.rgb*=1.-bead*.23;
   totalEmissiveRadiance+=vec3(.4,.55,.69)*bead*pow(max(0.,dot(local/radius,vec2(-.5,.87))),4.);

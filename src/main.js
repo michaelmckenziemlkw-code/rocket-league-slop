@@ -65,7 +65,7 @@ async function main() {
   function select(key) {
     weather = key
     rain.rain.visible = false
-    dir = light.select(key, prefs.fog / 100)
+    dir = light.select(key, prefs.fog / 100, prefs.reflections)
     monitor.reset()
     post.u.warm.value = +(key === 'sunset')
     post.u.cold.value = +(key === 'rain')
@@ -84,6 +84,7 @@ async function main() {
       (presets[weather].density * prefs.fog) / 100,
       prefs.trees,
     )
+    if (light.needsProbe(prefs.reflections)) pending ??= weather
     monitor.reset()
     // Cap the HDR multisample buffers on Retina and UHD displays.
     const scale = Math.min((devicePixelRatio * prefs.scale) / 100, Math.sqrt(4400000 / (w * h)), 2)

@@ -135,16 +135,40 @@ export function lighting(scene, art, renderer, car, road, forest) {
   const { sun } = shadows
   const bounce = new T.HemisphereLight(0xc5deff, 0xdca67f, 0.54)
   scene.add(bounce)
-  const cube = new T.WebGLCubeRenderTarget(256, {
-    type: T.HalfFloatType,
-    generateMipmaps: true,
-    minFilter: T.LinearMipMapLinearFilter,
-  })
-  const probe = new T.CubeCamera(0.1, 1400, cube)
-  probe.position.y = 1.02
   const skyPMREM = new T.PMREMGenerator(renderer)
-  let env
-  function select(key, fogScale) {
+  const probeSize = (level) => (level >= 2 ? 512 : 256)
+  let env, local, resolution
+
+  // Keep only the prefiltered reflection between captures. The camera, six raw
+  // HDR faces and their depth buffers are unnecessary during orbit and flight.
+  function capture(level) {
+    resolution = probeSize(level)
+    const cube = new T.WebGLCubeRenderTarget(resolution, {
+      type: T.HalfFloatType,
+      generateMipmaps: true,
+      minFilter: T.LinearMipMapLinearFilter,
+    })
+    const probe = new T.CubeCamera(0.1, 1400, cube)
+    probe.position.y = 1.02
+    car.visible = false
+    road.uniforms.uProbe.value = true
+    try {
+      probe.update(renderer, scene)
+      local?.dispose()
+      local = skyPMREM.fromCubemap(cube.texture)
+      car.traverse((o) => {
+        if (!o.isMesh) return
+        o.material.envMap = local.texture
+        o.material.needsUpdate = true
+      })
+    } finally {
+      car.visible = true
+      road.uniforms.uProbe.value = false
+      cube.dispose()
+      shadows.invalidate()
+    }
+  }
+  function select(key, fogScale, level) {
     const w = presets[key]
     params.panorama.value = art[key]
     const dir = params.lightDir.value.set(...w.direction).normalize()
@@ -166,17 +190,7 @@ export function lighting(scene, art, renderer, car, road, forest) {
     scene.environment = env.texture
     scene.environmentIntensity = w.ambient
     scene.environmentRotation.y = angle * Math.PI * 2
-    car.visible = false
-    road.uniforms.uProbe.value = true
-    probe.update(renderer, scene)
-    car.visible = true
-    road.uniforms.uProbe.value = false
-    shadows.invalidate()
-    car.traverse((o) => {
-      if (!o.isMesh) return
-      o.material.envMap = cube.texture
-      o.material.envMapIntensity = 1
-    })
+    capture(level)
     return dir
   }
   let treeDensity
@@ -188,7 +202,8 @@ export function lighting(scene, art, renderer, car, road, forest) {
     if (scene.fog) scene.fog.density = density
     shadows.configure(size)
   }
-  return { select, follow: shadows.follow, configure, invalidate: shadows.invalidate }
+  const needsProbe = (level) => resolution !== undefined && resolution !== probeSize(level)
+  return { select, needsProbe, follow: shadows.follow, configure, invalidate: shadows.invalidate }
 }
 
 export function drizzle(scene) {

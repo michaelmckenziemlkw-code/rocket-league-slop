@@ -6,7 +6,7 @@ const names = {
   distance: 'Дальность прорисовки',
   fog: 'Плотность тумана',
   shadows: 'Детализация теней',
-  reflections: 'Отражения на дороге',
+  reflections: 'Отражения',
   trees: 'Растительность',
 }
 const label = (key, v) =>

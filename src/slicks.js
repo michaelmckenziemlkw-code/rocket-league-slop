@@ -60,10 +60,10 @@ export function fitWheels(car, axles) {
     }
   })
   grain.colorSpace = T.NoColorSpace
-  const rubber = surface(0x252629, 0.66, 0, { bumpMap: grain, bumpScale: 0.0013 })
+  const rubber = surface(0x323132, 0.69, 0, { name: 'Slick', bumpMap: grain, bumpScale: 0.00055 })
   const side = surface(0xffffff, 0.62, 0, { map: sidewall() })
-  const magnesium = surface(0x60636b, 0.24, 0.87)
-  const carbon = surface(0x24262d, 0.33, 0.53)
+  const magnesium = surface(0x70747b, 0.23, 0.91, { name: 'Magnesium' })
+  const carbon = surface(0x2d3034, 0.37, 0.27, { name: 'Carbon' })
   for (const [axle, x, z, width] of [
     ['Front', axles[0], axles[1], 0.305],
     ['Rear', axles[2], axles[3], 0.405],
