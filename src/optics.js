@@ -1,19 +1,26 @@
-import * as T from 'three'
+import * as T from 'three';
 
 // Screen-space sun shafts use the track depth buffer for occlusion, so the
 // effect disappears behind the grandstand or when the driver turns away.
-export function optics(renderer){
- const target=new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1),samples:2})
- const camera=new T.OrthographicCamera(-1,1,1,-1,0,1)
- const film=new T.Scene()
- const uniforms={
-  frame:{value:target.texture},depth:{value:target.depthTexture},sun:{value:new T.Vector3()},
-  pixels:{value:new T.Vector2()},warm:{value:0},beam:{value:0}
- }
- film.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
-  uniforms,
-  vertexShader:'varying vec2 v; void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader:`
+export function optics(renderer) {
+  const target = new T.WebGLRenderTarget(1, 1, { depthTexture: new T.DepthTexture(1, 1), samples: 2 });
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const film = new T.Scene();
+  const uniforms = {
+    frame: { value: target.texture },
+    depth: { value: target.depthTexture },
+    sun: { value: new T.Vector3() },
+    pixels: { value: new T.Vector2() },
+    warm: { value: 0 },
+    beam: { value: 0 },
+  };
+  film.add(
+    new T.Mesh(
+      new T.PlaneGeometry(2, 2),
+      new T.ShaderMaterial({
+        uniforms,
+        vertexShader: 'varying vec2 v; void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
+        fragmentShader: `
    varying vec2 v;
    uniform sampler2D frame,depth;
    uniform vec2 pixels;
@@ -56,19 +63,29 @@ export function optics(renderer){
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     gl_FragColor.rgb+=(grain-.5)*.019;
-   }`
- })))
- return (scene,cam,light,warm,quality)=>{
-  if(quality<.75){renderer.render(scene,cam);return}
-  const size=renderer.getDrawingBufferSize(uniforms.pixels.value)
-  target.setSize(size.x,size.y)
-  renderer.setRenderTarget(target);renderer.render(scene,cam)
-  renderer.setRenderTarget(null)
-  const p=uniforms.sun.value
-  p.copy(light.position).sub(light.target.position).add(cam.position).project(cam)
-  uniforms.beam.value=p.z<=1&&Math.abs(p.x)<1&&Math.abs(p.y)<1?Math.min(1,(1-Math.max(Math.abs(p.x),Math.abs(p.y)))*6):0
-  p.x=p.x*.5+.5;p.y=p.y*.5+.5
-  uniforms.warm.value=Number(warm)
-  renderer.render(film,camera)
- }
+   }`,
+      }),
+    ),
+  );
+  return (scene, cam, light, warm, quality) => {
+    if (quality < 0.75) {
+      renderer.render(scene, cam);
+      return;
+    }
+    const size = renderer.getDrawingBufferSize(uniforms.pixels.value);
+    target.setSize(size.x, size.y);
+    renderer.setRenderTarget(target);
+    renderer.render(scene, cam);
+    renderer.setRenderTarget(null);
+    const p = uniforms.sun.value;
+    p.copy(light.position).sub(light.target.position).add(cam.position).project(cam);
+    uniforms.beam.value =
+      p.z <= 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1
+        ? Math.min(1, (1 - Math.max(Math.abs(p.x), Math.abs(p.y))) * 6)
+        : 0;
+    p.x = p.x * 0.5 + 0.5;
+    p.y = p.y * 0.5 + 0.5;
+    uniforms.warm.value = Number(warm);
+    renderer.render(film, camera);
+  };
 }

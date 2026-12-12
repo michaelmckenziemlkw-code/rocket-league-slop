@@ -6,7 +6,7 @@ const maxLapMs = 30 * 60 * 1000;
 const poseFields = ['x', 'z', 'heading', 'bodyPitch', 'bodyRoll', 'airHeight', 'airPitch', 'airRoll'];
 const brakeOffset = poseFields.length + 1;
 const wheelOffset = brakeOffset + 1;
-const frameSize = wheelOffset + 8;
+export const frameSize = wheelOffset + 8;
 const wrapped = new Set([3, 7, 8, wheelOffset + 1, wheelOffset + 3, wheelOffset + 5, wheelOffset + 7]);
 
 function capture(vehicle, frame) {
@@ -60,8 +60,10 @@ export class GhostLap {
       this.append(0, (start - oldClock) / dtMs);
       this.nextSample = periodMs;
     } else if (this.frames.length && this.playbackMs >= this.nextSample) {
-      this.append(this.nextSample, (start + this.nextSample - oldClock) / dtMs);
-      this.nextSample += periodMs;
+      while (this.playbackMs >= this.nextSample) {
+        this.append(this.nextSample, (start + this.nextSample - oldClock) / dtMs);
+        this.nextSample += periodMs;
+      }
     }
     const previous = this.previous;
     this.previous = this.current;
