@@ -34,6 +34,7 @@ export class Session {
     this.boot=msg.boot;this.id=msg.id;this.state='В сети'
     this.frames.clear()
     this.identify()
+    this.ticket=msg.ticket
     this.ping()
    }
    if(msg.type==='lobby')this.lobby(msg,now)
@@ -73,6 +74,7 @@ export class Session {
   if(this.logs.length>600)this.logs.shift()
  }
  lobby(msg,now){
+  if(msg.id)this.id=msg.id
   if(!this.data||this.lastBoot!==this.boot)this.skew=msg.time-now
   const changed=!this.data||this.data.rev!==msg.rev||this.data.track!==msg.track||this.data.mode!==msg.mode
   if(changed)this.frames.clear()
@@ -81,7 +83,7 @@ export class Session {
   this.data=msg
   this.onLobby(msg,changed)
  }
- identify(){this.send({type:'join',name:this.profile.nickname,car:this.profile.index,profile:this.profile.lapProfile})}
+ identify(){this.send({type:'join',resume:this.ticket,name:this.profile.nickname,car:this.profile.index,profile:this.profile.lapProfile})}
  ping(){this.pingAt=performance.now();this.send({type:'ping',sent:this.pingAt,logs:this.profile.diagnostics})}
  send(msg){
   if(this.room){

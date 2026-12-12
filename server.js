@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile, access } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
@@ -22,7 +23,7 @@ await access(resolve(webRoot, 'index.html')).catch(() => {
   process.exit(1);
 });
 const types = {
-  '.hdr':'application/octet-stream', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.jpg':'image/jpeg', '.hdr':'application/octet-stream', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml',
 };
 const commitPattern = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
@@ -109,6 +110,14 @@ function validUpdateRequest({ headers }) {
 }
 
 const players=new Map()
+const disconnected=new Map()
+function releaseDriver(token){
+ const pending=disconnected.get(token)
+ if(!pending)return
+ clearTimeout(pending.timer)
+ disconnected.delete(token)
+ return pending.driver
+}
 const room=new Room((driver,result)=>{
  records.record(trackId,driver.name,result.lapMs,driver.profile)
 })
@@ -126,14 +135,15 @@ function lobby(){
 server.on('upgrade',(req,socket,head)=>{
  if(req.url!=='/ws'||players.size>=playerLimit|| (req.headers.origin&&!['http://'+req.headers.host,'https://'+req.headers.host].includes(req.headers.origin)))return socket.destroy()
  sockets.handleUpgrade(req,socket,head,ws=>{
-   const d=room.add()
+   let d=room.add()
+   const ticket=randomUUID()
    players.set(ws,d)
    ws.on('error',()=>ws.terminate())
    ws.alive=true
    ws.on('pong',()=>ws.alive=true)
-   send(ws,{type:'hello',protocol:protocolVersion,id:d.id,build,boot:diagnostics.boot})
+   send(ws,{type:'hello',ticket,protocol:protocolVersion,id:d.id,build,boot:diagnostics.boot})
    lobby()
-   let budget=120,last=now(),nextControl=0
+   let budget=120,last=now(),joined=false
    ws.on('message',raw=>{
     let msg
     try{msg=JSON.parse(raw)}catch{return}
@@ -147,14 +157,33 @@ server.on('upgrade',(req,socket,head)=>{
       send(ws,{type:'pong',sent:msg.sent,time:at,stats:d.logs?diagnostics.samples.at(-1):undefined})
       return
     }
-    if(msg.type!=='pose'&&msg.type!=='join'){
-      if(at<nextControl&&msg.type!=='retire')return
-      nextControl=at+80
+    if(msg.type!=='pose')budget-=12
+    if(msg.type==='join'&&!joined){
+      joined=true
+      const old=disconnected.get(msg.resume)
+      if(old&&old.rev===room.revision){
+        const replacement=releaseDriver(msg.resume)
+        // Keep the new grid slot and the old lap timer. No authoritative
+        // position is ever applied to this client during a reconnect.
+        replacement.slot=d.slot
+        room.remove(d.id)
+        d=replacement
+        room.drivers.set(d.id,d)
+        players.set(ws,d)
+      }
     }
     if(room.command(d,msg,at))lobby()
    })
    ws.on('close',()=>{
-    players.delete(ws);room.remove(d.id)
+    players.delete(ws)
+    room.drivers.delete(d.id)
+    if(room.race?.racers.has(d.id)){
+      const expire=()=>{
+       if(releaseDriver(ticket))room.race?.remove(d.id)
+      }
+      disconnected.set(ticket,{driver:d,rev:room.revision,timer:setTimeout(expire,25000).unref(),expire})
+      if(disconnected.size>playerLimit)disconnected.values().next().value.expire()
+    }
     lobby()
    })
  })

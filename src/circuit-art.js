@@ -1,41 +1,20 @@
+import {spruce,roadMaterial,grandstand} from './surfaces.js'
 import * as T from 'three'
 import {Batch,texture,label,random,PI} from './shapes.js'
 import {samples,finish,trackId,nearest,barrierDistance} from './course.js'
 const at=(p,x,h=0,z=0)=>[p.x+p.nx*x-p.nz*z,p.y+h-z*p.slope,p.z+p.nz*x+p.nx*z]
 const near=(i)=>samples[(samples.length+i)%samples.length]
-function asphalt(rng){
- const map=texture(512,1024,(c,w,h)=>{
- const a=c.createImageData(w,h)
- const strip=Array.from({length:w},()=>rng()*5)
- for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-  const n=4*(j*w+i)
-  const v=90+rng()*37+strip[i]-Math.exp(-((Math.abs(i-256)-45)**2)/640)*14
-  a.data[n]=v;a.data[n+1]=v+2;a.data[n+2]=v+5;a.data[n+3]=255
- }
- c.putImageData(a,0,0)
- c.strokeStyle='#25283328'
- for(let i=0;i<180;i++){
-  let x=rng()*w,y=rng()*h
-  c.beginPath();c.moveTo(x,y)
-  for(let k=0;k<8;k++){x+=rng()*6-3;y+=rng()*4;c.lineTo(x,y)}
-  c.stroke()
- }
- })
- map.wrapS=map.wrapT=T.RepeatWrapping
- return map
-}
-function stand(b,p,side,rng){
+function stand(b,p,side,crowd){
  const block=(x,y,z,w,h,d,c)=>b.box(...at(p,x*side,y,z),w,h,d,c,p.heading)
  const steel=0x343b46
  block(17,1.1,0,11,2.4,11.98,steel)
  for(let k=0;k<7;k++){
   const y=2.3+k*.68
   block(12+k*1.35,y,0,1.37,.7,12,0x93949a)
-  for(let i=0;i<15;i++){
-   const z=i*.78-5.5
-   block(12+k*1.35,y+.72,z,.42,.71,.46,[0xd94837,0xf5c956,0x334968,0x242936,0xe5e6db][Math.floor(rng()*5)])
-   block(12+k*1.35,y+1.18,z,.26,.26,.26,0x986047)
-  }
+  const x=side*(11.79+k*1.35)
+  const tint=k%2?0xbdcada:0xd9e1eb
+  crowd.quad(at(p,x,y+.31,-6),at(p,x,y+.31,6),at(p,x,y+2.03,6),at(p,x,y+2.03,-6),tint,k%2,0,1-k%2,1)
+  block(11.9+k*1.35,y+.56,0,.32,.38,11.98,k%2?0x74272a:0x374561)
  }
  for(const x of [12,22])block(x,5,5.8,.17,10,.17,steel)
  block(16,10.03,0,14,.32,12.08,0xebeee7)
@@ -74,28 +53,31 @@ function forest(b,rng,p,side){
  const d=side*(15+39*rng())
  const [x,y,z]=at(p,d)
  if(nearest(x,z,false).distance<13)return
- const size=6+rng()*15
- const tint=[0x244d37,0x396142,0x355434,0x27483d,0x597337][Math.floor(rng()*5)]
- b.cone(x,y-6,z,.43,size*.67,0x372d24,4,.28)
- b.cone(x,y+size*.09,z,size*.235,size*.77,tint,6)
- b.cone(x,y+size*.44,z,size*.171,size*.62,tint,6)
+ const size=13+rng()*22
+ const tint=[0xa7bab1,0xc0c8b7,0xd3cda9,0x879e9b,0xf4f5c2][Math.floor(rng()*5)]
+ const start=rng()*PI
+ for(let k=0;k<2;k++){
+  const a=start+k*PI/2
+  const dx=Math.sin(a)*size*.24,dz=Math.cos(a)*size*.24
+  b.quad([x-dx,y-6,z-dz],[x+dx,y-6,z+dz],[x+dx,y+size-6,z+dz],[x-dx,y+size-6,z-dz],tint)
+ }
 }
 export function circuit(){
  const group=new T.Group(),rng=random()
  const spa=trackId==='spa'
- const tex=asphalt(rng)
+ const asphalt=roadMaterial(),treeMap=spruce(),people=grandstand()
  const ad=label('APEX     •     NEXT', '#fff','#202730')
  const count=samples.length
  const onGrid=i=>spa?(i<92||i>count-55):i<45
  const start=new Batch()
  for(let n=0;n<count;n+=96){
- const b=new Batch(),paving=new Batch(),ads=new Batch(),detail=new Batch()
+ const b=new Batch(),paving=new Batch(),ads=new Batch(),detail=new Batch(),trees=new Batch(),crowd=new Batch()
  for(let i=n;i<Math.min(n+96,count);i++){
   const p=near(i),q=near(i+1)
   function strip(a,c,h,color,endA=a,endC=c,hh=h){
     b.quad(at(p,a,h),at(p,c,h),at(q,endC,hh),at(q,endA,hh),color)
   }
-  paving.quad(at(p,-5.88),at(p,5.88),at(q,5.88),at(q,-5.88),0xffffff,0,i/11,1,(i+1)/11)
+  paving.quad(at(p,-5.88),at(p,5.88),at(q,5.88),at(q,-5.88),0xffffff,0,i*.5,3,(i+1)*.5)
   for(const side of [-1,1]){
     const wall=barrierDistance(p,side)*side,next=barrierDistance(q,side)*side
     strip(5.58*side,5.74*side,.024,0xfcf9ee)
@@ -108,15 +90,15 @@ export function circuit(){
       b.box(...at(p,wall+side*.28,1.91),.082,2.25,.085,0x444854,p.heading)
       for(const h of [1.32,2.92])b.quad(at(p,wall+side*.28,h),at(f,w+side*.28,h),at(f,w+side*.28,h+.043),at(p,wall+side*.28,h+.043),0x414951)
     }
-    if(i%6===0&&(onGrid(i)||i%72<18)){
+    if(i+6<=count&&i%6===0&&(onGrid(i)||i%72<18)){
       const f=near(i+6),w=barrierDistance(f,side)*side-side*.21
       ads.quad(at(p,wall-side*.21,.07),at(f,w,.07),at(f,w,1.01),at(p,wall-side*.21,1.01),0xffffff,side>0?1:0,0,side>0?0:1,1)
     }
     strip(wall,side*76,-.19,i%10<5?0x617c40:0x668044,next,side*76,-8)
-    if(!onGrid(i)&&rng()<.59)forest(detail,rng,p,side)
+    if(!onGrid(i))forest(trees,rng,p,side)
   }
   if(onGrid(i)&&i%6===0){
-   stand(detail,p,-1,rng)
+   stand(detail,p,-1,crowd)
    pit(detail,p,i/6)
    if(i%18===0){
     const x=-10.88
@@ -124,10 +106,30 @@ export function circuit(){
     for(let k=0;k<3;k++)detail.box(...at(p,x,12.87,k*.73+.47),.053,1.42,.735,[0x15151c,0xffd534,0xe6381b][k],p.heading)
    }
   }
+  if(i%20===0&&onGrid(i)){
+    for(const side of [-1,1]){
+     const x=side*9.18
+     detail.box(...at(p,x,5.32),.127,9,.127,0x656571,p.heading)
+     detail.box(...at(p,x-side*.77,9.81),1.75,.081,.11,0x48515d,p.heading)
+     detail.box(...at(p,x-side*1.56,9.78),.54,.12,1,0xfff6d5,p.heading)
+    }
+  }
   if(i===finish.index+12)gantry(group,b,p,spa?'///    SPA   •   FRANCORCHAMPS    ///':'///    BLACKRIDGE    ///')
   else if(i%510===410)gantry(group,b,p,'APEX     /     CIRCUIT      +      NEXT')
  }
- paving.mesh(group,tex)
+ const road=paving.mesh(group)
+ road.material.dispose()
+ road.material=asphalt
+ if(crowd.xyz.length){
+  const fans=crowd.mesh(group,people)
+  fans.material.alphaTest=.39
+ }
+ if(trees.xyz.length) {
+  const mesh=trees.mesh(group,treeMap)
+  mesh.material.alphaTest=.44
+  mesh.material.alphaToCoverage=true
+  mesh.castShadow=true
+ }
  b.mesh(group).castShadow=true
  if(ads.xyz.length)ads.mesh(group,ad)
  if(detail.xyz.length)detail.mesh(group).castShadow=true
@@ -157,9 +159,9 @@ export function mountains(){
  for(let i=0;i<N;i++){
  const a=top[i],c=top[(i+1)%N]
  b.quad(v(i,-180),v(i,a),v(i+1,c),v(i+1,-180),[0x254437,0x365364,0x476487][layer])
- if(!layer)for(let k=0;k<9;k++){
- const [x,y,z]=v(i+k/9,a+(c-a)*k/9)
- b.cone(x,y-4,z,3,7+rng()*7,0x264938,4)
+ if(!layer)for(let k=0;k<24;k++){
+ const [x,y,z]=v(i+k/24,a+(c-a)*k/24)
+ b.cone(x,y-4,z,1.48,5+rng()*7,0x264938,4)
  }
  }
  }

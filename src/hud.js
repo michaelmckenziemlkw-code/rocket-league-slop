@@ -62,6 +62,7 @@ export function adjust(){
  const scale=(document.fullscreenElement?prefs.minimapFullscreen:prefs.minimapWindowed)/100
  by('map').style.setProperty('--size',scale)
  by('map').style.setProperty('--opacity',1-prefs.minimapTransparency/100)
+ by('road').classList.toggle('inside',prefs.cockpit)
  by('audio').style.opacity=prefs.sound?1:.45
 }
 let project

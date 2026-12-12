@@ -67,7 +67,11 @@ export class Room {
    case 'join':
     d.name=driverName(normalizeNickname(msg.name),d.id)
     if(validLapProfile(msg.profile))d.profile=msg.profile
-    if(Number.isInteger(msg.car)&&cars[msg.car])d.car=msg.car
+    if(Number.isInteger(msg.car)&&cars[msg.car]){
+      if(d.car!==msg.car&&d.identified)this.race?.remove(d.id)
+      d.car=msg.car
+    }
+    d.identified=true
     return true
    case 'pose':
     if(msg.rev!==this.revision||!validPose(msg.p)||now<this.race?.startsAt)return false
@@ -85,7 +89,7 @@ export class Room {
     this.race?.remove(d.id)
     return true
    case 'rules':
-    if(!Object.hasOwn(tracks,msg.track)||!Object.hasOwn(modes,msg.mode))return false
+    if(typeof msg.track!=='string'||typeof msg.mode!=='string'||!Object.hasOwn(tracks,msg.track)||!Object.hasOwn(modes,msg.mode))return false
     selectTrack(msg.track);selectMode(msg.mode)
     this.reset()
     return true

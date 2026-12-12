@@ -70,7 +70,7 @@ export function box(parent,color,x,y,z,w,h,d,shine){
 export function dispose(group){
  const retired=new Set()
  group.traverse(o=>{
-  for(const item of [o.geometry,o.material,o.material?.map])if(item&&!retired.has(item)){
+  for(const item of [o.geometry,o.material,o.material?.map,o.material?.normalMap,o.material?.roughnessMap])if(item&&!retired.has(item)){
     item.dispose();retired.add(item)
   }
  })

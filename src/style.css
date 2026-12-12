@@ -143,3 +143,14 @@ input[type=text]{border-radius:8px;border:1px solid var(--line);background:#ffff
  #dash{padding:4px 7px}.rpm{display:none}.gauges{gap:4px}#gear{width:34px;height:44px;font-size:43px}.speed{min-width:43px}.speed b{font-size:40px}
  #track{font-size:7px}.binding button{font-size:10px}button{font-size:12px;padding:8px}
 }
+#app:has(#road.inside) #dash:not(.positioned){left:auto;right:24px;bottom:66px;transform:none}
+@media(max-width:900px){#app:has(#road.inside) #dash:not(.positioned){right:8px;bottom:12px}}
+#arrival{pointer-events:none;position:absolute;inset:0;background:#0b0f13;display:grid;place-items:center;transition:opacity .55s}
+#arrival.ready{opacity:0}
+#arrival strong{display:block;color:white;font:italic 600 85px/1.1 var(--num)}
+#arrival em{color:var(--acid)}
+#arrival i{display:block;width:100%;height:2px;background:linear-gradient(90deg,transparent 15%,var(--acid),transparent 85%);background-size:230% 100%;animation:sweep 1.5s infinite linear}
+@keyframes sweep{from{background-position:100%}to{background-position:-80%}}
+.arriving .top,.arriving #hint,.arriving #dash,.arriving #map,.arriving .corner{opacity:0}
+.top,#dash,#map,.corner{transition:opacity .45s}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

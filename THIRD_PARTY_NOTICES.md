@@ -28,3 +28,8 @@ Poly Haven, CC0 1.0, original 1k Radiance HDR files served locally.
 - https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
 - https://polyhaven.com/a/qwantani_sunset_puresky
 - https://polyhaven.com/license
+
+## Asphalt
+
+Asphalt Track, Poly Haven, CC0 1.0. 1k diffuse, GL normals and roughness.
+https://polyhaven.com/a/asphalt_track

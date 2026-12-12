@@ -1,3 +1,7 @@
+import {arrival} from './arrival.js'
+import {effects} from './effects.js'
+import {garage} from './garage.js'
+import {optics} from './optics.js'
 import * as T from 'three'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
 import {circuit,mountains} from './circuit-art.js'
@@ -21,13 +25,14 @@ export function createView(canvas,prefs){
  const hills=mountains()
  scene.add(hemi,sun,sun.target,hills)
  const textures={},vehicles=new Map()
- let road,id,heading,lighting
+ const compose=optics(renderer),fx=effects(scene),intro=arrival(canvas)
+ let road,id,heading,lighting,show,prevGarage=false
  function light(){
   lighting=prefs.sunset
   scene.fog=new T.FogExp2(lighting?0xe9a080:0xc2def1,.00275)
   scene.background=new T.Color(lighting?0xefaa82:0x9cd6fd)
   hemi.color.set(lighting?0x9dbdfd:0xc4e0ff)
-  hemi.intensity=lighting?.84:1.13
+  hemi.intensity=lighting?.65:1.13
   sun.color.set(lighting?0xff9654:0xffe3bd)
   sun.intensity=lighting?3:2.33
   scene.backgroundRotation.y=scene.environmentRotation.y=lighting?1.32:1.87
@@ -43,6 +48,7 @@ export function createView(canvas,prefs){
   }).catch(()=>{canvas.dataset.light='fallback'})
  }
  function size(){
+  renderer.shadowMap.enabled=prefs.quality>=.7
   const w=canvas.clientWidth,h=canvas.clientHeight
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5)*(prefs.quality??1))
   renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()
@@ -68,6 +74,8 @@ export function createView(canvas,prefs){
   body.position.y=-(v.heave||0)
   cockpit.visible=key==='me'&&prefs.cockpit
   cockpit.rotation.z=-v.steer*2
+  if(cockpit.visible)obj.instruments(v)
+  for(const part of root.children)if(part.userData.interior)part.visible=cockpit.visible
   lamp.color.set(v.braking?0xff2411:0x85070a).multiplyScalar(v.braking?6:1)
   flame.visible=!!v.jet
   shadow.visible=!ghost&&v.airHeight<.08
@@ -76,10 +84,11 @@ export function createView(canvas,prefs){
    spin.rotation.x=-(v.wheels?.[i].spin??0)
    if(key==='me')pivot.position.x=(i%2?1:-1)*((v.spec.track??v.spec.width-.23)+(i<2?prefs.front:prefs.rear))/2
   })
+  if(key==='me')body.traverse(o=>{if(o.userData.window)o.visible=!prefs.cockpit})
   if(ghost)root.traverse(o=>{if(o.material)o.material.opacity=(1-prefs.ghostTransparency/100)*.68})
   return pitch
  }
- function draw(v,others,dt,look={x:0,y:0}){
+ function draw(v,others,dt,look={x:0,y:0},host){
   if(id!==trackId){
    if(road)dispose(road)
    road=circuit();scene.add(road);id=trackId;heading=v.heading
@@ -91,13 +100,20 @@ export function createView(canvas,prefs){
    if(Math.hypot(d.x-v.x,d.z-v.z)<390)car(k,d)
    else if(vehicles.has(k))vehicles.get(k).root.visible=false
   }
+  if(host){
+    show??=garage(host)
+    show(vehicles.get('me'),scene.environment,dt)
+    if(prevGarage)return
+  }
+  prevGarage=!!host
   const pos=vehicles.get('me').root.position
+  fx.update(v,dt)
   const speed=Math.min(1,v.speed/80)
   heading=interpolate(heading,v.heading,1-Math.exp(-11*dt),true)
   const a=(prefs.cockpit?v.heading:heading)+look.x
   const sin=Math.sin(a),cos=Math.cos(a)
   if(prefs.cockpit){
-   camera.position.set(0,v.spec.body==='formula'?.947:1.065,-.076)
+   camera.position.set(0,v.spec.body==='formula'?.957:1.085,.016)
    vehicles.get('me').root.localToWorld(camera.position)
    camera.quaternion.copy(vehicles.get('me').root.quaternion).multiply(new T.Quaternion().setFromEuler(new T.Euler(look.y-.084,-look.x,0,'YXZ')))
   }else{
@@ -108,11 +124,12 @@ export function createView(canvas,prefs){
    camera.rotateZ(v.bodyRoll*.18)
   }
   camera.fov=(prefs.cockpit?78:58)+speed*7
+  intro(camera,v,pos)
   camera.updateProjectionMatrix()
   hills.position.copy(camera.position)
   sun.target.position.copy(pos)
-  sun.position.copy(pos).add(lighting?new T.Vector3(-45,46,-84):new T.Vector3(46,91,-24))
-  renderer.render(scene,camera)
+  sun.position.copy(pos).add(lighting?new T.Vector3(-23,26,-100):new T.Vector3(46,91,-24))
+  compose(scene,camera,sun,lighting,prefs.quality)
  }
- return {draw,camera,size,reset(a){heading=a}}
+ return {draw,camera,size,reset(a){heading=a;fx.clear()}}
 }
