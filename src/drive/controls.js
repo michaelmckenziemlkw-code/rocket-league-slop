@@ -1,8 +1,8 @@
-import { STEP, spec } from './gt3.js'
+import { STEP, spec } from './spec.js'
 
 export function axis(value = 0, exponent = 1.75) {
   const magnitude = Math.max(0, Math.min(1, (Math.abs(value) - 0.075) / 0.925))
-  return Math.sign(value) * magnitude ** exponent
+  return Math.sign(value) * (0.08 * magnitude + 0.92 * magnitude ** exponent)
 }
 
 // Translate short-travel devices to a steering rack request. At high speed
@@ -15,7 +15,15 @@ export function steering(previous, keys, stick, speed, direct = false) {
   const target = keys ? keys * limit : limit * axis(stick, direct ? 1.75 : 1.55)
   const reversing = previous * target < 0
   const returning = Math.abs(target) < Math.abs(previous)
-  const rate = reversing ? 9 : returning ? 7 : keys ? 3.8 : 5.3
+  const rate = reversing ? 10 : returning ? 7 : keys ? 4.1 : 5.3
   const delta = STEP * rate * limit
   return previous + Math.max(-delta, Math.min(delta, target - previous))
+}
+
+// A small linear component around centre keeps the first few degrees
+// usable. Trigger dead bands are independent from stick drift.
+export function pedal(raw, brake = false) {
+  const x = Math.max(0, Math.min(1, (raw - 0.025) / 0.965))
+  const blend = brake ? 0.46 : 0.28
+  return x * (1 - blend * (1 - x))
 }

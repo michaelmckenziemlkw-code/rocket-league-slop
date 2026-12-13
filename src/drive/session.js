@@ -1,6 +1,7 @@
+import { createClock } from './clock.js'
 import { cars, preferences } from '../garage.js'
-import { shift, STEP } from './gt3.js'
-import { axis, steering } from './controls.js'
+import { shift } from './gt3.js'
+import { axis, steering, pedal } from './controls.js'
 import { newTrial, stepTrial, offset, modes, onPad } from './trial.js'
 import { motion } from './motion.js'
 import { instruments } from './panel.js'
@@ -43,7 +44,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
   }
   const keys = new Set()
   let trial,
-    acc,
+    clock,
     rack,
     heading,
     look,
@@ -54,7 +55,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
   function recordKey() {
     return [
       settingsKey,
-      '043',
+      '050',
       trial.mode,
       weather(),
       +prefs.auto,
@@ -79,7 +80,8 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
       save(settingsKey, prefs)
     }
     trial = newTrial(mode)
-    acc = rack = heading = look = 0
+    clock = createClock()
+    rack = heading = look = 0
     animation = motion(trial.car)
     recorded = false
     lastPose = null
@@ -233,18 +235,17 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     const input = {
       ...prefs,
       wet: { day: 0, sunset: 0.5, rain: 1 }[weather()],
-      gas: Math.max(held('KeyW', 'ArrowUp'), button(7)),
-      brake: Math.max(held('KeyS', 'ArrowDown'), button(6)),
+      gas: Math.max(held('KeyW', 'ArrowUp'), pedal(button(7))),
+      brake: Math.max(held('KeyS', 'ArrowDown'), pedal(button(6), true)),
       handbrake: keys.has('Space') || button(2) > 0.5,
     }
     const stick = -(pad?.axes[0] ?? 0)
-    acc += dt
-    while (acc >= STEP) {
+    const steps = clock.advance(dt)
+    for (let i = 0; i < steps; i++) {
       rack = steering(rack, turn, stick, s.u, prefs.direct)
       input.steer = rack
       animation.capture()
       stepTrial(trial, input)
-      acc -= STEP
     }
     if (!recorded && trial.result !== null) {
       recorded = true
@@ -254,7 +255,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     }
   }
   function present(dt, pad) {
-    const s = animation.sample(acc / STEP)
+    const s = animation.sample(clock.fraction)
     const angle = s.yaw
     const x = s.x + offset * Math.sin(angle)
     const z = s.z + offset * Math.cos(angle)
