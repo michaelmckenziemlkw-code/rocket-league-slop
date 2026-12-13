@@ -30,7 +30,7 @@ function controller() {
   }
 }
 
-export function session({ garage, rig, camera, light, weather, restore, markers, monitor }) {
+export function session({ audio, garage, rig, camera, light, weather, restore, markers, monitor }) {
   const { root, el, pause, configure, update: draw } = instruments()
   const porsche = cars.find((c) => c.id === 'gt3')
   const saved = read(settingsKey)
@@ -81,6 +81,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
       save(settingsKey, prefs)
     }
     trial = newTrial(mode)
+    audio.reset(trial.car)
     clock = createClock()
     rack = heading = look = 0
     animation = motion(trial.car)
@@ -93,7 +94,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     draw(trial, usePad, prefs)
   }
   function enter() {
-    if (trial || !$('loading').hidden || $('instructions').open) return
+    if (audio.editing || trial || !$('loading').hidden || $('instructions').open) return
     rig.clear()
     rig.stop()
     garage.display(porsche, preferences().colorFor(porsche))
@@ -125,6 +126,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     el[key].focus()
   }
   $('testDrive').onclick = enter
+  el.driveSound.onclick = audio.open
   el.resume.onclick = () => paused(false)
   el.driveMenu.onclick = () => paused(true)
   el.leave.onclick = exit
@@ -206,6 +208,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     previousButtons = buttons
     const hit = (i) => buttons[i] && !old[i]
     if (!pad) return
+    if (audio.editing) return audio.controller(hit)
     if (buttons.some(Boolean) || Math.abs(axis(pad.axes[0])) > 0.01) usePad = true
     if (!trial) {
       if (hit(9)) enter()
@@ -247,6 +250,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
       input.steer = rack
       animation.capture()
       stepTrial(trial, input)
+      audio.step(trial)
     }
     if (!recorded && !trial.invalid && trial.result !== null) {
       recorded = true
@@ -267,6 +271,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     const yaw = (prefs.roof ? angle : heading) + look + (side ? 1.19 : 0)
     const d = prefs.roof ? 0 : side ? 5.3 : 7.5 + 0.45 * speed
     draw(trial, usePad, prefs)
+    audio.drive(trial, prefs, look, !pause.hidden)
     const pose = [
       x,
       z,

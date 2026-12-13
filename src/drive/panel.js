@@ -56,6 +56,7 @@ export function instruments() {
     <small>SPA · ИСПЫТАНИЯ</small>
     <h2>Пауза</h2>
     <button class="accent" id="resume">Продолжить</button>
+    <button id="driveSound">Звук</button>
     <button id="restart">Начать заново</button>
     ${tests}
     <button id="direct"></button>

@@ -775,3 +775,65 @@ dd {
     gap: 9px;
   }
 }
+#mixer {
+  width: min(374px, 94vw);
+  max-height: 92dvh;
+  padding: 14px 23px 20px;
+  color: white;
+  background: linear-gradient(150deg, #1d2732fa, #0b1018fa);
+  scrollbar-width: thin;
+}
+#mixer::backdrop {
+  background: #02061288;
+}
+#mixer .setting {
+  margin-top: 12px;
+}
+#mixer output {
+  font:
+    500 13px 'IBM Plex Mono',
+    monospace;
+  color: #85e7d8;
+}
+#mixer input {
+  height: 13px;
+  margin: 6px 0 0;
+}
+#soundActions {
+  display: flex;
+  gap: 6px;
+  margin-top: 22px;
+}
+#mute {
+  flex: 1;
+}
+#soundStatus {
+  margin-top: 13px;
+  color: #c7ccd5;
+  font-size: 12px;
+}
+#soundButton.muted {
+  color: #ff8457;
+  position: relative;
+}
+#soundButton.muted::after {
+  content: '';
+  position: absolute;
+  width: 24px;
+  height: 2px;
+  background: currentColor;
+  transform: rotate(-52deg);
+  box-shadow: 0 2px #121820;
+}
+@media (max-width: 425px) {
+  .toolbox button {
+    width: 29px;
+    min-width: 28px;
+  }
+  .toolbox {
+    gap: 0;
+  }
+  .brand strong {
+    margin-right: 0;
+  }
+}

@@ -1,4 +1,5 @@
 import './style.css'
+import { sound } from './audio/sound.js'
 import { createSpaScenery } from './drive/scenery.js'
 import { buildBumps } from './drive/bumps.js'
 import { onPad } from './drive/trial.js'
@@ -183,7 +184,9 @@ async function main() {
     },
     download,
   })
+  const audio = sound(() => pending ?? weather)
   const drive = session({
+    audio,
     garage,
     camera,
     rig,
@@ -226,6 +229,7 @@ async function main() {
       pending = null
     }
     if (drive.update(dt) || (!drive.active && rig.update(dt))) dirty = reflectionDirty = true
+    if (!drive.active) audio.garage(selected, camera)
     if (dirty || weather === 'rain' || monitor.active) {
       render(ms / 1000)
       monitor.sample(ms, renderer)

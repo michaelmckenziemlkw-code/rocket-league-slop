@@ -44,6 +44,7 @@
             title="Графика  ·  G"
             aria-expanded="false"
           ></button>
+          <button data-icon="Volume2" id="soundButton" aria-label="Звук" title="Звук · M вкл/выкл" aria-haspopup="dialog"></button>
           <button data-icon="Keyboard" id="help" title="Управление  ·  ?"></button>
           <button data-icon="EyeOff" id="hide" title="Скрыть интерфейс  ·  H"></button>
           <button data-icon="Maximize" id="fullscreen" title="На весь экран  ·  Enter"></button>
@@ -130,7 +131,7 @@
         >
           <span>Статистика кадров</span><kbd>F3</kbd>
         </button>
-        <div class="version">APEX GENESIS <span>v0.5.0</span></div>
+        <div class="version">APEX GENESIS <span>v0.6.0</span></div>
         <button id="update" data-icon="RefreshCw" hidden title="Проверить обновления">
           <span>Проверить обновления</span>
         </button>
@@ -164,11 +165,21 @@
       <div>Вызовы отрисовки <b>—</b></div>
     </aside>
     <button data-icon="Eye" id="show" title="Показать интерфейс  ·  H" hidden></button>
+    <dialog id="mixer" aria-labelledby="soundTitle" class="glass">
+      <div class="heading"><span id="soundTitle">Звук</span><button id="closeSound" data-icon="X" aria-label="Закрыть"></button></div>
+      <div id="soundLevels"></div>
+      <div id="soundActions">
+        <button id="mute" class="accent"></button>
+        <button id="soundReset" data-icon="RotateCcw" title="Сбросить настройки звука" aria-label="Сбросить настройки звука"></button>
+      </div>
+      <div id="soundStatus" role="status"></div>
+    </dialog>
     <dialog id="instructions">
       <div class="heading">
         Управление<button data-icon="X" id="dismiss" title="Закрыть"></button>
       </div>
       <dl>
+        <dt>Вкл / выкл звук</dt><dd>M</dd>
         <dt>Вращать камеру</dt>
         <dd>Перетаскивание</dd>
         <dt>Приблизить</dt>

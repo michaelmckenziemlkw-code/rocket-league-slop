@@ -23,7 +23,8 @@
 | Свет, материалы и бюджет кадра | `weather.js`, `shadows.js`, `film.js`, `graphics.js`, шейдеры `*.glsl` | `test/shadows.test.js`, `test/graphics.test.js`, [рендеринг](docs/RENDERING.md), [производительность](docs/PERFORMANCE.md) |
 | Машины | `garage.js`, `vehicle.js`, `coachwork.js`, `drive/chassis.js`, `assets.js` | `test/garage.test.js`, [лицензии](public/licenses/credits.txt) |
 | Интерфейс | `interface.js`, `settings.js`, `style.css`, `drive/panel.js`, `drive/panel.css`, в корне `index.html` | [Визуальная приёмка](docs/QUALITY_CRITERIA.md), управление с клавиатуры и геймпада |
-| Звук и сеть | Планируемые подсистемы. Возможная точка получения телеметрии — сессия после физического шага | [План звука](docs/AUDIO_ENGINE.md), [план сети](docs/MULTIPLAYER.md) |
+| Звук | `src/audio/` получает телеметрию из сессии после шага физики. `scripts/soundbank.py` готовит звуковой банк | [Микшер и проверка](docs/AUDIO_ENGINE.md) |
+| Сеть | Планируемая подсистема | [План сети](docs/MULTIPLAYER.md) |
 
 ## Границы и соглашения
 

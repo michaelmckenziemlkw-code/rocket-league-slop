@@ -44,3 +44,36 @@ Genesis 0.4.4 adds original procedurally drawn rear lamp optics on the
 existing Porsche meshes at runtime. No external textures or GLB changes.
 
 Spa geometry adapted from Service public de Wallonie (SPW), Orthophotos – dernière campagne disponible (2026) https://geodata.wallonie.be/id/dfc9f3a2-adff-4b7f-ab77-8a890c4cabbb and Relief de la Wallonie – Modèle Numérique de Terrain 2021–2022 https://geodata.wallonie.be/id/a004e570-99d6-4fe5-b83d-49b774409278, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ . Selected measurements fitted to smooth curves, rotated and adapted to the Genesis grid. No aerial imagery included.
+
+AUDIO · APEX Genesis 0.6.0
+
+Engine recordings licensed under Creative Commons Attribution 3.0
+https://creativecommons.org/licenses/by/3.0/
+Edited for Genesis. Excerpts were isolated, time/pitch remapped, filtered,
+layered with synthesis, looped, levelled and packed as FLAC.
+No endorsement by the original authors is implied.
+
+CARSMANIA — Porsche 911 GT3 (997) Rally LOUD EXHAUSTS! PURE SOUND! FULL THROTTLE! FULL HD!
+https://www.youtube.com/watch?v=Eh89UkPfUfA
+https://commons.wikimedia.org/?curid=202256455
+
+FiExhaust — Porsche 911 (997) .2 Turbo x Fi Exhaust - Sound Check Insane Sound !
+https://www.youtube.com/watch?v=yl3DF55o5Tk
+https://commons.wikimedia.org/?curid=202319067
+
+Field recordings from Freesound, CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Edited excerpts, filtering, level changes, looping and resampling.
+
+herrieindetent — birds in Ardennen : wood.mp3
+https://freesound.org/people/herrieindetent/sounds/529897/
+voyouz — Cars_GT_24h_Spa_Francorchamps_Belgium.mp3
+https://freesound.org/people/voyouz/sounds/693499/
+kyles — rain light on ground and leaves closeup not so amazing.flac
+https://freesound.org/people/kyles/sounds/451151/
+orlandorizo — Car rolling on asphalt .wav
+https://freesound.org/people/orlandorizo/sounds/591079/
+audible-edge — Nissan Maxima burnout (04-25-2009).wav
+https://freesound.org/people/audible-edge/sounds/71740/
+kougloff — Vitesses.aif
+https://freesound.org/people/kougloff/sounds/117558/
