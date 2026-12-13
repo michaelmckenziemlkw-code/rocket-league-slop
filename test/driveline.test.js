@@ -70,3 +70,17 @@ test('Correct rolling gearing, braking torque path and TC cut removal', () => {
   assert.ok(s.axleTorque < 0 && s.clutchTorque < 0)
   assert.ok(Math.abs(s.axleTorque) > Math.abs(s.clutchTorque) * spec.ratios[2] * spec.finalDrive)
 })
+
+test('Fast outer stick travel allows a wet recovery without taking over steering', async () => {
+  const { attempt } = await import('../scripts/reaction.mjs')
+  const weak = attempt(false, 0.25, 0.55, 0.3)
+  const progressive = attempt(false, 0.25, 1, 0.3)
+  const direct = attempt(true, 0.25, 0.55, 0.15)
+  assert.equal(weak.returnS, null)
+  for (const a of [progressive, direct]) {
+    assert.ok(a.triggerS > 0.3 && a.triggerS < 0.45)
+    assert.ok(a.maxBetaDeg > 8 && a.maxBetaDeg < 17)
+    assert.ok(a.returnS !== null && a.returnS > 1 && a.returnS < 2.6)
+  }
+  assert.ok(direct.minRackDeg < progressive.minRackDeg)
+})

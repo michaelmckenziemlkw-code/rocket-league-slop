@@ -16,7 +16,13 @@ export function steering(previous, keys, stick, speed, direct = false) {
   const reversing = previous * target < 0
   const returning = Math.abs(target) < Math.abs(previous)
   const rate = reversing ? 10 : returning ? 7 : keys ? 4.1 : 5.3
-  const delta = STEP * rate * limit
+  // Full stick travel can demand a quick change of direction. Keep
+  // fine movements and keyboard slew unchanged.
+  const fast =
+    keys || direct || (returning && !reversing)
+      ? 0
+      : Math.max(0, Math.min(1, (Math.abs(stick) - 0.75) / 0.25)) ** 2
+  const delta = STEP * rate * (limit + fast * (1 - limit))
   return previous + Math.max(-delta, Math.min(delta, target - previous))
 }
 
