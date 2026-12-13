@@ -42,3 +42,5 @@ Genesis 0.4.0 separates wheel assemblies on the Porsche at runtime for steering,
 wheel rotation and sprung body motion. The source GLB is unchanged from 0.3.1.
 Genesis 0.4.4 adds original procedurally drawn rear lamp optics on the
 existing Porsche meshes at runtime. No external textures or GLB changes.
+
+Spa geometry adapted from Service public de Wallonie (SPW), Orthophotos – dernière campagne disponible (2026) https://geodata.wallonie.be/id/dfc9f3a2-adff-4b7f-ab77-8a890c4cabbb and Relief de la Wallonie – Modèle Numérique de Terrain 2021–2022 https://geodata.wallonie.be/id/a004e570-99d6-4fe5-b83d-49b774409278, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ . Selected measurements fitted to smooth curves, rotated and adapted to the Genesis grid. No aerial imagery included.
