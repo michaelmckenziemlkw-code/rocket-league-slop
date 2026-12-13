@@ -1,4 +1,6 @@
 import './style.css'
+import { buildBumps } from './drive/bumps.js'
+import { onPad } from './drive/trial.js'
 import { skidpad } from './drive/skidpad.js'
 import { course } from './drive/course.js'
 import { session } from './drive/session.js'
@@ -54,13 +56,15 @@ async function main() {
   const circuit = new T.Group()
   scene.add(circuit)
   const site = skidpad(scene, art)
+  const bumps = buildBumps(site)
   const net = buildCircuit(circuit, art)
   const road = buildTrack(scene, art, net)
   const garage = buildGarage(art.vehicles, scene, road.uniforms)
   const forest = buildForest(scene, art)
   const straightMarkers = course(scene)
   function markers(mode) {
-    const pad = mode === 'pad'
+    const pad = onPad(mode)
+    bumps.visible = mode === 'bumps'
     straightMarkers(pad ? null : mode)
     if (site.visible === pad) return
     circuit.visible = !pad

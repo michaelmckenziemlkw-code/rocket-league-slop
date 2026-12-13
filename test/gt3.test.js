@@ -1,3 +1,4 @@
+import { sprungMass } from '../src/drive/suspension.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createCar, tick, shift, spec, engineTorque, traction, STEP } from '../src/drive/gt3.js'
@@ -51,9 +52,12 @@ test('Left and right turns mirror, straightening the rack recentres the car', ()
   run(a, {}, 1)
   assert.ok(Math.abs(a.rate) < 0.02 && Math.abs(a.v) < 0.1)
 })
-test('No per-wheel friction budget overshoot or net vertical load creation in a skid', () => {
+test('Per-wheel friction and vertical momentum balance hold in a skid', () => {
+  const momentum = (s) =>
+    sprungMass(spec.mass) * s.heaveSpeed + s.wheels.reduce((p, w) => p + w.unsprung * w.hubSpeed, 0)
   const s = moving()
   for (let i = 0; i < 1300; i++) {
+    const before = momentum(s)
     const total = spec.mass * 9.81 + 0.5 * 1.225 * s.u * s.u * spec.liftArea
     tick(s, {
       gas: i < 300 ? 1 : 0,
@@ -63,7 +67,10 @@ test('No per-wheel friction budget overshoot or net vertical load creation in a 
       abs: false,
       wet: 0.5,
     })
-    assert.ok(Math.abs(total - s.wheels.reduce((f, w) => f + w.load, 0)) < 1e-7)
+    assert.ok(
+      Math.abs(s.wheels.reduce((f, w) => f + w.load, 0) - total - (momentum(s) - before) / STEP) <
+        1e-7,
+    )
     for (const w of s.wheels) {
       assert.ok(w.load >= 0)
       assert.ok(Math.hypot(w.fx, w.fy) <= traction(w.load, w.front, 0.5) + 1)

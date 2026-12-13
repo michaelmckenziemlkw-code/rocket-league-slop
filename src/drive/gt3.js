@@ -1,3 +1,4 @@
+import { suspension, verticalCorner } from './suspension.js'
 // SI throughout, +Z forwards, +X left, positive yaw is a left turn.
 // The rear axle is behind the centre of mass by 39% of the wheelbase.
 export const STEP = 1 / 240
@@ -14,7 +15,7 @@ export const spec = {
   dragArea: 0.74,
   liftArea: 0.416,
 }
-const { mass, wheelbase: L, frontShare, height } = spec
+const { mass, wheelbase: L, frontShare } = spec
 const { abs, min, max, sin, cos, atan, atan2, hypot, sign } = Math
 const clip = (x, l, h) => Math.max(l, Math.min(x, h))
 const approach = (x, target, rate) => x + clip(target - x, -rate * STEP, rate * STEP)
@@ -58,7 +59,7 @@ export function createCar() {
         z: front ? L - rearArm : -rearArm,
         radius: radii[front ? 0 : 1],
         inertia: front ? 1.55 : 2.1,
-        load: (weight * (front ? frontShare : 1 - frontShare)) / 2,
+        ...verticalCorner(front, (weight * (front ? frontShare : 1 - frontShare)) / 2),
         spin: 0,
         omega: 0,
         steer: 0,
@@ -83,6 +84,8 @@ export function createCar() {
     rate: 0,
     ax: 0,
     ay: 0,
+    heave: 0,
+    heaveSpeed: 0,
     pitch: 0,
     roll: 0,
     pitchSpeed: 0,
@@ -223,24 +226,7 @@ function drive(s, tc, auto, wet) {
   return (impulse * ratio * efficiency) / STEP
 }
 
-// Pitch and roll are spring/damper modes of the sprung body. The elastic
-// reactions transfer load across the axles, without changing its total.
-function suspension(s, q) {
-  const pitchMoment = 206000 * s.pitch + 20600 * s.pitchSpeed
-  const rollMoment = 154000 * s.roll + 12100 * s.rollSpeed
-  s.pitchSpeed += ((mass * s.ax * height - pitchMoment) * STEP) / 1820
-  s.rollSpeed += ((mass * s.ay * height - rollMoment) * STEP) / 615
-  s.pitch += s.pitchSpeed * STEP
-  s.roll += s.rollSpeed * STEP
-  const total = weight + q * spec.liftArea
-  const front = clip(weight * frontShare + q * spec.liftArea * 0.36 - pitchMoment / L, 0, total)
-  for (const w of s.wheels) {
-    const axle = w.front ? front : total - front
-    const transfer = (rollMoment * (w.front ? 0.49 : 0.51)) / 1.59
-    w.load = clip(axle * 0.5 - w.side * transfer, 0, axle)
-  }
-}
-export function tick(s, input) {
+export function tick(s, input, road) {
   const {
     gas = 0,
     brake = 0,
@@ -255,7 +241,7 @@ export function tick(s, input) {
   s.brake = approach(s.brake, clip(brake, 0, 1), brake > s.brake ? 8 : 13)
   s.steer = approach(s.steer, clip(steer, -1, 1) * spec.lock, 2.65)
   const q = 0.5 * 1.225 * s.u * s.u
-  suspension(s, q)
+  suspension(s, q, spec, STEP, road)
   const axleTorque = drive(s, tc, auto, wet)
   // Viscous limited slip differential. The equal and opposite torques
   // resist wheel speed differences without adding drive to the axle.
@@ -291,8 +277,8 @@ export function tick(s, input) {
       pedal + (handbrake && !w.front ? 3050 : 0),
       wet,
     )
-    const x = w.fy * c + w.fx * d,
-      z = w.fx * c - w.fy * d
+    const x = w.fy * c + w.fx * d - w.load * w.slopeX,
+      z = w.fx * c - w.fy * d - w.load * w.slopeZ
     fx += x
     fz += z
     // Self-aligning moment from the offset of lateral force behind
@@ -302,7 +288,8 @@ export function tick(s, input) {
   }
   // Drag is applied near the mass centre. Rolling resistance tends to zero
   // continuously so that coasting to a stop never kicks the car into reverse.
-  fz -= weight * (0.013 + 0.004 * wet) * Math.tanh(s.u * 1.7)
+  const normal = s.wheels.reduce((sum, w) => sum + w.load, 0)
+  fz -= Math.min(weight, normal) * (0.013 + 0.004 * wet) * Math.tanh(s.u * 1.7)
   s.ax = fz / mass
   s.ay = fx / mass
   s.rate += (moment * STEP) / spec.yawInertia
@@ -313,7 +300,7 @@ export function tick(s, input) {
   s.v = v * cos(turn) - u * sin(turn)
   if (s.gas === 0 && abs(s.u) < 0.025 && abs(s.v) < 0.02 && abs(s.rate) < 0.018) {
     s.u = s.v = s.rate = 0
-    for (const w of s.wheels) w.omega = w.slip = w.angle = w.demand = w.usage = 0
+    for (const w of s.wheels) if (w.load > 0) w.omega = w.slip = w.angle = w.demand = w.usage = 0
   }
   s.yaw += turn
   s.x += (s.u * sin(s.yaw) + s.v * cos(s.yaw)) * STEP

@@ -49,6 +49,7 @@ export function chassis(body, axles, root, uniforms) {
       piece.matrix
         .makeTranslation(-hub.position.x, -hub.position.y, -hub.position.z)
         .multiply(o.matrixWorld)
+      if (role === 'Rubber') hubs[i].rubber = { piece, rest: piece.matrix.clone() }
       piece.castShadow = piece.receiveShadow = true
       const caliper = role === 'Yellow' || role === 'Graphite'
       ;(caliper ? hub : rim).add(piece)
@@ -58,6 +59,8 @@ export function chassis(body, axles, root, uniforms) {
   }
   const pivot = new T.Vector3(0, 0.475, -offset)
   const rest = body.position.clone()
+  const rotation = new T.Matrix4(),
+    scale = new T.Matrix4()
   function pose(car, x = 0, z = 0, yaw = 0) {
     root.position.set(x, 0, z)
     root.rotation.y = yaw
@@ -65,9 +68,23 @@ export function chassis(body, axles, root, uniforms) {
     uniforms.uVehicleFrame.value.copy(root.matrix).invert()
     body.rotation.set(-(car?.pitch ?? 0), 0, car?.roll ?? 0)
     body.position.copy(rest).sub(pivot).applyQuaternion(body.quaternion).add(pivot)
-    hubs.forEach(({ hub, rim }, i) => {
+    body.position.y += car?.heave ?? 0
+    hubs.forEach(({ hub, rim, rubber }, i) => {
+      const w = car?.wheels[i]
+      hub.position.y = 0.356 + (w?.hub ?? 0)
       hub.rotation.y = car?.wheels[i].steer ?? 0
-      rim.rotation.x = car?.wheels[i].spin ?? 0
+      rim.rotation.x = w?.spin ?? 0
+      // Approximate radial compliance in the vertical direction, even as
+      // the wheel spins. Neither rim nor caliper inherits this scale.
+      if (rubber) {
+        const lift = w ? Math.min(w.hub - w.road, w.unloadedRise) : 0
+        const spin = rim.rotation.x
+        rubber.piece.matrix
+          .makeRotationX(-spin)
+          .multiply(scale.makeScale(1, 1 + lift / 0.356, 1))
+          .multiply(rotation.makeRotationX(spin))
+          .multiply(rubber.rest)
+      }
     })
     for (const lamp of lamps) lamp.emissiveIntensity = !car ? 4 : car.brake > 0.02 ? 9 : 0.6
   }

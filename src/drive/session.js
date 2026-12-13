@@ -1,7 +1,8 @@
 import { cars, preferences } from '../garage.js'
 import { shift, STEP } from './gt3.js'
 import { axis, steering } from './controls.js'
-import { newTrial, stepTrial, offset, modes } from './trial.js'
+import { newTrial, stepTrial, offset, modes, onPad } from './trial.js'
+import { motion } from './motion.js'
 import { instruments } from './panel.js'
 
 const $ = (id) => document.getElementById(id)
@@ -36,6 +37,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     tc: saved?.tc !== false,
     abs: saved?.abs !== false,
     roof: !!saved?.roof,
+    side: !!saved?.side,
     direct: saved?.direct === true,
     mode: modes.includes(saved?.mode) ? saved.mode : 'pad',
   }
@@ -48,11 +50,11 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     recorded,
     previousButtons = [],
     usePad = false
-  let prevX, prevZ, prevYaw, lastPose
+  let animation, lastPose
   function recordKey() {
     return [
       settingsKey,
-      '041',
+      '042',
       trial.mode,
       weather(),
       +prefs.auto,
@@ -78,9 +80,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     }
     trial = newTrial(mode)
     acc = rack = heading = look = 0
-    prevYaw = 0
-    prevX = trial.car.x
-    prevZ = trial.car.z
+    animation = motion(trial.car)
     recorded = false
     lastPose = null
     paused(false)
@@ -116,12 +116,10 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
   function toggle(key) {
     prefs[key] = !prefs[key]
     save(settingsKey, prefs)
-    if (key !== 'roof') {
-      // Start fresh so that a result never mixes driver-assist settings.
-      reset()
-      paused(true)
-      el[key].focus()
-    }
+    // Start fresh so that a result never mixes driver-assist settings.
+    reset()
+    paused(true)
+    el[key].focus()
   }
   $('testDrive').onclick = enter
   el.resume.onclick = () => paused(false)
@@ -145,8 +143,16 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     }
     const s = trial.car
     if (code === 'KeyT') return nextMode(1)
+    if (code === 'KeyZ' && trial.mode === 'bumps') trial.slow = !trial.slow
     if (code === 'KeyV') shift(s, s.gear < 0 ? 1 : -1)
-    if (code === 'KeyC') toggle('roof')
+    if (code === 'KeyC') {
+      if (trial.mode === 'bumps' && !prefs.roof && !prefs.side) prefs.side = true
+      else {
+        prefs.side = false
+        prefs.roof = !prefs.roof
+      }
+      save(settingsKey, prefs)
+    }
     if (!prefs.auto && s.gear > 0) {
       if (code === 'KeyX') shift(s, s.gear - 1)
       if (code === 'KeyE') shift(s, s.gear + 1)
@@ -214,6 +220,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
       [4, 'KeyX'],
       [5, 'KeyE'],
       [12, 'KeyR'],
+      [13, 'KeyZ'],
     ])
       if (hit(i)) act(code)
     if (hit(14) || hit(15)) nextMode(hit(14) ? -1 : 1)
@@ -235,9 +242,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     while (acc >= STEP) {
       rack = steering(rack, turn, stick, s.u, prefs.direct)
       input.steer = rack
-      prevX = s.x
-      prevZ = s.z
-      prevYaw = s.yaw
+      animation.capture()
       stepTrial(trial, input)
       acc -= STEP
     }
@@ -249,36 +254,37 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     }
   }
   function present(dt, pad) {
-    const s = trial.car,
-      t = acc / STEP
-    const angle = prevYaw + (s.yaw - prevYaw) * t
-    const x = prevX + (s.x - prevX) * t + offset * Math.sin(angle)
-    const z = prevZ + (s.z - prevZ) * t + offset * Math.cos(angle)
+    const s = animation.sample(acc / STEP)
+    const angle = s.yaw
+    const x = s.x + offset * Math.sin(angle)
+    const z = s.z + offset * Math.cos(angle)
     const speed = Math.min(1, Math.abs(s.u) / 56)
     heading += (angle - heading) * (1 - Math.exp(-11 * dt))
     look += (-axis(pad?.axes[2]) * 2.75 - look) * (1 - Math.exp(-9 * dt))
-    const yaw = (prefs.roof ? angle : heading) + look
-    const d = prefs.roof ? 0 : 7.5 + 0.45 * speed
+    const side = trial.mode === 'bumps' && prefs.side
+    const yaw = (prefs.roof ? angle : heading) + look + (side ? 1.19 : 0)
+    const d = prefs.roof ? 0 : side ? 5.3 : 7.5 + 0.45 * speed
     draw(trial, usePad, prefs)
     const pose = [
       x,
       z,
       angle,
       yaw,
+      s.heave,
       s.roll,
       s.pitch,
       s.steer,
       s.brake > 0.02,
       prefs.roof,
-      ...s.wheels.map((w) => w.spin),
+      ...s.wheels.flatMap((w) => [w.spin, w.hub, w.road, w.steer]),
     ]
     if (lastPose && pose.every((v, i) => v === lastPose[i])) return false
     lastPose = pose
     garage.pose(s, x, z, angle)
-    const free = trial.mode === 'pad'
+    const free = onPad(trial.mode)
     camera.position.set(
       free ? x - d * Math.sin(yaw) : clamp(x - d * Math.sin(yaw), -8.28, 8.52),
-      prefs.roof ? 1.52 : 2.17,
+      prefs.roof ? 1.52 + s.heave : side ? 0.81 : 2.17 + s.heave * 0.28,
       free ? z - d * Math.cos(yaw) : clamp(z - d * Math.cos(yaw), -336.5, 155.5),
     )
     if (free) {
@@ -288,7 +294,13 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
         camera.position.z *= 96.8 / r
       }
     }
-    camera.lookAt(x + 7 * Math.sin(yaw), prefs.roof ? 1.03 : 0.19, z + 7 * Math.cos(yaw))
+    if (side) camera.lookAt(x, 0.52, z)
+    else
+      camera.lookAt(
+        x + 7 * Math.sin(yaw),
+        prefs.roof ? 1.03 + s.heave + 3 * s.pitch : 0.19,
+        z + 7 * Math.cos(yaw),
+      )
     camera.fov = (prefs.roof ? 62 : 53) + speed * 7
     camera.updateProjectionMatrix()
     light.moved()
@@ -305,7 +317,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
       const pad = controller()
       poll(pad)
       if (!trial) return false
-      if (pause.hidden) simulate(dt, pad)
+      if (pause.hidden) simulate(trial.slow ? dt * 0.25 : dt, pad)
       return present(pause.hidden ? dt : 0, pad)
     },
   }

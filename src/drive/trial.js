@@ -1,3 +1,4 @@
+import { roadHeight } from './profiles.js'
 import { createCar, tick, STEP } from './gt3.js'
 
 export const gates = Array.from({ length: 8 }, (_, i) => ({
@@ -9,18 +10,24 @@ export const finish = 82,
   rear = -337,
   end = 156
 export const padRadius = 98
-export const modes = ['pad', 'brake', 'slalom']
+export const onPad = (mode) => mode === 'pad' || mode === 'bumps'
+export const modes = ['pad', 'bumps', 'brake', 'slalom']
 export const offset = 0.275
 const target = 100 / 3.6
 export function newTrial(mode = 'brake') {
   const car = createCar()
   if (mode === 'pad') car.x = -50
+  else if (mode === 'bumps') car.z = -76
   else car.z = -308
   return {
     car,
     mode,
     time: 0,
     started: false,
+    slow: false,
+    maxTravel: 0,
+    airTime: 0,
+    peakLoad: mode === 'bumps' ? Math.max(...car.wheels.map((w) => w.load)) : 0,
     gate: 0,
     misses: 0,
     result: null,
@@ -37,13 +44,21 @@ export function stepTrial(t, input) {
     oldSpeed = Math.hypot(s.u, s.v),
     distance = s.distance
   if (input.gas > 0) t.started = true
-  tick(s, input)
-  if (t.mode !== 'pad' && t.started && t.result === null) t.time += STEP
+  const bumps = t.mode === 'bumps'
+  tick(s, input, bumps ? roadHeight : null)
+  if (bumps) {
+    if (s.wheels.some((w) => w.load === 0)) t.airTime += STEP
+    for (const w of s.wheels) {
+      t.maxTravel = Math.max(t.maxTravel, w.travel)
+      t.peakLoad = Math.max(t.peakLoad, w.load)
+    }
+  }
+  if (!onPad(t.mode) && t.started && t.result === null) t.time += STEP
   const sin = Math.sin(s.yaw),
     cos = Math.cos(s.yaw)
   const x = s.x + offset * sin,
     z = s.z + offset * cos
-  if (t.mode === 'pad') {
+  if (onPad(t.mode)) {
     // Project the centre onto the car axes. The opposite corner from
     // the pad centre reaches the circular wall first.
     const side = Math.abs(x * cos - z * sin) + 0.95

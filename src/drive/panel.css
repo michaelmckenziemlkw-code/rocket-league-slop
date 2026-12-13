@@ -359,3 +359,37 @@ body.driving #performance {
     transform-origin: top left;
   }
 }
+#forces span {
+  float: right;
+  margin: 2px 0 0 6px;
+  color: #8ce4d9;
+}
+#forces b.air {
+  color: #ff7745;
+}
+@media (min-width: 751px) and (max-width: 980px) {
+  #driving .test-tools button {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .telemetry {
+    padding: 10px 12px;
+  }
+}
+@media (max-width: 750px), (max-height: 520px) {
+  #driving .test-tools button {
+    height: 34px;
+    font-size: 12px;
+  }
+  #driving .test-tools {
+    gap: 4px;
+  }
+}
+@media (max-width: 590px) and (max-height: 480px) {
+  #driving .test-tools [data-trial] {
+    display: none;
+  }
+  #cue {
+    top: 32%;
+  }
+}

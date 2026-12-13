@@ -1,8 +1,9 @@
 import './panel.css'
 import { balance } from './balance.js'
 import { spec } from './gt3.js'
-import { modes } from './trial.js'
-const labels = { pad: 'Полигон', brake: '0 — 100 — 0', slalom: 'Слалом' }
+import { obstacles } from './profiles.js'
+import { modes, onPad } from './trial.js'
+const labels = { pad: 'Полигон', bumps: 'Подвеска', brake: '0 — 100 — 0', slalom: 'Слалом' }
 const tests = modes
   .map((mode) => `<button class="glass" data-trial="${mode}">${labels[mode]}</button>`)
   .join('')
@@ -28,8 +29,8 @@ export function instruments() {
  </div>
  <div id="cue"></div>
  <div class="telemetry glass">
-  <small>Нагрузка · кН</small>
-  <div id="forces">${['ПЛ', 'ПП', 'ЗЛ', 'ЗП'].map((w) => '<div>' + w + ' <b></b><i><em></em></i></div>').join('')}</div>
+  <small id="loadTitle">Нагрузка · кН</small>
+  <div id="forces">${['ПЛ', 'ПП', 'ЗЛ', 'ЗП'].map((w) => '<div>' + w + ' <b></b><span></span><i><em></em></i></div>').join('')}</div>
   <div id="acceleration"></div>
   <div id="balance"><span id="beta"></span><b id="slide"></b></div>
  </div>
@@ -53,6 +54,7 @@ export function instruments() {
     <button id="tc"></button>
     <button id="abs"></button>
     <button id="leave">В гараж</button>
+    <p id="slowHint">На полосе подвески нажми С или A для бокового вида. Z или ↓ на крестовине переключает замедление в четыре раза.</p>
     <p>Смена настроек сбрасывает попытку. Прогрессивный руль уменьшает выворот на скорости. Прямой сохраняет полный диапазон.</p>
     <p>WASD / стрелки · Пробел — ручник · V — реверс · X / E — передачи · C — камера · R — повтор</p>
     <p>RT / LT — педали · LS — руль · RS — обзор · X — ручник · Y — реверс · LB / RB — передачи · A — камера · ↑ — повтор · Menu — пауза</p>
@@ -61,12 +63,16 @@ export function instruments() {
   document.body.append(root)
   const el = Object.fromEntries([...root.querySelectorAll('[id]')].map((e) => [e.id, e]))
   const loads = root.querySelectorAll('#forces b'),
-    bars = root.querySelectorAll('#forces em')
+    bars = root.querySelectorAll('#forces em'),
+    travel = root.querySelectorAll('#forces span')
   const pause = root.querySelector('.pause')
   function configure(t, weather, prefs, best) {
     const braking = t.mode === 'brake'
     el.surface.textContent = { day: 'Сухо', sunset: 'Влажно', rain: 'Дождь' }[weather]
     el.stageName.textContent = labels[t.mode]
+    el.slowHint.hidden = t.mode !== 'bumps'
+    el.loadTitle.textContent = t.mode === 'bumps' ? 'Нагрузка · кН / ход · мм' : 'Нагрузка · кН'
+    for (const node of travel) node.hidden = t.mode !== 'bumps'
     for (const button of root.querySelectorAll('[data-trial]'))
       button.hidden = button.dataset.trial === t.mode
     el.direct.textContent = prefs.direct ? 'Руль · Прямой' : 'Руль · Прогрессивный'
@@ -97,12 +103,29 @@ export function instruments() {
     text(el.slide, state)
     s.wheels.forEach((w, i) => {
       text(loads[i], number(w.load / 1000, 1))
+      if (t.mode === 'bumps') {
+        const mm = Math.round(w.travel * 1000)
+        text(travel[i], (mm > 0 ? '+' : '') + mm)
+        loads[i].classList.toggle('air', w.load === 0)
+      } else loads[i].classList.remove('air')
       progress(bars[i], w.usage)
       bars[i].style.background = w.demand > 1 ? '#ff7340' : '#88ebdd'
     })
     let cue = ''
-    const onPad = t.mode === 'pad'
-    if (onPad) {
+    if (t.mode === 'bumps') text(el.stageName, labels.bumps + (t.slow ? '  ×0,25' : ''))
+    if (t.mode === 'bumps') {
+      text(
+        el.reading,
+        'Пик ' + number(t.peakLoad / 1000, 2) + ' кН · ' + Math.round(t.maxTravel * 1000) + ' мм',
+      )
+      text(el.best, 'Отрыв колёс · ' + Math.round(t.airTime * 1000) + ' мс')
+      if (!t.started) cue = 'Держи 40–60 км/ч'
+      else if (Math.abs(s.x) < 3 && s.u > 0 && Math.cos(s.yaw) > 0.8) {
+        const next = obstacles.find((b) => s.z <= b.z + b.length / 2 + 1)
+        if (next) cue = next.label + ' · ' + Math.round(next.height * 1000) + ' мм'
+        else cue = (pad ? 'LT' : 'S') + ' · Тормози'
+      }
+    } else if (t.mode === 'pad') {
       const radius = Math.hypot(s.x, s.z)
       text(el.reading, 'От центра ' + number(radius, 1) + ' м')
       text(el.best, 'Боковая нагрузка ' + number(Math.abs(s.ay) / 9.81) + ' g')
@@ -126,11 +149,14 @@ export function instruments() {
     if (t.impact)
       cue =
         (done ? number(t.result) + ' с' : 'Касание барьера') + ' · ' + (pad ? '↑' : 'R') + ' Повтор'
-    else if (!onPad && !done && s.z > 80 && s.u > 0) cue = 'Конец прямой · Тормози'
+    else if (!onPad(t.mode) && !done && s.z > 80 && s.u > 0) cue = 'Конец прямой · Тормози'
     text(el.cue, cue)
     text(
       el.driveHints,
-      pad ? 'A  Камера\n↑  Повтор\nMenu  Пауза' : 'WASD  Пилотаж\nC  Камера\nR  Повтор',
+      (pad ? 'A  Камера\n↑  Повтор\nMenu  Пауза' : 'WASD  Пилотаж\nC  Камера\nR  Повтор') +
+        (t.mode === 'bumps'
+          ? '\n' + (pad ? '↓' : 'Z') + (t.slow ? '  Обычная скорость' : '  Замедлить ×4')
+          : ''),
     )
   }
   return { root, el, pause, configure, update }

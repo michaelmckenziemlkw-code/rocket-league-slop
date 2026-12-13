@@ -123,7 +123,17 @@ test('997 preserves triangles, steers calipers with hubs and rotates tyres indep
       assert.ok(Math.abs(point.x) < 0.2 && Math.hypot(point.y, point.z) < 0.36)
     }
   }
+  s.heave = 0.012
+  s.wheels[0].hub = 0.036
+  s.wheels[0].road = 0.05
+  const restY = scene.position.y
+  pose(s)
+  assert.ok(Math.abs(scene.position.y - restY - 0.012) < 1e-7)
+  assert.equal(hubs[0].position.y, 0.356 + 0.036)
+  assert.equal(hubs[1].position.y, 0.356)
   pose()
+  assert.equal(hubs[0].position.y, 0.356)
+  assert.equal(scene.position.y, restY)
   assert.ok(matrix.equals(new T.Matrix4()))
   assert.equal(hubs[0].children[0].rotation.x, 0)
 })
