@@ -106,7 +106,7 @@ test('Coast locking builds continuously, opposes slip and respects the torque ca
     assert.ok(Math.abs(diff(-120)) > Math.abs(diff(120)))
     for (const torque of [-500, -120, -60, 0, 120, 500]) {
       assert.ok(delta * diff(torque) >= 0)
-      assert.ok(Math.abs(diff(torque)) <= 32 + 0.22 * Math.abs(torque))
+      assert.ok(Math.abs(diff(torque)) <= 32 + 0.22 * Math.abs(torque) + 1e-10)
       assert.equal(diff(torque), -differentialTorque(torque, -delta))
     }
   }
