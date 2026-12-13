@@ -1,3 +1,4 @@
+import { lensUV, tailLights } from './tailLights.js'
 import * as T from 'three'
 import { chassis } from './drive/chassis.js'
 import { aero } from './aero.js'
@@ -153,9 +154,16 @@ const surfaces = {
 }
 function finishModel(model, id) {
   model.updateMatrixWorld(true)
+  const lamps = id === 'gt3' && tailLights()
   model.traverse((o) => {
     if (!o.isMesh) return
     const name = o.material.name
+    if (lamps && (name === 'Tail' || name === 'RedLamp')) {
+      lensUV(o)
+      o.material = lamps
+      o.castShadow = o.receiveShadow = true
+      return
+    }
     const [color, roughness, metalness, emissive = 0, emissiveIntensity = 0] = surfaces[name]
     const body = name === 'Paint_1' || name === 'Tint' || name === 'RearGlass'
     const Material = body || name === 'Carbon' ? T.MeshPhysicalMaterial : T.MeshStandardMaterial

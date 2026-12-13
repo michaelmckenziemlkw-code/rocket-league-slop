@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { runningIntensity } from '../tailLights.js'
 import { offset } from './trial.js'
 
 // The GLB is batched by finish. Share packed attributes, subdivide only the
@@ -21,10 +22,10 @@ export function chassis(body, axles, root, uniforms) {
     if (o.isMesh) meshes.push(o)
   })
   const point = new T.Vector3(),
-    lamps = []
+    lamps = new Set()
   for (const o of meshes) {
     const role = o.material.name
-    if (role === 'RedLamp') lamps.push(o.material)
+    if (role === 'RedLamp') lamps.add(o.material)
     if (!['Metal', 'Rubber', 'Rotor', 'Graphite', 'Chrome', 'Yellow'].includes(role)) continue
     const g = o.geometry,
       idx = g.index.array
@@ -86,7 +87,7 @@ export function chassis(body, axles, root, uniforms) {
           .multiply(rubber.rest)
       }
     })
-    for (const lamp of lamps) lamp.emissiveIntensity = !car ? 4 : car.brake > 0.02 ? 9 : 0.6
+    for (const lamp of lamps) lamp.emissiveIntensity = car?.brake > 0.02 ? 5.2 : runningIntensity
   }
   return { holder, pose }
 }

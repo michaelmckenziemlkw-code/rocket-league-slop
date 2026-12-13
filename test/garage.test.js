@@ -137,3 +137,27 @@ test('997 preserves triangles, steers calipers with hubs and rotates tyres indep
   assert.ok(matrix.equals(new T.Matrix4()))
   assert.equal(hubs[0].children[0].rotation.x, 0)
 })
+
+test('997 lamps mirror across the body and reset to position lights after braking', async () => {
+  const { lensUV, runningIntensity } = await import('../src/tailLights.js')
+  const { chassis } = await import('../src/drive/chassis.js')
+  const mesh = new T.Mesh(new T.BufferGeometry(), new T.MeshStandardMaterial({ name: 'RedLamp' }))
+  mesh.geometry.setAttribute(
+    'position',
+    new T.Float32BufferAttribute([-0.6, 0.7, -2, 0.6, 0.7, -2], 3),
+  )
+  lensUV(mesh)
+  const uv = mesh.geometry.attributes.uv
+  assert.equal(uv.getX(0), uv.getX(1))
+  assert.equal(uv.getY(0), uv.getY(1))
+  const { pose } = chassis(
+    new T.Group().add(mesh),
+    cars.find((c) => c.id === 'gt3').axles,
+    new T.Group(),
+    { uVehicleFrame: { value: new T.Matrix4() } },
+  )
+  pose({ brake: 1, wheels: Array.from({ length: 4 }, () => ({ steer: 0, spin: 0 })) })
+  assert.ok(mesh.material.emissiveIntensity > runningIntensity * 4)
+  pose()
+  assert.equal(mesh.material.emissiveIntensity, runningIntensity)
+})

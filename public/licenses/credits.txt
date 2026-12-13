@@ -40,3 +40,5 @@ Genesis 0.3.1 adds per-vertex light visibility to formula.glb, gt3.glb and
 mazda.glb and new runtime shading for the four vehicles.
 Genesis 0.4.0 separates wheel assemblies on the Porsche at runtime for steering,
 wheel rotation and sprung body motion. The source GLB is unchanged from 0.3.1.
+Genesis 0.4.4 adds original procedurally drawn rear lamp optics on the
+existing Porsche meshes at runtime. No external textures or GLB changes.
