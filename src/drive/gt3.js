@@ -4,6 +4,7 @@ export const STEP = 1 / 240
 export const spec = {
   mass: 1360 + 75,
   wheelbase: 2.397,
+  lock: 0.565,
   frontShare: 0.39,
   height: 0.475,
   yawInertia: 1990,
@@ -63,9 +64,11 @@ export function createCar() {
         steer: 0,
         slip: 0,
         angle: 0,
+        peakAngle: 0.14,
         fx: 0,
         fy: 0,
         usage: 0,
+        demand: 0,
         pressure: 1,
       })
     }
@@ -109,20 +112,36 @@ export function traction(load, front, wet) {
   return compound * (1 - 0.327 * wet) * load * clip(1 - 0.095 * (load / 3700 - 1), 0.8, 1.12)
 }
 
+// Cornering stiffness grows more slowly than vertical load. The wider
+// rear tyres have their own reference load and small-slip stiffness.
+function peakAngle(w, capacity, wet) {
+  const nominal = (weight * (w.front ? frontShare : 1 - frontShare)) / 2
+  const ratio = w.load / nominal
+  const slope = (w.front ? 18.5 : 21) * (1 - 0.18 * wet)
+  const cornering = (slope * w.load * (1 + 0.21)) / (1 + 0.21 * ratio * ratio)
+  return clip((shape * stiffness * capacity) / max(1, cornering), 0.08, 0.32)
+}
+
 // Solve the contact impulse and wheel speed together. Explicit slip diverges
 // at parking speed. The brake opposes rotation and can hold a locked wheel.
 function contact(w, forward, across, torque, braking, wet) {
   const r = w.radius
   const speed = hypot(forward, 2.1)
   const alpha = atan2(-across, speed)
-  const relax = 1 - Math.exp((-max(4, speed) * STEP) / (w.front ? 0.235 : 0.275))
+  const length = (w.front ? 0.32 : 0.36) * clip(w.load / 3800, 0.65, 1.35)
+  const relax = 1 - Math.exp((-max(4, speed) * STEP) / length)
   w.angle += relax * (alpha - w.angle)
-  const lateral = w.angle / (w.front ? 0.138 : 0.122)
   const capacity = traction(w.load, w.front, wet)
+  w.peakAngle = peakAngle(w, capacity, wet)
+  // At gross slip the contact patch slides along its velocity relative
+  // to the pavement. With all wheels locked the steering angle should
+  // not create a significant change of direction.
+  const peak = 0.108 - 0.023 * wet
+  const sliding = clip((abs(w.slip) - 0.18) / 0.62, 0, 1)
+  const lateral = ((1 - sliding) * w.angle) / w.peakAngle - (sliding * across) / (speed * peak)
   const delta = STEP / w.inertia
   const free = w.omega + delta * torque
   const stop = braking * delta
-  const peak = 0.108 - 0.023 * wet
   let low = -capacity,
     high = capacity
   // The root is bracketed by the friction limits, even when torque saturates.
@@ -144,6 +163,7 @@ function contact(w, forward, across, torque, braking, wet) {
   w.omega = spin - clip(spin, -stop, stop)
   w.slip = (r * w.omega - forward) / speed
   w.fy = capacity * response(w.slip / peak, lateral) * lateral
+  w.demand = hypot(w.angle / w.peakAngle, w.slip / peak)
   w.usage = capacity > 0 ? min(1, hypot(w.fx, w.fy) / capacity) : 0
   w.spin = (w.spin + w.omega * STEP) % (2 * Math.PI)
 }
@@ -157,6 +177,14 @@ export function shift(s, gear) {
   s.gear = gear
   s.shiftTime = 0.21
 }
+// Estimate drive torque left after taking the cornering demand out of
+// the friction circle. Using actual Fy alone would free up more torque
+// whenever a spinning tyre loses its side force.
+function driveReserve(w, wet) {
+  const y = min(1, abs(w.angle) / w.peakAngle)
+  const demand = y * response(0, y)
+  return traction(w.load, false, wet) * Math.sqrt(1 - 0.97 * demand * demand)
+}
 function drive(s, tc, auto, wet) {
   const left = s.wheels[2],
     right = s.wheels[3]
@@ -164,8 +192,7 @@ function drive(s, tc, auto, wet) {
   const excess = max(left.slip * sign(s.gear), right.slip * sign(s.gear))
   // Estimate the available torque from the current rear loads and correct
   // with measured slip. Feedback alone hunts while the clutch is taking up.
-  const available =
-    (traction(left.load, false, wet) + traction(right.load, false, wet)) * left.radius
+  const available = (driveReserve(left, wet) + driveReserve(right, wet)) * left.radius
   const requested = s.gas * engineTorque(s.rpm) * abs(gearRatio(s.gear)) * efficiency
   const rotatingMass =
     (2 * left.inertia + inertia * gearRatio(s.gear) ** 2) / (left.radius ** 2 * mass)
@@ -226,14 +253,15 @@ export function tick(s, input) {
   } = input
   s.gas = approach(s.gas, clip(gas, 0, 1), gas > s.gas ? 6 : 14)
   s.brake = approach(s.brake, clip(brake, 0, 1), brake > s.brake ? 8 : 13)
-  s.steer = approach(s.steer, clip(steer, -1, 1) * 0.565, 2.65)
+  s.steer = approach(s.steer, clip(steer, -1, 1) * spec.lock, 2.65)
   const q = 0.5 * 1.225 * s.u * s.u
   suspension(s, q)
   const axleTorque = drive(s, tc, auto, wet)
   // Viscous limited slip differential. The equal and opposite torques
   // resist wheel speed differences without adding drive to the axle.
-  const lock = abs(axleTorque) * 0.19 + 42
-  const diff = clip((s.wheels[2].omega - s.wheels[3].omega) * 14, -lock, lock)
+  const coast = axleTorque * sign(s.gear) < 0
+  const lock = abs(axleTorque) * (coast ? 0.22 : 0.14) + 32
+  const diff = clip((s.wheels[2].omega - s.wheels[3].omega) * (coast ? 42 : 16), -lock, lock)
   let fx = 0,
     fz = 0,
     moment = 0
@@ -267,7 +295,10 @@ export function tick(s, input) {
       z = w.fx * c - w.fy * d
     fx += x
     fz += z
-    moment += x * w.z - z * w.x
+    // Self-aligning moment from the offset of lateral force behind
+    // the wheel centre. Pneumatic trail decays near saturation.
+    const trail = 0.04 * clip(1 - w.demand, 0, 1)
+    moment += x * w.z - z * w.x - trail * w.fy
   }
   // Drag is applied near the mass centre. Rolling resistance tends to zero
   // continuously so that coasting to a stop never kicks the car into reverse.
@@ -282,7 +313,7 @@ export function tick(s, input) {
   s.v = v * cos(turn) - u * sin(turn)
   if (s.gas === 0 && abs(s.u) < 0.025 && abs(s.v) < 0.02 && abs(s.rate) < 0.018) {
     s.u = s.v = s.rate = 0
-    for (const w of s.wheels) w.omega = w.slip = w.angle = 0
+    for (const w of s.wheels) w.omega = w.slip = w.angle = w.demand = w.usage = 0
   }
   s.yaw += turn
   s.x += (s.u * sin(s.yaw) + s.v * cos(s.yaw)) * STEP

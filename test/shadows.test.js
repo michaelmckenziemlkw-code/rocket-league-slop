@@ -98,3 +98,24 @@ test('projected chain link pattern follows panel dimensions and visible texture 
   assert.deepEqual(u.fenceBounds.value.toArray().slice(0, 2), [-342, 162])
   assert.deepEqual(u.fenceSides.value.toArray(), [-8.95, 9.45])
 })
+
+test('Wide sun shadow reaches the whole skidpad and returns to the pit straight', () => {
+  const { scene, shadows } = setup()
+  for (const preset of Object.values(presets)) {
+    const dir = new T.Vector3(...preset.direction).normalize()
+    shadows.select(dir, true)
+    refresh(scene, shadows.sun)
+    for (let i = 0; i < 64; i++) {
+      const a = (i * Math.PI) / 32
+      const uv = coords(shadows.sun, 102 * Math.sin(a), 12, 102 * Math.cos(a))
+      assert.ok(uv.toArray().every((v) => v > 0 && v < 1))
+    }
+    shadows.select(dir)
+    refresh(scene, shadows.sun)
+    assert.ok(
+      coords(shadows.sun, 0, 0, -308)
+        .toArray()
+        .every((v) => v > 0 && v < 1),
+    )
+  }
+})

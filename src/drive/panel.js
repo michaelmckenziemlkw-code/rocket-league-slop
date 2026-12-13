@@ -1,4 +1,11 @@
 import './panel.css'
+import { balance } from './balance.js'
+import { spec } from './gt3.js'
+import { modes } from './trial.js'
+const labels = { pad: 'Полигон', brake: '0 — 100 — 0', slalom: 'Слалом' }
+const tests = modes
+  .map((mode) => `<button class="glass" data-trial="${mode}">${labels[mode]}</button>`)
+  .join('')
 const number = (n, k = 2) => n.toFixed(k).replace('.', ',')
 const progress = (node, n) => (node.style.transform = 'scaleX(' + n + ')')
 const text = (node, value) => {
@@ -16,7 +23,7 @@ export function instruments() {
    <div id="best"></div>
  </div>
  <div class="test-tools">
-  <button class="glass" id="switchTest"></button>
+  ${tests}
   <button class="glass" id="driveMenu">Q · Меню</button>
  </div>
  <div id="cue"></div>
@@ -24,6 +31,7 @@ export function instruments() {
   <small>Нагрузка · кН</small>
   <div id="forces">${['ПЛ', 'ПП', 'ЗЛ', 'ЗП'].map((w) => '<div>' + w + ' <b></b><i><em></em></i></div>').join('')}</div>
   <div id="acceleration"></div>
+  <div id="balance"><span id="beta"></span><b id="slide"></b></div>
  </div>
  <div class="cluster glass">
    <div class="tacho"><em id="revbar"></em></div>
@@ -39,12 +47,13 @@ export function instruments() {
     <h2>Пауза</h2>
     <button class="accent" id="resume">Продолжить</button>
     <button id="restart">Начать заново</button>
-    <button id="other"></button>
+    ${tests}
+    <button id="direct"></button>
     <button id="auto"></button>
     <button id="tc"></button>
     <button id="abs"></button>
     <button id="leave">В гараж</button>
-    <p>Смена коробки, TC или ABS сбрасывает попытку.</p>
+    <p>Смена настроек сбрасывает попытку. Прогрессивный руль уменьшает выворот на скорости. Прямой сохраняет полный диапазон.</p>
     <p>WASD / стрелки · Пробел — ручник · V — реверс · X / E — передачи · C — камера · R — повтор</p>
     <p>RT / LT — педали · LS — руль · RS — обзор · X — ручник · Y — реверс · LB / RB — передачи · A — камера · ↑ — повтор · Menu — пауза</p>
    </div>
@@ -57,8 +66,10 @@ export function instruments() {
   function configure(t, weather, prefs, best) {
     const braking = t.mode === 'brake'
     el.surface.textContent = { day: 'Сухо', sunset: 'Влажно', rain: 'Дождь' }[weather]
-    el.stageName.textContent = braking ? '0 — 100 — 0' : 'Слалом'
-    el.switchTest.textContent = el.other.textContent = braking ? 'Слалом' : '0 — 100 — 0'
+    el.stageName.textContent = labels[t.mode]
+    for (const button of root.querySelectorAll('[data-trial]'))
+      button.hidden = button.dataset.trial === t.mode
+    el.direct.textContent = prefs.direct ? 'Руль · Прямой' : 'Руль · Прогрессивный'
     el.auto.textContent = prefs.auto ? 'Коробка · Автомат' : 'Коробка · Ручная'
     el.tc.textContent = 'TC · ' + (prefs.tc ? 'Вкл' : 'Выкл')
     el.abs.textContent = 'ABS · ' + (prefs.abs ? 'Вкл' : 'Выкл')
@@ -77,18 +88,26 @@ export function instruments() {
     el.revbar.style.background = s.rpm > 7900 ? '#ff3a22' : '#fcfcfc'
     progress(el.throttle, s.gas)
     progress(el.braking, s.brake)
-    el.steering.style.left = 50 - (49 * s.steer) / 0.565 + '%'
+    el.steering.style.left = 50 - (49 * s.steer) / spec.lock + '%'
     el.traction.className = !prefs.tc ? 'off' : s.tc > 0.01 ? 'active' : ''
     el.antiLock.className = !prefs.abs ? 'off' : s.abs ? 'active' : ''
     text(el.acceleration, 'X ' + number(s.ay / 9.81, 1) + ' g   Y ' + number(s.ax / 9.81, 1) + ' g')
+    const { beta, state } = balance(s)
+    text(el.beta, 'β ' + number(beta, 1) + '°')
+    text(el.slide, state)
     s.wheels.forEach((w, i) => {
       text(loads[i], number(w.load / 1000, 1))
       progress(bars[i], w.usage)
-      bars[i].style.background =
-        Math.abs(w.slip) > 0.15 || Math.abs(w.angle) > 0.16 ? '#ff7340' : '#88ebdd'
+      bars[i].style.background = w.demand > 1 ? '#ff7340' : '#88ebdd'
     })
     let cue = ''
-    if (braking) {
+    const onPad = t.mode === 'pad'
+    if (onPad) {
+      const radius = Math.hypot(s.x, s.z)
+      text(el.reading, 'От центра ' + number(radius, 1) + ' м')
+      text(el.best, 'Боковая нагрузка ' + number(Math.abs(s.ay) / 9.81) + ' g')
+      if (!t.started) cue = 'Держи жёлтый круг · 50 м'
+    } else if (braking) {
       const meters = t.brakingAt === null ? '—' : number(s.distance - t.brakingAt)
       text(el.reading, number(t.acceleration ?? t.time) + ' с  /  ' + meters + ' м')
       if (!t.started) cue = pad ? 'RT · Разгон до 100' : 'W · Разгон до 100'
@@ -107,7 +126,7 @@ export function instruments() {
     if (t.impact)
       cue =
         (done ? number(t.result) + ' с' : 'Касание барьера') + ' · ' + (pad ? '↑' : 'R') + ' Повтор'
-    else if (!done && s.z > 80 && s.u > 0) cue = 'Конец прямой · Тормози'
+    else if (!onPad && !done && s.z > 80 && s.u > 0) cue = 'Конец прямой · Тормози'
     text(el.cue, cue)
     text(
       el.driveHints,

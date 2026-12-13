@@ -149,7 +149,7 @@ export function lighting(scene, art, renderer, car, road, forest) {
       minFilter: T.LinearMipMapLinearFilter,
     })
     const probe = new T.CubeCamera(0.1, 1400, cube)
-    probe.position.y = 1.02
+    probe.position.set(road.uniforms.uPad.value ? -50 : 0, 1.02, 0)
     car.visible = false
     road.uniforms.uProbe.value = true
     try {
@@ -178,7 +178,7 @@ export function lighting(scene, art, renderer, car, road, forest) {
     params.haze.value.set(w.fog)
     params.rain.value = road.uniforms.uRain.value = +(key === 'rain')
     road.uniforms.uDamp.value = w.wet
-    shadows.select(dir)
+    shadows.select(dir, road.uniforms.uPad.value)
     sun.color.set(w.color)
     sun.intensity = w.intensity
     bounce.color.set(key === 'day' ? 0x92beff : 0xc5deff)

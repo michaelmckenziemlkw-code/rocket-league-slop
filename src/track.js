@@ -2,6 +2,7 @@ import * as T from 'three'
 import { paint, surface } from './objects.js'
 import { meshUniforms } from './fence.js'
 import fenceShader from './fence.glsl?raw'
+import rings from './drive/rings.glsl?raw'
 import pavement from './pavement.glsl?raw'
 import finish from './water.glsl?raw'
 
@@ -42,6 +43,7 @@ export function buildTrack(scene, art, net) {
     uMirror: { value: null },
     uProject: { value: new T.Matrix4() },
     uTime: { value: 0 },
+    uPad: { value: false },
     uProbe: { value: false },
     uDamp: { value: 0.7 },
     uRain: { value: 0 },
@@ -68,7 +70,7 @@ export function buildTrack(scene, art, net) {
       uniform vec4 uAxles;
       uniform vec2 uFloor;
       ${shader.fragmentShader}`
-      .replace('#include <color_fragment>', pavement)
+      .replace('#include <color_fragment>', pavement.replace('// RING_MARKS', rings))
       .replace(
         '#include <normal_fragment_maps>',
         '#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,water*.93));',
@@ -81,6 +83,10 @@ export function buildTrack(scene, art, net) {
   for (let i = 0; i < uv.count; i++) {
     uv.setXY(i, (uv.getX(i) * 44) / 3.6, (uv.getY(i) * 650) / 3.6)
   }
+  const circle = new T.CircleGeometry(101, 192).rotateX(-Math.PI / 2)
+  const circleUV = circle.attributes.uv
+  for (let i = 0; i < circleUV.count; i++)
+    circleUV.setXY(i, (circleUV.getX(i) * 202) / 3.6, (circleUV.getY(i) * 202) / 3.6)
   const track = new T.Mesh(geo, mat)
   track.position.set(-6, 0, -80)
   track.receiveShadow = true
@@ -111,5 +117,14 @@ export function buildTrack(scene, art, net) {
     renderer.setRenderTarget(previous)
     track.visible = true
   }
-  return { uniforms, rt, reflect }
+  return {
+    uniforms,
+    rt,
+    reflect,
+    pad(enabled) {
+      uniforms.uPad.value = enabled
+      track.geometry = enabled ? circle : geo
+      track.position.set(enabled ? 0 : -6, 0, enabled ? 0 : -80)
+    },
+  }
 }

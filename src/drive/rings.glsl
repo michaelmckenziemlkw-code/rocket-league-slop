@@ -1,0 +1,23 @@
+// Alternate paint, timing ticks and overlapping tyre lines on the pad.
+float radius=length(p);
+float arc=dot(p,vec2(.73,.41));
+float ring=clamp(floor(radius/25.+.5),1.,3.)*25.;
+float band=abs(radius-ring);
+float aa=max(fwidth(radius),.006);
+float grip=clamp(.65+(micro-.25)*2.3,.22,.98);
+float offLine=radius-ring+.18*sin(arc*.6)+.4*sin(arc*.17);
+float tread=abs(abs(offLine)-.79);
+float abrasion=(1.-smoothstep(.06,.38+aa,tread))*.36+(1.-smoothstep(.3,2.45,band))*.26;
+rubber=clamp(abrasion*1.72,0.,1.);
+diffuseColor.rgb*=1.-abrasion*grip;
+float edgeMark=1.-smoothstep(.085,.085+aa,abs(band-2.5));
+float middle=1.-smoothstep(.09,.09+aa,band);
+float rim=1.-smoothstep(.11,.11+aa,abs(radius-92.));
+float sector=atan(p.y,p.x+.00001)*ring*.4;
+float tickMark=(1.-smoothstep(.065,.065+aa,abs(sin(sector))))*(1.-smoothstep(2.6,3.35,band));
+vec3 ink=ring==50.?vec3(1.,.52,.012):vec3(.8);
+diffuseColor.rgb=mix(diffuseColor.rgb,ink,grip*max(middle,edgeMark*.74));
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.9),grip*max(tickMark,rim));
+float centre=1.-smoothstep(5.,5.+aa,radius);
+float apron=smoothstep(92.2,92.2+aa,radius);
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.024,.18,.15),grip*max(centre,apron));

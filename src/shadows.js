@@ -157,12 +157,14 @@ export function circuitShadows(scene, renderer) {
     detail.position.copy(direction).multiplyScalar(100).add(center)
     renderer.shadowMap.needsUpdate = close.needsUpdate = true
   }
-  function select(dir) {
+  function select(dir, pad = false) {
     direction.copy(dir)
     right.crossVectors(detail.shadow.camera.up, dir).normalize()
     up.crossVectors(dir, right)
     const length = 650 * Math.hypot(dir.x, dir.y) + 82 * Math.abs(dir.z) + 12
-    fit(wide, 96, length, 860)
+    if (pad) sun.target.position.set(0, 6, 0)
+    else sun.target.position.set(-5, 7, -80)
+    fit(wide, pad ? 264 : 96, pad ? 264 : length, 860)
     sun.position.copy(dir).multiplyScalar(430).add(sun.target.position)
     cell.setScalar(Infinity)
     follow(center.setScalar(0))

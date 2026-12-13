@@ -59,3 +59,18 @@ test('Side impact on a rotated car invalidates the run and holds the pose', () =
   assert.deepEqual(t, before)
   assert.equal(t.result, null)
 })
+test('Free pad has clearance for a 75 m circle, a circular wall and no timed result', () => {
+  const t = newTrial('pad')
+  assert.equal(t.car.x, -50)
+  for (let i = 0; i < 360; i++) {
+    const yaw = (i * Math.PI) / 180
+    Object.assign(t.car, { x: -75 * Math.cos(yaw), z: 75 * Math.sin(yaw), yaw })
+    stepTrial(t, {})
+    assert.equal(t.impact, false)
+  }
+  Object.assign(t.car, { x: 0, z: 95.6, yaw: 0 })
+  stepTrial(t, { gas: 1 })
+  assert.ok(t.impact)
+  assert.equal(t.time, 0)
+  assert.equal(t.result, null)
+})

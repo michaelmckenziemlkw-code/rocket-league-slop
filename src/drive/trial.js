@@ -8,11 +8,14 @@ export const finish = 82,
   halfGate = 2.4,
   rear = -337,
   end = 156
+export const padRadius = 98
+export const modes = ['pad', 'brake', 'slalom']
 export const offset = 0.275
 const target = 100 / 3.6
 export function newTrial(mode = 'brake') {
   const car = createCar()
-  car.z = -308
+  if (mode === 'pad') car.x = -50
+  else car.z = -308
   return {
     car,
     mode,
@@ -35,11 +38,19 @@ export function stepTrial(t, input) {
     distance = s.distance
   if (input.gas > 0) t.started = true
   tick(s, input)
-  if (t.started && t.result === null) t.time += STEP
+  if (t.mode !== 'pad' && t.started && t.result === null) t.time += STEP
   const sin = Math.sin(s.yaw),
     cos = Math.cos(s.yaw)
   const x = s.x + offset * sin,
     z = s.z + offset * cos
+  if (t.mode === 'pad') {
+    // Project the centre onto the car axes. The opposite corner from
+    // the pad centre reaches the circular wall first.
+    const side = Math.abs(x * cos - z * sin) + 0.95
+    const along = Math.abs(x * sin + z * cos) + 2.26
+    t.impact = Math.hypot(side, along) >= padRadius
+    return
+  }
   const dx = 0.95 * Math.abs(cos) + 2.26 * Math.abs(sin),
     dz = 0.95 * Math.abs(sin) + 2.26 * Math.abs(cos)
   if (x - dx <= -8.69 || x + dx >= 9 || z - dz <= rear || z + dz >= end) {

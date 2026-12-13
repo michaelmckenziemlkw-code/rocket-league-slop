@@ -1,6 +1,7 @@
 // A wire is narrower than a distant depth texel. Intersect the light ray with
 // each fence and filter the same cutout pattern used on the visible panels.
 #define TRACK_FENCE
+uniform bool uPad;
 uniform sampler2D fenceMask;
 uniform vec2 fenceSides, fenceRepeat;
 uniform vec4 fenceBounds;
@@ -15,7 +16,7 @@ float panelTransmission(vec3 origin, vec3 sun, float plane, float side) {
   return inside ? 1.-wire*fenceOpacity : 1.;
 }
 float meshTransmission(vec3 origin, vec3 sun) {
-  if(abs(sun.x)<.001) return 1.;
+  if(uPad || abs(sun.x)<.001) return 1.;
   return panelTransmission(origin,sun,fenceSides.x,-1.)*
     panelTransmission(origin,sun,fenceSides.y,1.);
 }

@@ -1,4 +1,5 @@
 import './style.css'
+import { skidpad } from './drive/skidpad.js'
 import { course } from './drive/course.js'
 import { session } from './drive/session.js'
 import { readGraphics, mirrorScales, shadowSizes, performancePanel } from './graphics.js'
@@ -50,11 +51,24 @@ async function main() {
   const art = await fetchArt((v) => progress(v * 0.62))
   progress(0.65, 'Сборка стартовой прямой')
   await nextFrame()
-  const net = buildCircuit(scene, art)
+  const circuit = new T.Group()
+  scene.add(circuit)
+  const site = skidpad(scene, art)
+  const net = buildCircuit(circuit, art)
   const road = buildTrack(scene, art, net)
   const garage = buildGarage(art.vehicles, scene, road.uniforms)
   const forest = buildForest(scene, art)
-  const markers = course(scene)
+  const straightMarkers = course(scene)
+  function markers(mode) {
+    const pad = mode === 'pad'
+    straightMarkers(pad ? null : mode)
+    if (site.visible === pad) return
+    circuit.visible = !pad
+    site.visible = pad
+    forest.pad(pad)
+    road.pad(pad)
+    pending ??= weather
+  }
   const light = lighting(scene, art, renderer, garage.root, road, forest)
   const rain = drizzle(scene)
   const post = film(renderer)

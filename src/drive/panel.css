@@ -265,7 +265,7 @@ body.driving :is(#hud, #show) {
   }
 }
 @media (max-width: 460px) {
-  #switchTest {
+  .test-tools [data-trial] {
     display: none;
   }
   .test-tools button {
@@ -314,5 +314,48 @@ body.driving #performance {
 @media (max-width: 600px) and (max-height: 480px) {
   #cue {
     top: 26%;
+  }
+}
+
+#balance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font:
+    500 12px 'IBM Plex Mono',
+    monospace;
+  margin-top: 8px;
+  gap: 8px;
+  border-top: 1px solid #ffffff24;
+  padding-top: 7px;
+}
+#slide {
+  font:
+    800 12px 'Manrope Variable',
+    sans-serif;
+  color: #ffa276;
+}
+#driving .pause [data-trial] {
+  background: #ffffff0b;
+  border: none;
+  backdrop-filter: none;
+}
+#driving .pause {
+  font-family: 'Manrope Variable', sans-serif;
+}
+#driving .pause button {
+  height: clamp(34px, 4.6vh, 46px);
+}
+@media (max-height: 660px) {
+  #driving .pause h2 {
+    font-size: 26px;
+  }
+}
+@media (min-width: 751px) and (max-height: 720px) {
+  body.driving #performance {
+    top: var(--bottom);
+    left: calc(var(--edge) + 240px);
+    transform: scale(0.75);
+    transform-origin: top left;
   }
 }

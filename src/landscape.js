@@ -65,9 +65,21 @@ function axis(flat) {
   return [...positive.map((x) => -x).reverse(), 0, ...positive]
 }
 
-export function terrain(verge) {
+export function terrain(verge, pad = false) {
   const xs = axis(32),
     zs = axis(330)
+  if (pad) {
+    // A coarse bank triangle must never cut through the asphalt at its
+    // inside edge. Keep its full diagonal below the 5 m clearance.
+    for (const [grid, center] of [
+      [xs, 0],
+      [zs, 83],
+    ]) {
+      const local = Array.from({ length: 79 }, (_, i) => center + (i - 39) * 3)
+      grid.splice(0, grid.length, ...grid.filter((x) => Math.abs(x - center) > 117), ...local)
+      grid.sort((a, b) => a - b)
+    }
+  }
   const geo = new T.BufferGeometry()
   const count = xs.length * zs.length
   geo.setAttribute('position', new T.BufferAttribute(new Float32Array(count * 3), 3))
@@ -77,7 +89,7 @@ export function terrain(verge) {
   const indices = []
   for (let j = 0; j < zs.length - 1; j++) {
     for (let i = 0; i < xs.length - 1; i++) {
-      if (xs[i] > -28 && xs[i + 1] < 16 && zs[j] > -322 && zs[j + 1] < 328) continue
+      if (!pad && xs[i] > -28 && xs[i + 1] < 16 && zs[j] > -322 && zs[j + 1] < 328) continue
       const a = j * xs.length + i,
         b = a + xs.length
       indices.push(a, b, a + 1, b, b + 1, a + 1)
@@ -95,7 +107,8 @@ export function terrain(verge) {
     for (const x of xs) {
       const bank = smoothstep(shoulder(x, z), 8, 42)
       const cover = max(woodland(x, z), bank * (1 - smoothstep(shoulder(x, z), 75, 145)) * 0.86)
-      position.setXYZ(i, x, hill(x, z), z)
+      const blend = pad ? smoothstep(hypot(x, z), 106, 112) : 1
+      position.setXYZ(i, x, lerp(-0.085, hill(x, z), blend), z)
       uv.setXY(i, (x + 0.33 * z) / 11, (z - 0.33 * x) / 11)
       const light = 0.96 + 0.31 * noise(z, x, 68) + 0.22 * noise(x, z, 17)
       tint.copy(fieldColor).lerp(shade, cover).multiplyScalar(light)

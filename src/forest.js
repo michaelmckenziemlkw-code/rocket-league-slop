@@ -65,6 +65,9 @@ export function buildForest(scene, art) {
   const random = rng(1827)
   const land = terrain(art.verge)
   scene.add(land)
+  const straight = land.geometry
+  let cleared
+  const roadside = []
   const inner = new T.Group()
   scene.add(inner)
   const layers = []
@@ -108,10 +111,12 @@ export function buildForest(scene, art) {
           stems.rod(bark, 0x3c3128, [x, y - 1.5, z], [x, y + height * 0.58, z], height * 0.009)
       }
       canopyLayer(trees)
+      if (row < 6) roadside.push(trees)
       if (near) {
         stems.flush()
         const trunks = inner.children.at(-1)
         layers.push([trunks, trunks.count])
+        roadside.push(trunks)
       }
     }
   }
@@ -176,9 +181,15 @@ export function buildForest(scene, art) {
   }
   meadow.receiveShadow = true
   canopyLayer(meadow)
+  roadside.push(meadow)
   // Keep the culling bounds valid when a saved low density is later raised.
   for (const [mesh] of layers) mesh.computeBoundingSphere()
   return {
+    pad(enabled) {
+      if (enabled && !cleared) cleared = terrain(art.verge, true).geometry
+      land.geometry = enabled ? cleared : straight
+      for (const row of roadside) row.visible = !enabled
+    },
     materials: [land.material, canopy, needles, bark],
     density(fraction) {
       for (const [mesh, total] of layers) mesh.count = Math.round(total * fraction)

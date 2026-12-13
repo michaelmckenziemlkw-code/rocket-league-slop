@@ -29,5 +29,12 @@ vec2 wheel=vec2(abs(localCar.x),localCar.y);
 vec2 scalePatch=vec2(1.,.79);
 float footprint=min(length((wheel-uAxles.xy)*scalePatch),length((wheel-uAxles.zw)*scalePatch));
 float contact=(.17+.83*smoothstep(.0,.79,floorDist))*(.12+.88*smoothstep(.04,.32,footprint));
-float corner=.45+.55*smoothstep(.0,.73,min(abs(p.x+9.),abs(p.x-9.5)));
+float corner=uPad?1.:.45+.55*smoothstep(.0,.73,min(abs(p.x+9.),abs(p.x-9.5)));
 outgoingLight*=mix(contact,1.,float(uProbe))*corner;
+// The reflection probe sees the pad from grazing angles and its down
+// face looks directly into the centre of the triangle fan. A single
+// non-finite HDR texel would propagate through every roughness level.
+if (uProbe && uPad) {
+  if (any(isnan(outgoingLight)) || any(isinf(outgoingLight))) outgoingLight=vec3(.11);
+  outgoingLight=clamp(outgoingLight,vec3(0.),vec3(24.));
+}

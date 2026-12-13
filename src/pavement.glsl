@@ -4,8 +4,12 @@ float wear=texture2D(uWear,p*.064).r;
 float micro=texture2D(uWear,p*.28+vec2(.5,.2)).r;
 float albedo=diffuseColor.r;
 diffuseColor.rgb=mix(diffuseColor.rgb*2.35,vec3(wear),.105)*vec3(.54,.56,.58);
+float rubber=0.;
+if(uPad){
+  // RING_MARKS
+}else{
 float ruts=abs(abs(p.x+1.3*sin(p.y*.03)+1.)-.9);
-float rubber=1.-smoothstep(.0,.68,ruts);
+rubber=1.-smoothstep(.0,.68,ruts);
 float streaks=texture2D(uWear,p*vec2(.85,.024)).r;
 diffuseColor.rgb*=clamp(.65+wear*1.5+streaks*1.4,.51,1.42)*(1.-rubber*.35);
 // Interrupted twin braking traces with a coarser bed of rubber near the grid.
@@ -29,6 +33,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.83,.45,.012),pit*grit);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.75),max(max(timing,line),stripe)*grit);
 diffuseColor.rgb=mix(diffuseColor.rgb,boxes.rgb,boxes.a*step(edge,7.1)*step(p.y,7.)*grit);
 
+}
 // Water collects in shallow, irregular basins between rubbered-in lines.
 float heightField=texture2D(uWear,p*.12+vec2(.71,.34)).r*.44+wear*.51+micro*.05;
 float water=smoothstep(.207,.271,heightField+(uDamp-.78)*.134-rubber*.014)*uDamp;

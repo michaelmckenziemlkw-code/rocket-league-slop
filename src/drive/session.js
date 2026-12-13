@@ -1,6 +1,7 @@
 import { cars, preferences } from '../garage.js'
 import { shift, STEP } from './gt3.js'
-import { newTrial, stepTrial, offset } from './trial.js'
+import { axis, steering } from './controls.js'
+import { newTrial, stepTrial, offset, modes } from './trial.js'
 import { instruments } from './panel.js'
 
 const $ = (id) => document.getElementById(id)
@@ -18,9 +19,6 @@ function save(key, value) {
   } catch {}
 }
 const clamp = (x, l, h) => Math.max(l, Math.min(x, h))
-function axis(value = 0) {
-  return Math.sign(value) * Math.pow(Math.max(0, (Math.abs(value) - 0.075) / 0.925), 1.75)
-}
 function controller() {
   try {
     return [...navigator.getGamepads()].find((p) => p?.mapping === 'standard')
@@ -38,11 +36,13 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     tc: saved?.tc !== false,
     abs: saved?.abs !== false,
     roof: !!saved?.roof,
+    direct: saved?.direct === true,
+    mode: modes.includes(saved?.mode) ? saved.mode : 'pad',
   }
   const keys = new Set()
   let trial,
     acc,
-    keySteer,
+    rack,
     heading,
     look,
     recorded,
@@ -50,7 +50,16 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     usePad = false
   let prevX, prevZ, prevYaw, lastPose
   function recordKey() {
-    return [settingsKey, trial.mode, weather(), +prefs.auto, +prefs.abs, +prefs.tc].join('.')
+    return [
+      settingsKey,
+      '041',
+      trial.mode,
+      weather(),
+      +prefs.auto,
+      +prefs.abs,
+      +prefs.tc,
+      +prefs.direct,
+    ].join('.')
   }
   function refresh() {
     const best = read(recordKey())
@@ -62,10 +71,15 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     if (value) el.resume.focus()
     else document.activeElement?.blur()
   }
-  function reset(mode = trial?.mode ?? 'brake') {
+  function reset(mode = prefs.mode) {
+    if (prefs.mode !== mode) {
+      prefs.mode = mode
+      save(settingsKey, prefs)
+    }
     trial = newTrial(mode)
-    acc = keySteer = heading = look = 0
-    prevX = prevYaw = 0
+    acc = rack = heading = look = 0
+    prevYaw = 0
+    prevX = trial.car.x
     prevZ = trial.car.z
     recorded = false
     lastPose = null
@@ -96,8 +110,8 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     light.invalidate()
     monitor.reset()
   }
-  function toggleMode() {
-    reset(trial.mode === 'brake' ? 'slalom' : 'brake')
+  function nextMode(direction) {
+    reset(modes[(modes.indexOf(trial.mode) + direction + modes.length) % modes.length])
   }
   function toggle(key) {
     prefs[key] = !prefs[key]
@@ -114,8 +128,10 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
   el.driveMenu.onclick = () => paused(true)
   el.leave.onclick = exit
   el.restart.onclick = () => reset()
-  el.switchTest.onclick = el.other.onclick = toggleMode
-  for (const setting of ['auto', 'abs', 'tc']) {
+  for (const button of root.querySelectorAll('[data-trial]')) {
+    button.onclick = () => reset(button.dataset.trial)
+  }
+  for (const setting of ['auto', 'abs', 'tc', 'direct']) {
     el[setting].onclick = () => toggle(setting)
     el[setting].title = 'Изменение начнёт новую попытку'
   }
@@ -128,6 +144,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
       return
     }
     const s = trial.car
+    if (code === 'KeyT') return nextMode(1)
     if (code === 'KeyV') shift(s, s.gear < 0 ? 1 : -1)
     if (code === 'KeyC') toggle('roof')
     if (!prefs.auto && s.gear > 0) {
@@ -170,7 +187,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     if (usePad) blur()
   })
   function moveFocus(up) {
-    const menu = [...pause.querySelectorAll('button')]
+    const menu = [...pause.querySelectorAll('button:not([hidden])')]
     const i = Math.max(0, menu.indexOf(document.activeElement))
     menu[(i + (up ? -1 : 1) + menu.length) % menu.length].focus()
   }
@@ -199,7 +216,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
       [12, 'KeyR'],
     ])
       if (hit(i)) act(code)
-    if (hit(14) || hit(15)) toggleMode()
+    if (hit(14) || hit(15)) nextMode(hit(14) ? -1 : 1)
   }
   function simulate(dt, pad) {
     const s = trial.car
@@ -213,14 +230,11 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
       brake: Math.max(held('KeyS', 'ArrowDown'), button(6)),
       handbrake: keys.has('Space') || button(2) > 0.5,
     }
-    const stick = -axis(pad?.axes[0])
+    const stick = -(pad?.axes[0] ?? 0)
     acc += dt
     while (acc >= STEP) {
-      // A key is binary. Limit only its rack request, never yaw or velocity.
-      const reach = Math.min(1, (Math.atan(24 / (s.u * s.u + 40)) + 0.045) / 0.565)
-      const change = STEP * reach * (turn && turn * keySteer >= 0 ? 4.1 : 8)
-      keySteer += clamp(turn * reach - keySteer, -change, change)
-      input.steer = Math.abs(stick) > Math.abs(keySteer) ? stick : keySteer
+      rack = steering(rack, turn, stick, s.u, prefs.direct)
+      input.steer = rack
       prevX = s.x
       prevZ = s.z
       prevYaw = s.yaw
@@ -261,11 +275,19 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     if (lastPose && pose.every((v, i) => v === lastPose[i])) return false
     lastPose = pose
     garage.pose(s, x, z, angle)
+    const free = trial.mode === 'pad'
     camera.position.set(
-      clamp(x - d * Math.sin(yaw), -8.28, 8.52),
+      free ? x - d * Math.sin(yaw) : clamp(x - d * Math.sin(yaw), -8.28, 8.52),
       prefs.roof ? 1.52 : 2.17,
-      clamp(z - d * Math.cos(yaw), -336.5, 155.5),
+      free ? z - d * Math.cos(yaw) : clamp(z - d * Math.cos(yaw), -336.5, 155.5),
     )
+    if (free) {
+      const r = Math.hypot(camera.position.x, camera.position.z)
+      if (r > 96.8) {
+        camera.position.x *= 96.8 / r
+        camera.position.z *= 96.8 / r
+      }
+    }
     camera.lookAt(x + 7 * Math.sin(yaw), prefs.roof ? 1.03 : 0.19, z + 7 * Math.cos(yaw))
     camera.fov = (prefs.roof ? 62 : 53) + speed * 7
     camera.updateProjectionMatrix()

@@ -58,3 +58,25 @@ test('the reflection probe sees no underlying terrain triangle at the grid', () 
   probe.ray.direction.set(31, -1, 0).normalize()
   assert.equal(probe.intersectObject(mesh).length, 1)
 })
+
+test('No triangle of the circular proving ground terrain crosses the skidpad surface', () => {
+  const geo = terrain(new T.Texture(), true).geometry
+  const p = geo.attributes.position,
+    idx = geo.index.array
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = idx[i],
+      b = idx[i + 1],
+      c = idx[i + 2]
+    const x = Math.max(
+      0,
+      Math.min(p.getX(a), p.getX(b), p.getX(c)),
+      -Math.max(p.getX(a), p.getX(b), p.getX(c)),
+    )
+    const z = Math.max(
+      0,
+      Math.min(p.getZ(a), p.getZ(b), p.getZ(c)),
+      -Math.max(p.getZ(a), p.getZ(b), p.getZ(c)),
+    )
+    if (Math.hypot(x, z) <= 101) assert.ok(Math.max(p.getY(a), p.getY(b), p.getY(c)) < -0.08)
+  }
+})
