@@ -84,3 +84,21 @@ test('Frame batching preserves the complete state for aligned constant inputs at
   assert.ok(reference.distance > 80)
   for (const fps of [30, 60, 120, 165]) assert.deepEqual(replay(fps), reference)
 })
+
+test('Path curvature separates turn-in saturation, a lift and a power slide', async () => {
+  const { phases } = await import('../scripts/phases.mjs')
+  const rows = phases()
+  const at = (id, t = 1) => rows.find((r) => r.id === id && r.t === t)
+  for (const phase of ['entry', 'turn']) {
+    const normal = at(phase + '-9.7')
+    const wide = at(phase + '-17.8')
+    assert.ok(wide.outerFrontDemand > 1 && wide.outerRearDemand < 1)
+    assert.ok(wide.radiusM > normal.radiusM)
+  }
+  assert.ok(at('lift', 0.15).outerRearFx < 0 && at('steady', 0.15).outerRearFx > 0)
+  assert.ok(at('lift', 0.15).outerRearFz < at('steady', 0.15).outerRearFz)
+  assert.ok(at('lift').betaDeg < at('steady').betaDeg - 1)
+  assert.ok(at('exit').radiusM > at('maintain').radiusM + 10)
+  assert.ok(at('oversteer').yawDegS > at('exit').yawDegS + 10)
+  assert.ok(at('oversteer').outerRearDemand > 1)
+})

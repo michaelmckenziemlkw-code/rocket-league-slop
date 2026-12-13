@@ -20,12 +20,13 @@ export function sprint(wet = 0, abs = true) {
 
 export function vmax() {
   const car = createCar()
-  let mph124
+  let mph124, kmh200
   for (let i = 0; i < 90 / STEP; i++) {
     tick(car, { gas: 1 })
+    if (!kmh200 && car.u >= 200 / 3.6) kmh200 = (i + 1) * STEP
     if (!mph124 && car.u >= 124 * 0.44704) mph124 = (i + 1) * STEP
   }
-  return { mph124, speed: car.u * 3.6 }
+  return { mph124, kmh200, speed: car.u * 3.6 }
 }
 
 if (import.meta.main) {
@@ -47,6 +48,7 @@ if (import.meta.main) {
       })
     }
   console.table(rows)
-  const { mph124, speed } = vmax()
+  const { mph124, kmh200, speed } = vmax()
+  console.log('0–200 км/ч', kmh200.toFixed(3), 'с')
   console.log('0–124 mph', mph124.toFixed(3), 'с, через 90 с', speed.toFixed(2), 'км/ч')
 }
