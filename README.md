@@ -1,5 +1,7 @@
 # APEX GENESIS
 
+**Продолжить разработку** · [Состояние и запрос для нового чата](PROJECT_STATE.md) · [Инструкции](AGENTS.md) · [Архитектура](ARCHITECTURE.md) · [План](ROADMAP.md) · [Физика](docs/physics/README.md) · [Выпуск](DEPLOYMENT.md)
+
 Интерактивная графическая демоверсия для браузера. Круглый испытательный полигон и примерно 500 метров стартовой прямой Spa-Francorchamps в художественной интерпретации. Доступен тест-драйв Porsche 911 GT3 RS 4.0 (997). Можно обойти её, пролететь над трассой, поменять свет и собрать свой кадр.
 
 Проект в ветке `apex-genesis` создан с отдельной историей. Для запуска не требуются сервер игры, VPN, аккаунт и переключение ветки на VPS. Полного круга, звука и сетевой игры в этой версии пока нет.
@@ -83,7 +85,7 @@ npm run pack
 
 ## Проект
 
-Обзор этапов есть в [VISION](docs/VISION.md), состояние сборки — в [DEVELOPMENT_PROGRESS](docs/DEVELOPMENT_PROGRESS.md). Устройство графики описано в [RENDERING](docs/RENDERING.md), ограничения и методика измерения — в [PERFORMANCE](docs/PERFORMANCE.md).
+Обзор этапов есть в [VISION](docs/VISION.md), история изменений — в [DEVELOPMENT_PROGRESS](docs/DEVELOPMENT_PROGRESS.md). Устройство графики описано в [RENDERING](docs/RENDERING.md), ограничения и методика измерения — в [PERFORMANCE](docs/PERFORMANCE.md).
 
 Модели F1 2022, Porsche и Mazda3 создали Blender458, Antonis_zks и David_Holiday соответственно. Лицензия [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Ссылки на оригиналы и перечень изменений](public/licenses/credits.txt) также доступны в гараже.
 
