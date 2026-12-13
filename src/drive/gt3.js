@@ -1,3 +1,4 @@
+import { staticSupport } from './static-contact.js'
 import { geometry, projectContact, suspension, verticalCorner } from './suspension.js'
 import { STEP, spec, approach, clip } from './spec.js'
 import { drive } from './powertrain.js'
@@ -82,15 +83,16 @@ export function tick(s, input, road) {
     fz = 0,
     moment = 0
   s.abs = false
-  let slopeForce = 0
   for (const w of s.wheels) {
     const braking = brakeTorque(s, w, w.forward, antiLock, handbrake, wet)
     contact(w, w.forward, w.across, w.driveTorque, braking, wet, STEP)
+  }
+  const canRest = staticSupport(s, wet)
+  for (const w of s.wheels) {
     projectContact(w, STEP)
     fx += w.forceX
     fz += w.forceZ
     moment += w.forceX * w.z - w.forceZ * w.x + w.aligningMoment * w.normalY
-    slopeForce += w.load * w.slopeZ * w.normalY
   }
   // Drag is applied near the mass centre. Rolling resistance tends to zero
   // continuously so that coasting to a stop never kicks the car into reverse.
@@ -104,9 +106,6 @@ export function tick(s, input, road) {
     v = s.v + STEP * s.ay
   s.u = u * cos(turn) + v * sin(turn)
   s.v = v * cos(turn) - u * sin(turn)
-  // Capture static rest only if rolling resistance and the actual brake
-  // request can hold the slope. A free car on a grade must roll away.
-  const canRest = abs(slopeForce) <= normal * (0.013 + 1.2 * s.brake + (handbrake ? 0.4 : 0))
   if (
     canRest &&
     normal > 0 &&
@@ -117,7 +116,7 @@ export function tick(s, input, road) {
   ) {
     s.u = s.v = s.rate = 0
     for (const w of s.wheels)
-      if (w.load > 0) w.omega = w.relaxedSlip = w.slip = w.angle = w.demand = w.usage = 0
+      if (w.load > 0) w.omega = w.relaxedSlip = w.slip = w.angle = w.demand = 0
   }
   s.yaw += s.rate * STEP
   s.x += (s.u * sin(s.yaw) + s.v * cos(s.yaw)) * STEP
