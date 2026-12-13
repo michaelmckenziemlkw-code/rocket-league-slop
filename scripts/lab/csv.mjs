@@ -49,7 +49,7 @@ const sampleColumns = [
 ]
 const traces = new Map([
   [0, ['trail-400-250', 'trail-400-hold', 'step', 'kerb', 'crest']],
-  [1, ['catch-100', 'catch-250', 'sine-left']],
+  [1, ['catch-100', 'trigger4-100', 'sine-left']],
 ])
 export function collect(series, metrics, full) {
   const summary = [],

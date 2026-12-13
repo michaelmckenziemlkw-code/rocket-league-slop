@@ -1,6 +1,7 @@
 import { tick, spec, STEP } from '../../src/drive/gt3.js'
 import { profileHeight } from '../../src/drive/profiles.js'
 import {
+  beta,
   cruise,
   deg,
   pad,
@@ -92,6 +93,28 @@ function* turns(wet) {
         seconds: 4,
         control: (s, t) => ({ gas: +(t < 0.25), tc: false, steer: afterGas(s, t) }),
       })
+      // A fixed pulse can end before a slide develops after a change in
+      // throttle response. Match the body angle at lift as a separate test.
+      if (wet === 1) {
+        for (const threshold of [4, 5]) {
+          let response, cue
+          const event = run({
+            ...base,
+            id: 'trigger' + threshold + '-' + suffix,
+            seconds: 4,
+            control: (s, t) => {
+              if (!response && Math.abs(beta(s) * deg) >= threshold) {
+                cue = t
+                response = correction(start, cue, delay / 1000, -0.11, 0.2, 0.25)
+              }
+              return { gas: response ? 0 : 1, tc: false, steer: response ? response(s, t) : steer }
+            },
+          })
+          if (!response) throw Error('Power slide threshold not reached')
+          event.cueS = cue
+          yield event
+        }
+      }
       const afterBrake = correction(start, 0.6, delay / 1000, -0.045, 0.15, 0)
       for (const ms of [0, 400, 800])
         yield run({
@@ -216,6 +239,7 @@ function at(rows, t, key) {
 
 export function metrics(experiment) {
   const result = summarize(experiment)
+  result.cueS = experiment.cueS ?? null
   const { rows, id } = experiment
   if (id.startsWith('sine-')) {
     result.residual1DegS = at(rows, sineEnd + 1, 'yawDegS')

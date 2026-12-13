@@ -1,4 +1,5 @@
-const fmt = (n, digits) => (n === null ? '—' : n.toFixed(digits).replace('.', ','))
+const fmt = (n, digits) =>
+  n === null ? '—' : (Math.abs(n) < 0.5 * 10 ** -digits ? 0 : n).toFixed(digits).replace('.', ',')
 const road = ['Сухо', 'Влажно', 'Дождь']
 const delays = ['hold', 100, 250, 450, 650]
 const label = (delay) => (delay === 'hold' ? 'Фиксированный руль' : delay + ' мс')
@@ -78,6 +79,29 @@ export function compare(before, after, version, samples) {
         pair(r, 'returnS'),
       ]
     }),
+  )
+  lines.push(
+    '',
+    '### Сброс по углу скольжения',
+    '',
+    'В дополнительной серии водитель отпускает газ, когда модуль β достигает 4° или 5°. Длительность газа до этого события приведена в секундах. Сравнение при одном угле оставляет различия в рыскании и пробуксовке. Реакция отсчитывается от сброса. Условия восстановления прежние.',
+  )
+  table(
+    ['Порог', 'Реакция', 'Газ, с', 'Пик β, °', 'Пик ошибки, м', 'Восстановление, с', 'Возврат, с'],
+    [4, 5].flatMap((threshold) =>
+      delays.map((delay) => {
+        const r = lookup('trigger' + threshold + '-' + delay, 1)
+        return [
+          threshold + '°',
+          label(delay),
+          pair(r, 'cueS', 3),
+          pair(r, 'maxBetaDeg'),
+          pair(r, 'maxErrorM'),
+          pair(r, 'recoverS'),
+          pair(r, 'returnS'),
+        ]
+      }),
+    ),
   )
   function surfaces(rows) {
     table(
