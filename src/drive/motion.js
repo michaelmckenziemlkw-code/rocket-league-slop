@@ -1,3 +1,4 @@
+import { STEP } from './spec.js'
 // Interpolate all visible degrees of freedom on one time line, including
 // wheel spin through the modulo boundary. Never write into the simulation.
 const mix = (a, b, t) => a + (b - a) * t
@@ -18,7 +19,9 @@ export function motion(car) {
       a.spin = w.spin
       a.hub = w.hub
       a.steer = w.steer
-      a.road = w.road
+      a.toe = w.toe
+      a.inclination = w.inclination
+      a.road = w.road + STEP * w.roadSpeed
     }
   }
   capture()
@@ -40,7 +43,9 @@ export function motion(car) {
       v.spin = a.spin + (delta - tau * Math.round(delta / tau)) * t
       v.steer = mix(a.steer, b.steer, t)
       v.hub = mix(a.hub, b.hub, t)
-      v.road = mix(a.road, b.road, t)
+      v.toe = mix(a.toe, b.toe, t)
+      v.inclination = mix(a.inclination, b.inclination, t)
+      v.road = mix(a.road, b.road + STEP * b.roadSpeed, t)
     }
     return view
   }

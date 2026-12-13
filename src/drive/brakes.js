@@ -1,3 +1,4 @@
+import { peakSlip } from './tyres.js'
 import { STEP, clip } from './spec.js'
 
 // Per-wheel hydraulic modulation. Keep requested force separate from ABS
@@ -7,7 +8,7 @@ export function brakeTorque(s, w, forward, antiLock, handbrake, wet) {
   const hand = handbrake && !w.front
   const enabled = antiLock && Math.abs(forward) > 2 && s.brake > 0 && !hand
   if (enabled) {
-    const peak = 0.108 - 0.023 * wet
+    const peak = peakSlip(w, wet)
     const change = slip > peak * 1.1 ? -17 : slip < peak * 0.78 ? 5 : 0
     w.pressure = clip(w.pressure + STEP * change, 0, 1)
     if (w.pressure < 0.999) s.abs = true

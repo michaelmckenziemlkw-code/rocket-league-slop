@@ -67,13 +67,14 @@ export function chassis(body, axles, root, uniforms) {
     root.rotation.y = yaw
     root.updateMatrix()
     uniforms.uVehicleFrame.value.copy(root.matrix).invert()
-    body.rotation.set(-(car?.pitch ?? 0), 0, car?.roll ?? 0)
+    uniforms.uVehicleFrame.value.elements[13] -= car?.heave ?? 0
+    body.rotation.set(-Math.atan(car?.pitch ?? 0), 0, Math.atan(car?.roll ?? 0))
     body.position.copy(rest).sub(pivot).applyQuaternion(body.quaternion).add(pivot)
     body.position.y += car?.heave ?? 0
     hubs.forEach(({ hub, rim, rubber }, i) => {
       const w = car?.wheels[i]
       hub.position.y = 0.356 + (w?.hub ?? 0)
-      hub.rotation.y = car?.wheels[i].steer ?? 0
+      hub.rotation.set(0, (w?.steer ?? 0) + (w?.toe ?? 0), -(w?.inclination ?? 0), 'YXZ')
       rim.rotation.x = w?.spin ?? 0
       // Approximate radial compliance in the vertical direction, even as
       // the wheel spins. Neither rim nor caliper inherits this scale.

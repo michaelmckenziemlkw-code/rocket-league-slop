@@ -277,7 +277,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
       s.steer,
       s.brake > 0.02,
       prefs.roof,
-      ...s.wheels.flatMap((w) => [w.spin, w.hub, w.road, w.steer]),
+      ...s.wheels.flatMap((w) => [w.spin, w.hub, w.road, w.steer, w.toe, w.inclination]),
     ]
     if (lastPose && pose.every((v, i) => v === lastPose[i])) return false
     lastPose = pose
