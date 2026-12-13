@@ -1,4 +1,5 @@
 import './style.css'
+import { createSpaScenery } from './drive/scenery.js'
 import { buildBumps } from './drive/bumps.js'
 import { onPad } from './drive/trial.js'
 import { skidpad } from './drive/skidpad.js'
@@ -61,16 +62,21 @@ async function main() {
   const road = buildTrack(scene, art, net)
   const garage = buildGarage(art.vehicles, scene, road.uniforms)
   const forest = buildForest(scene, art)
+  const sector = createSpaScenery(art, forest.materials)
+  scene.add(sector)
+  sector.visible = false
   const straightMarkers = course(scene)
   function markers(mode) {
     const pad = onPad(mode)
     bumps.visible = mode === 'bumps'
-    straightMarkers(pad ? null : mode)
-    if (site.visible === pad) return
+    const spa = mode === 'spa'
+    straightMarkers(pad || spa ? null : mode)
+    if (site.visible === pad && sector.visible === spa) return
+    sector.visible = spa
     circuit.visible = !pad
     site.visible = pad
-    forest.pad(pad)
-    road.pad(pad)
+    forest.pad(pad, spa)
+    road.pad(pad, spa)
     pending ??= weather
   }
   const light = lighting(scene, art, renderer, garage.root, road, forest)
@@ -101,6 +107,7 @@ async function main() {
     if (drive.active) drive.resize()
     else rig.resize()
     forest.density(prefs.trees / 100)
+    sector.density(prefs.trees / 100)
     light.configure(
       shadowSizes[prefs.shadows],
       (presets[weather].density * prefs.fog) / 100,
@@ -121,6 +128,7 @@ async function main() {
   function render(time) {
     renderer.info.reset()
     camera.updateMatrixWorld()
+    if (sector.visible) sector.follow(camera.position)
     light.follow(camera.position)
     road.uniforms.uTime.value = rain.time.value = time
     if (road.uniforms.uDamp.value > 0 && reflectionDirty) {

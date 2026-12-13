@@ -5,7 +5,7 @@ import { hill, terrain, foliageMaterial, distantForest } from './landscape.js'
 const { sin, cos } = Math
 // Each tree is a spiral of drooping, bifurcating boughs. Needles on the outside
 // have lighter vertex colours, while the crown occludes light near the stem.
-function spruceGeometry(random, levels, detail) {
+export function spruceGeometry(random, levels, detail) {
   const pos = [],
     uv = [],
     rgb = []
@@ -185,7 +185,8 @@ export function buildForest(scene, art) {
   // Keep the culling bounds valid when a saved low density is later raised.
   for (const [mesh] of layers) mesh.computeBoundingSphere()
   return {
-    pad(enabled) {
+    pad(enabled, sector = false) {
+      land.visible = inner.visible = !sector
       if (enabled && !cleared) cleared = terrain(art.verge, true).geometry
       land.geometry = enabled ? cleared : straight
       for (const row of roadside) row.visible = !enabled

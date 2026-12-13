@@ -1,9 +1,16 @@
+import { profile, sectorReadout } from './sector-hud.js'
 import './panel.css'
 import { balance } from './balance.js'
 import { spec } from './gt3.js'
 import { obstacles } from './profiles.js'
 import { modes, onPad } from './trial.js'
-const labels = { pad: 'Полигон', bumps: 'Подвеска', brake: '0 — 100 — 0', slalom: 'Слалом' }
+const labels = {
+  spa: 'Spa · Kemmel',
+  pad: 'Полигон',
+  bumps: 'Подвеска',
+  brake: '0 — 100 — 0',
+  slalom: 'Слалом',
+}
 const tests = modes
   .map((mode) => `<button class="glass" data-trial="${mode}">${labels[mode]}</button>`)
   .join('')
@@ -21,6 +28,8 @@ export function instruments() {
    <small>911 GT3 RS 4.0 <span id="surface"></span></small>
    <strong id="stageName"></strong>
    <div id="reading"></div>
+   ${profile}
+   <div id="warning"></div>
    <div id="best"></div>
  </div>
  <div class="test-tools">
@@ -54,6 +63,8 @@ export function instruments() {
     <button id="tc"></button>
     <button id="abs"></button>
     <button id="leave">В гараж</button>
+    <p id="spaHint">Финиш на прямой Kemmel. За выезд всеми колёсами за белую линию время не попадёт в рекорды. После касания барьера начни заново.</p>
+    <p id="padNote" hidden>Браузер ограничил доступ к геймпаду. Для игры с контроллером открой автономную сборку или localhost.</p>
     <p id="slowHint">На полосе подвески нажми С или A для бокового вида. Z или ↓ на крестовине переключает замедление в четыре раза.</p>
     <p>Смена настроек сбрасывает попытку. Прогрессивный руль уменьшает выворот на скорости. Прямой сохраняет полный диапазон.</p>
     <p>WASD / стрелки · Пробел — ручник · V — реверс · X / E — передачи · C — камера · R — повтор</p>
@@ -70,9 +81,12 @@ export function instruments() {
     const braking = t.mode === 'brake'
     el.surface.textContent = { day: 'Сухо', sunset: 'Влажно', rain: 'Дождь' }[weather]
     el.stageName.textContent = labels[t.mode]
+    el.profile.style.display = t.mode === 'spa' ? 'block' : 'none'
+    el.spaHint.hidden = el.warning.hidden = t.mode !== 'spa'
+    el.padNote.hidden = typeof navigator.getGamepads === 'function'
     el.slowHint.hidden = t.mode !== 'bumps'
-    el.loadTitle.textContent = t.mode === 'bumps' ? 'Нагрузка · кН / ход · мм' : 'Нагрузка · кН'
-    for (const node of travel) node.hidden = t.mode !== 'bumps'
+    el.loadTitle.textContent =
+      t.mode === 'bumps' ? 'Нагрузка · кН / ход · мм' : 'Нагрузка · кН / шины · °C'
     for (const button of root.querySelectorAll('[data-trial]'))
       button.hidden = button.dataset.trial === t.mode
     el.direct.textContent = prefs.direct ? 'Руль · Прямой' : 'Руль · Прогрессивный'
@@ -107,7 +121,12 @@ export function instruments() {
         const mm = Math.round(w.travel * 1000)
         text(travel[i], (mm > 0 ? '+' : '') + mm)
         loads[i].classList.toggle('air', w.load === 0)
-      } else loads[i].classList.remove('air')
+      } else {
+        text(travel[i], String(Math.round(w.surfaceTemp)) + '°')
+        loads[i].classList.toggle('air', w.load === 0)
+        travel[i].classList.toggle('hot', w.surfaceTemp > w.compound.hot)
+      }
+      if (t.mode === 'bumps') travel[i].classList.remove('hot')
       progress(bars[i], w.usage)
       bars[i].style.background = w.demand > 1 ? '#ff7340' : '#88ebdd'
     })
@@ -125,6 +144,8 @@ export function instruments() {
         if (next) cue = next.label + ' · ' + Math.round(next.height * 1000) + ' мм'
         else cue = (pad ? 'LT' : 'S') + ' · Тормози'
       }
+    } else if (t.mode === 'spa') {
+      cue = sectorReadout(el, t, pad, number, text)
     } else if (t.mode === 'pad') {
       const radius = Math.hypot(s.x, s.z)
       text(el.reading, 'От центра ' + number(radius, 1) + ' м')
@@ -149,7 +170,8 @@ export function instruments() {
     if (t.impact)
       cue =
         (done ? number(t.result) + ' с' : 'Касание барьера') + ' · ' + (pad ? '↑' : 'R') + ' Повтор'
-    else if (!onPad(t.mode) && !done && s.z > 80 && s.u > 0) cue = 'Конец прямой · Тормози'
+    else if (t.mode !== 'spa' && !onPad(t.mode) && !done && s.z > 80 && s.u > 0)
+      cue = 'Конец прямой · Тормози'
     text(el.cue, cue)
     text(
       el.driveHints,

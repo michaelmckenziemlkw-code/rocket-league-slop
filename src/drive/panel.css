@@ -393,3 +393,44 @@ body.driving #performance {
     top: 32%;
   }
 }
+#profile {
+  width: 216px;
+  height: 39px;
+  margin-top: 6px;
+}
+#warning,
+#padNote,
+#forces .hot {
+  color: #ffa276;
+}
+#warning {
+  font-size: 12px;
+}
+#forces > div {
+  min-width: 90px;
+}
+@media (max-width: 940px) {
+  #driving .test-tools {
+    flex-direction: column;
+  }
+}
+@media (max-width: 750px), (max-height: 540px) {
+  #profile {
+    display: none !important;
+  }
+  #driving .test-tools [data-trial] {
+    display: none;
+  }
+  #reading {
+    font-size: 11px;
+  }
+}
+@media (max-width: 420px) {
+  .trial-info small {
+    font-size: 9px !important;
+    letter-spacing: 0.8px !important;
+  }
+  #surface {
+    margin-left: 4px;
+  }
+}

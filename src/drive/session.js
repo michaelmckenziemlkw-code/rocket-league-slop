@@ -1,3 +1,4 @@
+import { sectorCamera } from './sector.js'
 import { createClock } from './clock.js'
 import { cars, preferences } from '../garage.js'
 import { shift } from './gt3.js'
@@ -40,7 +41,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     roof: !!saved?.roof,
     side: !!saved?.side,
     direct: saved?.direct === true,
-    mode: modes.includes(saved?.mode) ? saved.mode : 'pad',
+    mode: modes.includes(saved?.mode) ? saved.mode : 'spa',
   }
   const keys = new Set()
   let trial,
@@ -247,7 +248,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
       animation.capture()
       stepTrial(trial, input)
     }
-    if (!recorded && trial.result !== null) {
+    if (!recorded && !trial.invalid && trial.result !== null) {
       recorded = true
       const best = read(recordKey())
       if (!Number.isFinite(best) || best > trial.result) save(recordKey(), trial.result)
@@ -282,26 +283,29 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
     if (lastPose && pose.every((v, i) => v === lastPose[i])) return false
     lastPose = pose
     garage.pose(s, x, z, angle)
-    const free = onPad(trial.mode)
-    camera.position.set(
-      free ? x - d * Math.sin(yaw) : clamp(x - d * Math.sin(yaw), -8.28, 8.52),
-      prefs.roof ? 1.52 + s.heave : side ? 0.81 : 2.17 + s.heave * 0.28,
-      free ? z - d * Math.cos(yaw) : clamp(z - d * Math.cos(yaw), -336.5, 155.5),
-    )
-    if (free) {
-      const r = Math.hypot(camera.position.x, camera.position.z)
-      if (r > 96.8) {
-        camera.position.x *= 96.8 / r
-        camera.position.z *= 96.8 / r
-      }
-    }
-    if (side) camera.lookAt(x, 0.52, z)
-    else
-      camera.lookAt(
-        x + 7 * Math.sin(yaw),
-        prefs.roof ? 1.03 + s.heave + 3 * s.pitch : 0.19,
-        z + 7 * Math.cos(yaw),
+    if (trial.mode === 'spa') sectorCamera(camera, s, x, z, yaw, d)
+    else {
+      const free = onPad(trial.mode)
+      camera.position.set(
+        free ? x - d * Math.sin(yaw) : clamp(x - d * Math.sin(yaw), -8.28, 8.52),
+        prefs.roof ? 1.52 + s.heave : side ? 0.81 : 2.17 + s.heave * 0.28,
+        free ? z - d * Math.cos(yaw) : clamp(z - d * Math.cos(yaw), -336.5, 155.5),
       )
+      if (free) {
+        const r = Math.hypot(camera.position.x, camera.position.z)
+        if (r > 96.8) {
+          camera.position.x *= 96.8 / r
+          camera.position.z *= 96.8 / r
+        }
+      }
+      if (side) camera.lookAt(x, 0.52, z)
+      else
+        camera.lookAt(
+          x + 7 * Math.sin(yaw),
+          prefs.roof ? 1.03 + s.heave + 3 * s.pitch : 0.19,
+          z + 7 * Math.cos(yaw),
+        )
+    }
     camera.fov = (prefs.roof ? 62 : 53) + speed * 7
     camera.updateProjectionMatrix()
     light.moved()

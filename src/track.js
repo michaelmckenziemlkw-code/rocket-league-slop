@@ -1,4 +1,7 @@
 import * as T from 'three'
+import { createRibbon } from './drive/ribbon.js'
+import { SPA_JOIN, SPA_START, SPA_FINISH, spaProject } from './drive/spa.js'
+import sectorShader from './drive/sector.glsl?raw'
 import { paint, surface } from './objects.js'
 import { meshUniforms } from './fence.js'
 import fenceShader from './fence.glsl?raw'
@@ -43,6 +46,10 @@ export function buildTrack(scene, art, net) {
     uMirror: { value: null },
     uProject: { value: new T.Matrix4() },
     uTime: { value: 0 },
+    uSpa: { value: false },
+    uVerge: { value: art.verge },
+    uFinish: { value: SPA_FINISH },
+    uPlane: { value: new T.Vector4(0, 1, 0, 0) },
     uPad: { value: false },
     uProbe: { value: false },
     uDamp: { value: 0.7 },
@@ -52,15 +59,23 @@ export function buildTrack(scene, art, net) {
     uFloor: { value: new T.Vector2() },
     uLights: { value: false },
   }
-  mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms)
-    shader.vertexShader =
-      'varying vec3 vRoad;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\nvRoad=(modelMatrix*vec4(position,1.)).xyz;',
-      )
-    shader.fragmentShader = `
+  const roadMat = mat.clone()
+  for (const material of [mat, roadMat]) {
+    const sector = material === roadMat
+    material.customProgramCacheKey = () => (sector ? 'spa-ribbon' : 'grid')
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms)
+      shader.vertexShader =
+        (sector ? 'attribute vec4 lane,margin; varying vec4 vLane,vMargin;\n' : '') +
+        'varying vec3 vRoad;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nvRoad=(modelMatrix*vec4(position,1.)).xyz;' +
+            (sector ? 'vLane=lane;vMargin=margin;' : ''),
+        )
+      shader.fragmentShader = `
+      ${sector ? '#define SECTOR\nvarying vec4 vLane,vMargin; uniform sampler2D uVerge; uniform float uFinish;' : ''}
+      uniform vec4 uPlane;
       ${fenceShader}
       varying vec3 vRoad;
       uniform sampler2D uWear,uGrid,uMirror;
@@ -70,12 +85,25 @@ export function buildTrack(scene, art, net) {
       uniform vec4 uAxles;
       uniform vec2 uFloor;
       ${shader.fragmentShader}`
-      .replace('#include <color_fragment>', pavement.replace('// RING_MARKS', rings))
-      .replace(
-        '#include <normal_fragment_maps>',
-        '#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,water*.93));',
-      )
-      .replace('#include <opaque_fragment>', finish + '\n#include <opaque_fragment>')
+        .replace(
+          '#include <color_fragment>',
+          sector ? sectorShader : pavement.replace('// RING_MARKS', rings),
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          '#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,water*.93));',
+        )
+        .replace('#include <opaque_fragment>', finish + '\n#include <opaque_fragment>')
+    }
+  }
+  const route = createRibbon(roadMat)
+  scene.add(route)
+  route.visible = false
+  const grid = new T.PlaneGeometry(44, SPA_JOIN - SPA_START).rotateX(-Math.PI / 2)
+  const gridUV = grid.attributes.uv
+  for (let i = 0; i < gridUV.count; i++) {
+    const v = grid.attributes.position
+    gridUV.setXY(i, (v.getX(i) - 6) / 3.6, (-v.getZ(i) - (SPA_JOIN + SPA_START) / 2 + 6) / 3.6)
   }
   const geo = new T.PlaneGeometry(44, 650)
   geo.rotateX(-Math.PI / 2)
@@ -99,32 +127,76 @@ export function buildTrack(scene, art, net) {
   })
   uniforms.uMirror.value = rt.texture
 
-  const forward = new T.Vector3()
+  const forward = new T.Vector3(),
+    normal = new T.Vector3(),
+    anchor = new T.Vector3()
+  const plane = new T.Plane(),
+    clipPlane = new T.Plane(),
+    coeff = new T.Vector4(),
+    far = new T.Vector4()
+  // Fit the mirror to the local banking and grade. Avoid copying terrain
+  // below the plane by replacing the near plane of the reflected camera.
+  function tangent(camera) {
+    normal.set(0, 1, 0)
+    anchor.setScalar(0)
+    if (route.visible) {
+      const p = spaProject(camera.position.x, camera.position.z)
+      normal.set(-p.grade * p.dx - p.bank * p.dz, 1, -p.grade * p.dz + p.bank * p.dx).normalize()
+      anchor.set(p.x, p.y - p.rise, p.z)
+    }
+    plane.setFromNormalAndCoplanarPoint(normal, anchor)
+    uniforms.uPlane.value.set(...normal, plane.constant)
+  }
+  function clipReflection() {
+    clipPlane.copy(plane).applyMatrix4(mirror.matrixWorldInverse)
+    coeff.set(...clipPlane.normal, clipPlane.constant)
+    far
+      .set(Math.sign(coeff.x), Math.sign(coeff.y), 1, 1)
+      .applyMatrix4(mirror.projectionMatrixInverse)
+    const length = coeff.dot(far)
+    if (length <= 0.00001) return
+    coeff.multiplyScalar(2 / length)
+    const e = mirror.projectionMatrix.elements
+    e[2] = coeff.x
+    e[6] = coeff.y
+    e[10] = coeff.z + 1
+    e[14] = coeff.w
+    mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert()
+  }
   function reflect(renderer, camera) {
     mirror.copy(camera)
-    mirror.position.y *= -1
+    tangent(camera)
+    mirror.position.addScaledVector(normal, -2 * plane.distanceToPoint(camera.position))
     camera.getWorldDirection(forward)
-    forward.y *= -1
+    forward.reflect(normal)
     mirror.up.set(0, 1, 0).applyQuaternion(camera.quaternion)
-    mirror.up.y *= -1
+    mirror.up.reflect(normal)
     mirror.lookAt(forward.add(mirror.position))
     mirror.updateMatrixWorld()
+    if (route.visible) clipReflection()
     uniforms.uProject.value.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse)
     const previous = renderer.getRenderTarget()
-    track.visible = false
+    const show = route.visible
+    track.visible = route.visible = false
     renderer.setRenderTarget(rt)
     renderer.render(scene, mirror)
     renderer.setRenderTarget(previous)
+    route.visible = show
     track.visible = true
   }
   return {
     uniforms,
     rt,
     reflect,
-    pad(enabled) {
+    pad(enabled, spa = false) {
+      uniforms.uSpa.value = route.visible = spa
       uniforms.uPad.value = enabled
-      track.geometry = enabled ? circle : geo
-      track.position.set(enabled ? 0 : -6, 0, enabled ? 0 : -80)
+      track.geometry = enabled ? circle : spa ? grid : geo
+      track.position.set(
+        enabled ? 0 : -6,
+        0,
+        enabled ? 0 : spa ? (SPA_JOIN + SPA_START) / 2 - 6 : -80,
+      )
     },
   }
 }

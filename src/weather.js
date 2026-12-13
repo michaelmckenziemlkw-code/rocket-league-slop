@@ -178,7 +178,7 @@ export function lighting(scene, art, renderer, car, road, forest) {
     params.haze.value.set(w.fog)
     params.rain.value = road.uniforms.uRain.value = +(key === 'rain')
     road.uniforms.uDamp.value = w.wet
-    shadows.select(dir, road.uniforms.uPad.value)
+    shadows.select(dir, road.uniforms.uPad.value, road.uniforms.uSpa.value)
     sun.color.set(w.color)
     sun.intensity = w.intensity
     bounce.color.set(key === 'day' ? 0x92beff : 0xc5deff)
@@ -190,7 +190,16 @@ export function lighting(scene, art, renderer, car, road, forest) {
     scene.environment = env.texture
     scene.environmentIntensity = w.ambient
     scene.environmentRotation.y = angle * Math.PI * 2
-    capture(level)
+    if (road.uniforms.uSpa.value) {
+      // The stationary garage probe contains the pit walls. On the open
+      // course use the world-oriented, prefiltered HDR environment instead.
+      resolution = probeSize(level)
+      car.traverse((o) => {
+        if (!o.isMesh) return
+        o.material.envMap = null
+        o.material.needsUpdate = true
+      })
+    } else capture(level)
     return dir
   }
   let treeDensity
@@ -246,7 +255,7 @@ export function drizzle(scene) {
         vec3 local=mod(position-cameraPosition+vec3(t*.19,-t,t*.04),2.*radius)-radius;
         float end=mod(float(gl_VertexID),2.);
         vec3 p=cameraPosition+local+end*vec3(.042,-.21,.008)*(drift+.4);
-        strength=end*(1.-smoothstep(4.,15.,length(local)))*smoothstep(0.,.26,p.y)*.29;
+        strength=end*(1.-smoothstep(4.,15.,length(local)))*smoothstep(-2.,-.8,p.y-cameraPosition.y)*.29;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
       fragmentShader: `varying float strength;void main(){gl_FragColor=vec4(.54,.65,.76,strength);}`,

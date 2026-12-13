@@ -16,6 +16,10 @@ if(!uProbe && uDamp>.0){
   }
   vec3 reflected=textureLod(uMirror,clamp(texcoord,.002,.998),max(0.,3.8-3.6*water)).rgb;
   float shine=mix(.05,.87,grazing)*(.08*uDamp+.92*water);
+  #ifdef SECTOR
+    shine *= (1.-grass)*(1.-smoothstep(.18,1.35,abs(dot(uPlane,vec4(vRoad,1.)))))*
+      (1.-smoothstep(42.,95.,length(vViewPosition)));
+  #endif
   outgoingLight=mix(outgoingLight,min(reflected,vec3(16.)),shine);
 }
 // Short, diverging headlight spill in the spray.
@@ -30,11 +34,14 @@ vec2 scalePatch=vec2(1.,.79);
 float footprint=min(length((wheel-uAxles.xy)*scalePatch),length((wheel-uAxles.zw)*scalePatch));
 float contact=(.17+.83*smoothstep(.0,.79,floorDist))*(.12+.88*smoothstep(.04,.32,footprint));
 float corner=uPad?1.:.45+.55*smoothstep(.0,.73,min(abs(p.x+9.),abs(p.x-9.5)));
+#ifdef SECTOR
+corner=.53+.47*smoothstep(.0,.8,vMargin.w);
+#endif
 outgoingLight*=mix(contact,1.,float(uProbe))*corner;
 // The reflection probe sees the pad from grazing angles and its down
 // face looks directly into the centre of the triangle fan. A single
 // non-finite HDR texel would propagate through every roughness level.
-if (uProbe && uPad) {
+if (uProbe) {
   if (any(isnan(outgoingLight)) || any(isinf(outgoingLight))) outgoingLight=vec3(.11);
   outgoingLight=clamp(outgoingLight,vec3(0.),vec3(24.));
 }

@@ -66,6 +66,7 @@ export function detailGarage(root, uniforms) {
       Object.assign(shader.uniforms, {
         uGrain: grain,
         uWetBody: uniforms.uRain,
+        uSpa: uniforms.uSpa,
         uWheelAxes: uniforms.uAxles,
         uVehicleFrame: uniforms.uVehicleFrame,
       })

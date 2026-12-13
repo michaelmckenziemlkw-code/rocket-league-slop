@@ -1,3 +1,5 @@
+import { spaHeight } from './spa.js'
+import { sectorStep } from './sector.js'
 import { roadHeight } from './profiles.js'
 import { createCar, tick, STEP } from './gt3.js'
 
@@ -11,17 +13,22 @@ export const finish = 82,
   end = 156
 export const padRadius = 98
 export const onPad = (mode) => mode === 'pad' || mode === 'bumps'
-export const modes = ['pad', 'bumps', 'brake', 'slalom']
+export const modes = ['spa', 'pad', 'bumps', 'brake', 'slalom']
 export const offset = 0.275
 const target = 100 / 3.6
 export function newTrial(mode = 'brake') {
   const car = createCar()
-  if (mode === 'pad') car.x = -50
+  if (mode === 'spa') car.z = -9
+  else if (mode === 'pad') car.x = -50
   else if (mode === 'bumps') car.z = -76
   else car.z = -308
   return {
     car,
     mode,
+    station: car.z + 6,
+    lateral: 0,
+    grade: 0,
+    invalid: false,
     time: 0,
     started: false,
     slow: false,
@@ -45,7 +52,7 @@ export function stepTrial(t, input) {
     distance = s.distance
   if (input.gas > 0) t.started = true
   const bumps = t.mode === 'bumps'
-  tick(s, input, bumps ? roadHeight : null)
+  tick(s, input, bumps ? roadHeight : t.mode === 'spa' ? spaHeight : null)
   if (bumps) {
     if (s.wheels.some((w) => w.load === 0)) t.airTime += STEP
     for (const w of s.wheels) {
@@ -54,6 +61,7 @@ export function stepTrial(t, input) {
     }
   }
   if (!onPad(t.mode) && t.started && t.result === null) t.time += STEP
+  if (t.mode === 'spa') return sectorStep(t, offset)
   const sin = Math.sin(s.yaw),
     cos = Math.cos(s.yaw)
   const x = s.x + offset * sin,
