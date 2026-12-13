@@ -1,12 +1,13 @@
 import * as T from 'three'
 import { rng } from '../objects.js'
+import { spruceGeometry } from '../forest.js'
 import { SPA_START, SPA_END, spaPoint } from './spa.js'
 
 const { sin, cos, PI, hypot } = Math
 const { smoothstep } = T.MathUtils
 
-// Unit-height trees. Finer meshes add secondary foliage to the same basic
-// branch pattern. Vertex light accounts for the dark interior of the canopy.
+// Unit-height trees. Finer meshes resolve the individual sprays on a spruce
+// or the lobes of a broadleaf crown. Vertex light darkens the interior.
 function timber(spruce, level) {
   const rand = rng(spruce ? 9432 : 4521)
   const verts = [],
@@ -15,56 +16,64 @@ function timber(spruce, level) {
   function triangle(a, b, c, trunk = false) {
     for (const [x, y, z, v] of [a, b, c]) {
       verts.push(x, y, z)
-      if (trunk) rgb.push(v * 1.7, v, v * 0.72)
-      else rgb.push(v * 0.65, v, v * 0.68)
+      if (trunk) rgb.push(v * 2.45, v, v * 0.72)
+      else rgb.push(v * 0.69, v, v * 0.63)
     }
     const u = rand(),
       v = rand()
     uv.push(u, v, u + 0.19, v + 0.07, u + 0.02, v + 0.25)
   }
-  const rings = spruce ? [3, 5, 9] : [2, 4, 6]
-  const count = rings[level]
-  const sides = [5, 8, 14][level]
+  const tau = 2 * PI
   if (level > 0) {
-    for (let k = 0; k < sides; k++) {
-      const t = (2 * PI * k) / sides
-      const u = (2 * PI * (k + 1)) / sides
+    const n = level === 2 ? 8 : 4
+    for (let k = 0; k < n; k++) {
+      const t = (tau * k) / n,
+        u = (tau * (k + 1)) / n
       triangle(
-        [0.017 * cos(t), -0.045, 0.017 * sin(t), 0.14],
-        [0.017 * cos(u), -0.045, 0.017 * sin(u), 0.14],
+        [0.014 * cos(t), -0.045, 0.014 * sin(t), 0.19],
+        [0.014 * cos(u), -0.045, 0.014 * sin(u), 0.19],
         [0, 0.67, 0, 0.27],
         true,
       )
     }
   }
-  for (let i = 0; i < count; i++) {
-    const f = i / count
-    const base = spruce ? 0.16 + f * 0.79 : 0.25 + f * 0.67
-    const top = Math.min(1, base + 1.18 / count + 0.12)
-    const w = spruce ? 0.199 * (1 - 0.83 * f) : 0.22 * Math.sqrt(1 - (f - 0.23) ** 2)
-    const offset = (spruce ? 0.013 : 0.056) * sin(2 * i)
-    const vertex = (j, scale = 1) => {
-      const t = ((j + 0.28 * i) * 2 * PI) / sides
-      const r = w * scale * (0.86 + 0.18 * cos(37 * t))
-      const h = base + 0.044 * sin(8 * t) + (1 - scale) * 0.17
-      const lit = (0.47 + f * 0.42) * (0.77 + rand() * 0.4)
-      return [r * cos(t) + offset, h, r * sin(t), lit]
-    }
-    const center = [0, top, offset, i === count - 1 ? 1 : 0.22]
-    for (let j = 0; j < sides; j++) {
-      const a = vertex(j),
-        b = vertex(j + 1)
-      if (level < 2) triangle(center, b, a)
-      else {
-        const mid = vertex(j + 0.5, 0.65)
-        mid[1] += 0.025
-        triangle(center, mid, a)
-        triangle(center, b, mid)
-        triangle(mid, b, a)
-        const tip = vertex(j + 0.5, 1.17)
-        if (!spruce) tip[1] += 0.064
-        triangle(mid, tip, a)
-        triangle(mid, b, tip)
+
+  if (spruce && level > 0) {
+    const boughs = level === 2 ? spruceGeometry(rand, 74, 1) : spruceGeometry(rand, 21, 0)
+    verts.push(...boughs.attributes.position.array)
+    rgb.push(...boughs.attributes.color.array)
+    uv.push(...boughs.attributes.uv.array)
+  } else {
+    // Spiral of irregular sprays distributed over a rounded envelope.
+    const count = spruce ? 3 : [2, 6, 24][level]
+    const sides = [5, 5, 7][level]
+    for (let i = 0; i < count; i++) {
+      const f = i / count
+      const t = i * 2.399
+      const y = (spruce ? 0.08 : 0.31) + f * (spruce ? 0.84 : 0.59)
+      const reach = 0.144 * Math.sqrt(1 - f) * (level === 2 ? 1 : level === 1 ? 0.7 : 0)
+      const x = reach * cos(t),
+        z = reach * sin(t)
+      const radius = spruce ? 0.21 * (1 - 0.83 * f) : [0.216, 0.154, 0.109][level] * (1.1 - 0.3 * f)
+      const light = (0.66 + 0.28 * f) * (0.81 + 0.3 * rand())
+      const top = [x, Math.min(1, y + [0.55, 0.29, 0.145][level]), z, light * 1.14]
+      const root = [x * 0.6, y - 0.088, z * 0.6, light * 0.18]
+      const outline = []
+      for (let j = 0; j < sides; j++) {
+        const a = t + (tau * j) / sides
+        const r = radius * (0.72 + rand() * 0.63)
+        outline.push([
+          x + r * cos(a),
+          y + rand() * 0.11 - 0.04,
+          z + r * sin(a),
+          light * (0.4 + rand() * 0.45),
+        ])
+      }
+      for (let j = 0; j < sides; j++) {
+        const a = outline[j],
+          b = outline[(j + 1) % sides]
+        triangle(a, top, b)
+        if (level > 0) triangle(a, b, root)
       }
     }
   }
@@ -78,6 +87,7 @@ function timber(spruce, level) {
 
 export function plantForest(site, land, needles) {
   const random = rng(2412)
+  const brush = rng(3941)
   const species = [true, false].map((spruce) => [0, 1, 2].map((level) => timber(spruce, level)))
   const tree = new T.Object3D()
   const tint = new T.Color()
@@ -91,7 +101,7 @@ export function plantForest(site, land, needles) {
     let d = Infinity
     for (const p of path) d = Math.min(d, hypot(p.x - x1, p.z - z1))
     if (d > 1800 + size * 0.71) return
-    if (size > 120 && d < 380 + size * 0.71) {
+    if (size > 120 && d < 264 + size * 0.71) {
       for (let j = 0; j < 3; j++) {
         for (let i = 0; i < 3; i++) grove(x0 + 120 * i, z0 + 120 * j, 120)
       }
@@ -108,17 +118,31 @@ export function plantForest(site, land, needles) {
       const cluster = sin(x / 23) * cos(z / 36)
       const kind = random() + 0.32 * cluster > 0.77 ? 1 : 0
       const h = (kind ? 9 : 13) + random() * 13 + 4 * sin(x / 58 + sin(z / 60)) + 3 * cluster
-      const width = h * (0.82 + 0.49 * random() + 0.62 * fraction)
+      const width = h * (0.91 + 0.57 * random() + 0.71 * fraction)
       tree.position.set(x, y - 0.45 - 2 * fraction, z)
       tree.rotation.y = 2 * PI * random()
       tree.scale.set(width, h, width)
       tree.updateMatrix()
       tint.setHSL(
         (kind ? 0.205 : 0.267) + random() * 0.073,
-        0.26 + random() * 0.31,
-        0.052 + 0.044 * kind + random() * 0.087,
+        0.16 + random() * 0.28,
+        0.052 + 0.025 * kind + random() * 0.073,
       )
       stems[kind].push([tree.matrix.clone(), tint.clone()])
+      // Scatter shorter broadleaf growth under the roadside canopy.
+      if (distance < 70 && distance > 14 && brush() < 0.29) {
+        const a = x + brush() * 5 - 2.5,
+          b = z + brush() * 5 - 2.5
+        const shrub = land.sample(a, b)
+        if (shrub.cover < 0.22 || shrub.distance < 10) continue
+        tree.position.set(a, shrub.y - 1, b)
+        tree.scale.set(8 + brush() * 7, 3.5 + brush() * 4.1, 8 + brush() * 6)
+        tree.updateMatrix()
+        stems[1].push([
+          tree.matrix.clone(),
+          new T.Color().setHSL(0.195 + brush() * 0.075, 0.41, 0.13),
+        ])
+      }
     }
     stems.forEach((instances, kind) => {
       if (!instances.length) return
@@ -153,7 +177,7 @@ export function plantForest(site, land, needles) {
     follow({ x, z }) {
       for (const { mesh, shapes, x1, z1 } of layers) {
         const r2 = (x - x1) ** 2 + (z - z1) ** 2
-        mesh.geometry = shapes[r2 < 158 ** 2 ? 2 : r2 < 420 ** 2 ? 1 : 0]
+        mesh.geometry = shapes[r2 < 152 ** 2 ? 2 : r2 < 341 ** 2 ? 1 : 0]
         mesh.castShadow = r2 < 240 ** 2
       }
     },

@@ -97,7 +97,29 @@ function anchors({ p, dx, dz }) {
   })
 }
 
-export function buildWalls(site, maps, net, metal) {
+// Boards are on the pit wall, above the foot of the concrete. Keeping
+// them on the swept ribbon prevents floating decals on the descent.
+function panels(site, signs) {
+  const panel = [
+    [-0.014, 0.16, 0],
+    [-0.014, 0.94, 1],
+  ]
+  const names = [signs.brand, signs.wall, signs.ad]
+  for (let n = 0; n < 6; n++) {
+    const front = names[n % 3].clone()
+    front.side = T.DoubleSide
+    const sheet = ribbon(site, front)
+    const start = 448 + n * 72
+    for (let i = 0; i < 63; i++) {
+      const t = start + i
+      const u = (i % 7) / 7
+      sheet.strip(sample(t, -1), sample(t + 1, -1), panel, white, 1 - u, 1 - u - 1 / 7)
+    }
+    sheet.flush()
+  }
+}
+
+export function buildWalls(site, maps, net, metal, signs) {
   const cement = surface(0xffffff, 0.83, 0, {
     side: T.DoubleSide,
     vertexColors: true,
@@ -123,7 +145,10 @@ export function buildWalls(site, maps, net, metal) {
         supports = new Section(site)
       const end = Math.min(start + 160, SPA_END)
       for (let s = start; s < end; ) {
-        const t = Math.min(end, s + (s < 340 ? 0.5 : 1))
+        // Tighter chords at the hairpin keep the front face within a few
+        // millimetres of the physical edge despite the wide gravel trap.
+        const step = s >= 224 && s < 280 ? 0.125 : s < 340 || (s >= 868 && s < 1292) ? 0.5 : 1
+        const t = Math.min(end, s + step)
         const b = sample(t, side)
         const span = Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z)
         const blocks = (s >= 211 && s < 391) || (s >= 886 && s < 1230)
@@ -151,6 +176,8 @@ export function buildWalls(site, maps, net, metal) {
       supports.flush()
     }
   }
+
+  if (signs) panels(site, signs)
 
   // The actual end faces remain visible after crossing the timed finish.
   const ends = new Section(site)

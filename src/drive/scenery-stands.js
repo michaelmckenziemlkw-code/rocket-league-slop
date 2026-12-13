@@ -43,7 +43,16 @@ function grandstand(site, kit, start, end, rows, roof, gap, seats) {
   const top = deck + 0.468 * rows
   // Continuous foundations, glazed boxes below the upper tribune and
   // a narrow walkway directly in front of the seating.
-  s.box(matte, 0x73706c, width * 0.5, -8.6, 0, width + 0.9, 17.4, length)
+  s.box(kit.concrete, 0xb9b7b0, width * 0.5, -8.6, 0, width + 0.9, 17.4, length)
+  s.box(metal, iron, -0.5, 0.21, 0, 0.19, 0.45, length + 0.38)
+  if (rows > 20) {
+    // Strings of low advertising boards against the retaining wall.
+    for (let i = 0; i < 4; i++) {
+      const z = 16 * i - length / 2 + 8
+      s.box(metal, iron, -0.52, -2.16, z, 0.13, 2.52, 15.92)
+      s.sign(i % 2 ? signs.wall : signs.brand, -0.6, -2.16, z, 15.83, 2.37, -PI / 2)
+    }
+  }
   s.box(metal, white, width * 0.5, deck - 0.18, 0, width + 2.6, 0.43, length + 0.4)
   s.box(metal, iron, -1.23, deck + 1.1, 0, 0.059, 0.059, length)
   for (let i = 0; i < rows; i++) {
@@ -96,6 +105,11 @@ function grandstand(site, kit, start, end, rows, roof, gap, seats) {
   }
   for (let j = 0; j <= bays; j++) {
     const z = 8 * j - length / 2
+    s.box(matte, 0x686661, -0.49, -8.6, z, 0.13, 17.4, 0.095)
+    if (rows > 20) {
+      // Exposed foundations under the high side of the grandstand.
+      s.box(matte, 0xa29983, 0.11, -8.5, z, 1.08, 17, 0.28)
+    }
     if (j < bays) {
       s.box(glass, 0xaabfd0, width / 2, deck / 2, z + 4, width, deck, 7.99)
       if (rows > 20) s.sign(signs.windows, -0.01, deck / 2, z + 4, 7.92, deck - 0.49, -PI / 2)
@@ -203,6 +217,10 @@ function tower(site, kit) {
     }
   }
   s.box(metal, white, 0, 22.95, 6.13, 15.2, 5.9, 1.1)
+  s.sign(kit.signs.brand, 0, 18.42, 7.85, 10.5, 1.4)
+  for (const x of [-4.3, 4.3])
+    for (let i = 0; i < 32; i++)
+      s.box(metal, 0xb5b7b8, x + i * 0.09 - 1.42, 23.12, 6.7, 0.032, 5.5, 0.069)
   // Clock is a static architectural detail, independent of the lap timer.
   const clock = surface(0xffffff, 0.64, 0, {
     map: paint(512, 512, (g, w, h) => {

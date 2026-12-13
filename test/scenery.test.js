@@ -44,7 +44,17 @@ test('Spa walls meet the straight and keep the traversable edge in view', () => 
       const p = spaProject(position.getX(i), position.getZ(i))
       const clearance = Math.abs(p.lateral) - (p.lateral > 0 ? p.left : p.right)
       assert.ok(clearance > -0.001 && clearance < 0.8)
-      if (Math.abs(clearance) < 0.001) span++
+      if (Math.abs(clearance) < 0.001) {
+        span++
+        if (i % 2 !== 0) continue
+        const mid = spaProject(
+          (position.getX(i) + position.getX(i + 1)) / 2,
+          (position.getZ(i) + position.getZ(i + 1)) / 2,
+        )
+        assert.ok(
+          Math.abs(Math.abs(mid.lateral) - (mid.lateral > 0 ? mid.left : mid.right)) < 0.005,
+        )
+      }
     }
   }
   assert.ok(span > 2 * (SPA_END - SPA_JOIN))

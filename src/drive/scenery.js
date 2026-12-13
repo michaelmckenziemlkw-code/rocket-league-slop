@@ -76,9 +76,9 @@ function distanceBoards(site, kit) {
   for (const distance of [150, 100, 50]) {
     const p = edge(248 - distance, 1, 1.1)
     const panel = board(String(distance))
-    s.box(kit.metal, iron, p.x, 2, p.z, 0.12, 6, 0.19)
-    s.box(kit.metal, iron, p.x, 4.89, p.z, 2.28, 1.19, 0.16)
-    s.sign(panel, p.x, 4.89, p.z - 0.09, 2.21, 1.12, PI)
+    s.box(kit.metal, iron, p.x, p.y + 1.5, p.z, 0.12, 7, 0.19)
+    s.box(kit.metal, iron, p.x, p.y + 4.89, p.z, 2.28, 1.19, 0.16)
+    s.sign(panel, p.x, p.y + 4.89, p.z - 0.09, 2.21, 1.12, PI)
   }
   s.flush()
 }
@@ -89,7 +89,14 @@ function distanceBoards(site, kit) {
 export function createSpaScenery(art, materials) {
   const site = new T.Group()
   site.name = 'Spa · Ardennes'
+  const stone = art.cement.clone()
+  stone.repeat.set(14, 3)
+  stone.needsUpdate = true
+  const relief = art.cementN.clone()
+  relief.repeat.copy(stone.repeat)
+  relief.needsUpdate = true
   const kit = {
+    concrete: surface(0xffffff, 0.86, 0, { map: stone, normalMap: relief }),
     metal: surface(0xffffff, 0.44, 0.54),
     matte: surface(0xffffff, 0.81, 0.06),
     glass: surface(0x899aa7, 0.16, 0.41),
@@ -99,7 +106,7 @@ export function createSpaScenery(art, materials) {
   const ground = new T.Mesh(land.geo, materials[0])
   ground.receiveShadow = true
   site.add(ground)
-  buildWalls(site, art, kit.signs.net, kit.metal)
+  buildWalls(site, art, kit.signs.net, kit.metal, kit.signs)
   buildStands(site, kit)
   bridge(site, kit, 687, false)
   bridge(site, kit, SPA_FINISH, true)
