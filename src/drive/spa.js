@@ -8,7 +8,8 @@ const clamp = (x, a, b) => min(b, max(a, x))
 const smooth = (t) => t * t * (3 - 2 * t)
 
 function span(table, s) {
-  let lo = 0, hi = table.length - 1
+  let lo = 0,
+    hi = table.length - 1
   while (hi > lo + 1) {
     const m = (lo + hi) >> 1
     if (s >= table[m][0]) lo = m
@@ -19,7 +20,9 @@ function span(table, s) {
 
 function curve(s) {
   if (s <= bends[0][0] || s >= bends.at(-1)[0]) return 0
-  const i = span(bends, s), a = bends[i], b = bends[i + 1]
+  const i = span(bends, s),
+    a = bends[i],
+    b = bends[i + 1]
   return (a[1] + ((b[1] - a[1]) * (s - a[0])) / (b[0] - a[0])) / 1000
 }
 
@@ -33,9 +36,12 @@ function derivative(a, b, da, db, t) {
 // Integrate curvature once. Half-metre samples with unit tangent Hermite
 // interpolation keep direction continuous, also between graphics vertices.
 const samples = []
-let x = 0, z = SPA_START - 6, yaw = 0
+let x = 0,
+  z = SPA_START - 6,
+  yaw = 0
 for (let s = SPA_START; s <= SPA_END; s += 0.5) {
-  const k = curve(s), k1 = curve(s + 0.5)
+  const k = curve(s),
+    k1 = curve(s + 0.5)
   samples.push({ x, z, yaw, k, dx: sin(yaw), dz: cos(yaw) })
   const mid = yaw + (3 * k + k1) / 16
   const next = yaw + (k + k1) / 4
@@ -47,7 +53,9 @@ for (let s = SPA_START; s <= SPA_END; s += 0.5) {
 function plan(p, s) {
   const index = (s - SPA_START) * 2
   const i = clamp(floor(index), 0, samples.length - 2)
-  const t = index - i, a = samples[i], b = samples[i + 1]
+  const t = index - i,
+    a = samples[i],
+    b = samples[i + 1]
   p.s = s
   p.x = cubic(a.x, b.x, a.dx / 2, b.dx / 2, t)
   p.z = cubic(a.z, b.z, a.dz / 2, b.dz / 2, t)
@@ -67,7 +75,8 @@ const cell = 32
 const key = (i, j) => i * 8192 + j
 for (const n of candidates) {
   const { x, z } = samples[n]
-  const a = floor(x / cell), b = floor(z / cell)
+  const a = floor(x / cell),
+    b = floor(z / cell)
   for (let i = a - 3; i <= a + 3; i++)
     for (let j = b - 3; j <= b + 3; j++) {
       const id = key(i, j)
@@ -77,10 +86,12 @@ for (const n of candidates) {
 }
 
 function project(p, x, z) {
-  let best = Infinity, start = 0
+  let best = Infinity,
+    start = 0
   const indices = grid.get(key(floor(x / cell), floor(z / cell))) || candidates
   for (let i = 0; i < indices.length; i++) {
-    const idx = indices[i], q = samples[idx]
+    const idx = indices[i],
+      q = samples[idx]
     const d = (x - q.x) ** 2 + (z - q.z) ** 2
     if (d < best) {
       best = d
@@ -90,7 +101,8 @@ function project(p, x, z) {
   let s = SPA_START + start / 2
   for (let i = 0; ; i++) {
     plan(p, s)
-    const u = x - p.x, v = z - p.z
+    const u = x - p.x,
+      v = z - p.z
     p.lateral = u * p.dz - v * p.dx
     p.along = u * p.dx + v * p.dz
     if (abs(p.along) < 1e-8 || i >= 5) break
@@ -102,7 +114,10 @@ function project(p, x, z) {
 }
 
 function dimensions(p) {
-  const s = p.s, i = span(sections, s), a = sections[i], b = sections[i + 1]
+  const s = p.s,
+    i = span(sections, s),
+    a = sections[i],
+    b = sections[i + 1]
   const t = smooth(clamp((s - a[0]) / (b[0] - a[0]), 0, 1))
   p.halfWidth = a[1] + t * (b[1] - a[1])
   p.left = a[2] + t * (b[2] - a[2])
@@ -130,8 +145,10 @@ function dimensions(p) {
 // Shape-preserving Hermite slopes. Zero at each local extremum.
 const rates = crossfall.map(([s, value], i) => {
   if (i === 0 || i === crossfall.length - 1) return 0
-  const a = crossfall[i - 1], b = crossfall[i + 1]
-  const l = (value - a[1]) / (s - a[0]), r = (b[1] - value) / (b[0] - s)
+  const a = crossfall[i - 1],
+    b = crossfall[i + 1]
+  const l = (value - a[1]) / (s - a[0]),
+    r = (b[1] - value) / (b[0] - s)
   return l * r > 0 ? (2 * l * r) / (l + r) : 0
 })
 function height(p) {
@@ -140,12 +157,18 @@ function height(p) {
     p.y = p.grade = p.bank = 0
     return 0
   }
-  const i = span(profile, s), a = profile[i], b = profile[i + 1]
-  const h = b[0] - a[0], t = (s - a[0]) / h
-  const da = h * a[2] * 0.01, db = h * b[2] * 0.01
+  const i = span(profile, s),
+    a = profile[i],
+    b = profile[i + 1]
+  const h = b[0] - a[0],
+    t = (s - a[0]) / h
+  const da = h * a[2] * 0.01,
+    db = h * b[2] * 0.01
   const y = cubic(a[1], b[1], da, db, t)
   p.grade = derivative(a[1], b[1], da, db, t) / h
-  const j = span(crossfall, s), l = crossfall[j], r = crossfall[j + 1]
+  const j = span(crossfall, s),
+    l = crossfall[j],
+    r = crossfall[j + 1]
   const d = r[0] - l[0]
   p.bank = cubic(l[1], r[1], rates[j] * d, rates[j + 1] * d, (s - l[0]) / d) / 100
   p.y = y + p.bank * p.lateral + p.rise
@@ -170,7 +193,8 @@ export function spaProject(x, z) {
   return finish(p)
 }
 function surface(p) {
-  const a = p.lateral, d = abs(a) - p.halfWidth
+  const a = p.lateral,
+    d = abs(a) - p.halfWidth
   if (d <= 0) return 'tarmac'
   if (d < (a > 0 ? p.kerbLeft : p.kerbRight)) return 'kerb'
   if (abs(a) <= (a > 0 ? p.apronLeft : p.apronRight)) return 'apron'
