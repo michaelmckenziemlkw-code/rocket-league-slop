@@ -12,20 +12,20 @@ function settle(speed, wet, steer) {
   }
   return car
 }
-export function approachTurn(kmh, g, wet) {
+export function approachTurn(kmh, g, wet, direction = 1) {
   let low = 0,
     high = 0.24,
     steer,
     car
   for (let i = 0; i < 12; i++) {
     steer = (low + high) * 0.5
-    car = settle(kmh / 3.6, wet, steer)
-    if (car.ay < g * 9.81) low = steer
+    car = settle(kmh / 3.6, wet, direction * steer)
+    if (direction * car.ay < g * 9.81) low = steer
     else high = steer
   }
-  if (Math.abs(car.ay / 9.81 - g) > 0.002 || Math.abs(car.u * 3.6 - kmh) > 0.5)
+  if (Math.abs((direction * car.ay) / 9.81 - g) > 0.002 || Math.abs(car.u * 3.6 - kmh) > 0.5)
     throw new Error('Corner target not reached')
-  return { car, steer, wet }
+  return { car, steer: direction * steer, wet }
 }
 export function transient(entry, input) {
   const car = structuredClone(entry.car)

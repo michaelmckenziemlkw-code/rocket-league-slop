@@ -96,6 +96,8 @@ export function createCar() {
     steer: 0,
     gas: 0,
     brake: 0,
+    axleTorque: 0,
+    diffTorque: 0,
     tc: 0,
     abs: false,
     distance: 0,
@@ -122,7 +124,15 @@ function peakAngle(w, capacity, wet) {
   const ratio = w.load / nominal
   const slope = (w.front ? 18.5 : 21) * (1 - 0.18 * wet)
   const cornering = (slope * w.load * (1 + 0.21)) / (1 + 0.21 * ratio * ratio)
-  return clip((shape * stiffness * capacity) / max(1, cornering), 0.08, 0.32)
+  return atan(clip((shape * stiffness * capacity) / max(1, cornering), 0.08, 0.32))
+}
+
+// Tan(alpha) is the ratio of lateral to longitudinal contact speed.
+// Blend the carcass response into isotropic sliding at gross slip. Use
+// the candidate slip in the wheel solve, including the first locked step.
+function lateralDemand(elastic, sliding, slip) {
+  const x = clip((abs(slip) - 0.15) / 0.65, 0, 1)
+  return elastic + x * x * (3 - 2 * x) * (sliding - elastic)
 }
 
 // Solve the contact impulse and wheel speed together. Explicit slip diverges
@@ -140,8 +150,8 @@ function contact(w, forward, across, torque, braking, wet) {
   // to the pavement. With all wheels locked the steering angle should
   // not create a significant change of direction.
   const peak = 0.108 - 0.023 * wet
-  const sliding = clip((abs(w.slip) - 0.18) / 0.62, 0, 1)
-  const lateral = ((1 - sliding) * w.angle) / w.peakAngle - (sliding * across) / (speed * peak)
+  const elastic = Math.tan(w.angle) / Math.tan(w.peakAngle)
+  const sliding = -across / (speed * peak)
   const delta = STEP / w.inertia
   const free = w.omega + delta * torque
   const stop = braking * delta
@@ -152,7 +162,9 @@ function contact(w, forward, across, torque, braking, wet) {
     const force = (low + high) * 0.5
     const trial = free - delta * r * force
     const spin = trial - clip(trial, -stop, stop)
-    const k = (spin * r - forward) / (speed * peak)
+    const slip = (spin * r - forward) / speed
+    const k = slip / peak
+    const lateral = lateralDemand(elastic, sliding, slip)
     const tire = capacity * response(k, lateral) * k
     if (abs(tire - force) < 0.00001) {
       low = high = force
@@ -165,8 +177,9 @@ function contact(w, forward, across, torque, braking, wet) {
   const spin = free - delta * r * w.fx
   w.omega = spin - clip(spin, -stop, stop)
   w.slip = (r * w.omega - forward) / speed
+  const lateral = lateralDemand(elastic, sliding, w.slip)
   w.fy = capacity * response(w.slip / peak, lateral) * lateral
-  w.demand = hypot(w.angle / w.peakAngle, w.slip / peak)
+  w.demand = hypot(lateral, w.slip / peak)
   w.usage = capacity > 0 ? min(1, hypot(w.fx, w.fy) / capacity) : 0
   w.spin = (w.spin + w.omega * STEP) % (2 * Math.PI)
 }
@@ -184,7 +197,7 @@ export function shift(s, gear) {
 // the friction circle. Using actual Fy alone would free up more torque
 // whenever a spinning tyre loses its side force.
 function driveReserve(w, wet) {
-  const y = min(1, abs(w.angle) / w.peakAngle)
+  const y = min(1, abs(Math.tan(w.angle)) / Math.tan(w.peakAngle))
   const demand = y * response(0, y)
   return traction(w.load, false, wet) * Math.sqrt(1 - 0.97 * demand * demand)
 }
@@ -226,6 +239,15 @@ function drive(s, tc, auto, wet) {
   return (impulse * ratio * efficiency) / STEP
 }
 
+// Equal and opposite torques resist the rear wheel speed difference.
+// Ramp up coast locking over 120 Nm of back torque, avoiding a step
+// as the clutch opens or the driver picks up the throttle.
+export function differentialTorque(driveTorque, deltaOmega) {
+  const coast = clip(-driveTorque / 120, 0, 1)
+  const lock = abs(driveTorque) * (0.14 + 0.08 * coast) + 32
+  return clip(deltaOmega * (16 + 26 * coast), -lock, lock)
+}
+
 export function tick(s, input, road) {
   const {
     gas = 0,
@@ -243,11 +265,9 @@ export function tick(s, input, road) {
   const q = 0.5 * 1.225 * s.u * s.u
   suspension(s, q, spec, STEP, road)
   const axleTorque = drive(s, tc, auto, wet)
-  // Viscous limited slip differential. The equal and opposite torques
-  // resist wheel speed differences without adding drive to the axle.
-  const coast = axleTorque * sign(s.gear) < 0
-  const lock = abs(axleTorque) * (coast ? 0.22 : 0.14) + 32
-  const diff = clip((s.wheels[2].omega - s.wheels[3].omega) * (coast ? 42 : 16), -lock, lock)
+  const diff = differentialTorque(axleTorque * sign(s.gear), s.wheels[2].omega - s.wheels[3].omega)
+  s.axleTorque = axleTorque
+  s.diffTorque = diff
   let fx = 0,
     fz = 0,
     moment = 0

@@ -1,8 +1,8 @@
 // Seven vertical degrees of freedom about the laden static equilibrium.
 // Up is positive. Pitch raises the nose and roll raises the left side.
 // SI units. Rates are wheel rates, already including motion ratios.
-const front = { mass: 38, spring: 42000, bump: 3450, rebound: 5100, bar: 17200, tyre: 248000 }
-const rear = { mass: 45, spring: 65000, bump: 4750, rebound: 6900, bar: 8500, tyre: 286000 }
+const front = { mass: 38, spring: 42000, bump: 3450, rebound: 5100, bar: 19200, tyre: 248000 }
+const rear = { mass: 45, spring: 65000, bump: 4750, rebound: 6900, bar: 6500, tyre: 286000 }
 export function verticalCorner(isFront, staticLoad) {
   const rates = isFront ? front : rear
   return {

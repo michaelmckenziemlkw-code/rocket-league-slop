@@ -54,7 +54,7 @@ export function session({ garage, rig, camera, light, weather, restore, markers,
   function recordKey() {
     return [
       settingsKey,
-      '042',
+      '043',
       trial.mode,
       weather(),
       +prefs.auto,
