@@ -7,8 +7,8 @@ session=apex-public
 case "${3:-public}" in
   public) ;;
   preview)
-    if [[ "$port" == 3100 || "$port" == 3101 ]]; then
-      echo "Use a separate port for the preview, for example 3103." >&2
+    if [[ "$port" =~ ^310[0-3]$ ]]; then
+      echo "Use a separate port for the preview, for example 3104." >&2
       exit 1
     fi
     session=apex-preview
@@ -53,6 +53,19 @@ if [[ "$session" == apex-public && -f "$current/release-channel" &&
       "$(cat "$current/release-channel")" != "$channel" && "${APEX_CHANNEL:-}" != "$channel" ]]; then
   echo 'Changing release channels needs an explicit target.' >&2
   exit 1
+fi
+# The installed updater runs this file from Git, even when Next itself
+# hasn't changed. Leave connected players and the active build ID intact.
+if [[ $session == apex-public && $channel == apex-next && $port == 3100 &&
+      ${APEX_CHANNEL:-} == apex-next && -n ${APEX_UPDATE_STATE:-} ]]; then
+  active=$(curl --noproxy '*' -fsS --max-time 3 "http://$host:$port/api/session" |
+    sed -n 's/.*"build":"\([0-9a-f]\{40\}\)".*/\1/p' || true)
+  if [[ $active =~ ^[0-9a-f]{40}$ ]] &&
+     git -C "$repo" diff --quiet "$active" "$commit" -- .        ':(exclude)README.md' ':(exclude)apex-restart.sh'        ':(exclude)scripts/deploy-public.sh' ':(exclude)scripts/start-classic.sh'; then
+    git -C "$repo" show "$commit:scripts/start-classic.sh" |
+      bash -s -- "$repo" "$host" 8>&-
+    exit 0
+  fi
 fi
 release=$(mktemp -d "$releases/release.XXXXXXXX")
 keep_release=false
@@ -104,6 +117,10 @@ for attempt in {1..12}; do
     # The old updater runs this script straight from the fetched commit. Sync
     # only after the new game is healthy and outside its rollback path.
     if [[ $session == apex-public && $channel == apex-next ]]; then
+      if [[ $port == 3100 && -n ${APEX_UPDATE_STATE:-} ]]; then
+        bash "$release/scripts/start-classic.sh" "$repo" "$host" 8>&- ||
+          echo 'Classic failed to start. Next is running.' >&2
+      fi
       bash "$release/scripts/sync-genesis.sh" "$repo" "$host" "$port" 8>&- ||
         echo 'Genesis update failed. Next is running. See /version.' >&2
     fi
