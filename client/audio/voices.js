@@ -203,6 +203,9 @@ const essential = new Set([
   'whale',
   'ping',
   'alert',
+  'lock',
+  'rush',
+  'mirror',
 ]);
 
 // Min spacing, send level, recipe. Strong transients are staggered so a
@@ -408,6 +411,37 @@ const cues = {
       v.tone([71, 135, 148, 91], 0.61, 0.135, 0, 0.108, 'bite', 0.47);
       v.tone([186, 326, 496, 397, 489, 288], 0.53, 0.089, 0.031, 0.122, 'reed');
       v.spray(1870, 544, 0.34, 0.17, 0.142, 0.073);
+    },
+  ],
+  // Separate cooldowns keep a distant whale, bite or charge from
+  // swallowing a shell response, mirror crossing or guardian flyby.
+  lock: [
+    0.4,
+    0.31,
+    (v) => {
+      v.tick(0.083, 0.86);
+      v.ring(541, 1.14, 0.099, 0.136, true);
+      v.tone([1290, 1440, 1400], 0.38, 0.046, 0.18, 0.037);
+    },
+  ],
+  mirror: [
+    0.23,
+    0.49,
+    (v) => {
+      v.spray(224, 2250, 0.43, 0.29, 0, 0.16);
+      v.tone([184, 367, 821, 1600], 0.32, 0.081, 0, 0.09, 'shell');
+      v.tone([1560, 672, 244, 139], 0.53, 0.067, 0.09, 0.084);
+      v.ring(1433, 0.91, 0.052, 0.233);
+    },
+  ],
+  rush: [
+    0.57,
+    0.37,
+    (v) => {
+      v.spray(126, 1288, 0.68, 0.38, 0, 0.19);
+      v.spray(1330, 145, 1.09, 0.32, 0.19, 0.13);
+      v.tone([89, 134, 76, 48], 0.95, 0.19, 0.04, 0.163, 'bite', 0.39);
+      v.tone([204, 301, 198, 112], 0.81, 0.083, 0.087, 0.21, 'reed');
     },
   ],
   alert: [

@@ -200,6 +200,7 @@ export class Stream {
       (u.a ||
         now - this.sent >= 67 ||
         !before ||
+        !!(u.x || u.y) !== !!(before.x || before.y) ||
         ((u.x !== before.x || u.y !== before.y) && now - this.sent >= 21))
     ) {
       const n = ++this.seq;

@@ -60,10 +60,18 @@ export class Rooms {
     this.revision = revision;
     this.source = source;
   }
-  attach(wire, now = performance.now()) {
+  attach(wire, now = performance.now(), join) {
     if (this.clients.size >= CLIENT_LIMIT) {
-      wire.close();
-      return null;
+      // A relay rejoin immediately replaces the old link in the same request.
+      const room = this.rooms.get(join?.code);
+      const replacing =
+        this.clients.size === CLIENT_LIMIT &&
+        typeof join?.resume === 'string' &&
+        room?.g.players.some((p) => p.resume === join.resume && room.links.has(p.id));
+      if (!replacing) {
+        wire.close();
+        return null;
+      }
     }
     const client = {
       wire,
@@ -186,7 +194,20 @@ export class Rooms {
     if (msg.r !== g.rev) return;
     room.activity = now;
     const setup = g.phase === 'lobby' || isEnd(g.phase);
-    if (msg.t === 'profile' && setup && typeof msg.name === 'string') {
+    if (msg.t === 'pin' && isLive(g.phase) && !g.paused) {
+      if (
+        !Number.isInteger(msg.x) ||
+        !Number.isInteger(msg.y) ||
+        msg.x < 0 ||
+        msg.x > g.map.width ||
+        msg.y < 0 ||
+        msg.y > g.map.height
+      )
+        return this.invalid(c);
+      if (g.time - p.pinAt < 1.38) return;
+      p.pinAt = g.time;
+      g.emit('pin', { x: msg.x, y: msg.y, id: p.id }, p.paint);
+    } else if (msg.t === 'profile' && setup && typeof msg.name === 'string') {
       p.name = normalizeName(msg.name) || p.name;
       p.paint = availablePaint(g, msg.paint, p);
       g.dirty = true;

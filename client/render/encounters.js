@@ -1,4 +1,6 @@
 import { TAU, near, clamp } from '../../shared/math.js';
+import { RELICS } from '../../shared/design.js';
+import { drawRelic } from '../art/relics.js';
 import { drawWarden } from '../art/warden.js';
 const { sin, cos, abs } = Math;
 const gold = 0xffce75,
@@ -120,4 +122,50 @@ export function relayGlow(r, fx, s, t) {
 }
 function stdArc(u) {
   return 4 * u * (1 - u);
+}
+
+export function relics(r, s, t, cam) {
+  const zone = s.map.zone;
+  for (const [i, site] of s.map.relics.entries()) {
+    const { x, y } = site;
+    if (abs(x - cam.cx) > cam.w / cam.z / 2 + 228 || abs(y - cam.cy) > cam.h / cam.z / 2 + 228) continue;
+    const { hue } = RELICS[zone],
+      phase = t + i * 3;
+    const awake = !(s.usedRelics & (1 << i));
+    const ready = awake && near(site, s.me, 271) && !s.me.boost;
+    const a = awake ? 1 : 0.21;
+    r.draw('cloud', x, y + 17, 305, 266, 0, 0.49 * a, 0x0b1630);
+    r.draw('light', x, y, 431, 441, 0, (ready ? 0.78 : 0.41) * a, hue, true);
+    r.draw('ring', x, y, 223, 223, 0, a * (ready ? 0.98 : 0.56), hue, true);
+    r.draw('echo', x, y, 211, 211, phase * 0.24, a * 0.58, hue, true);
+    if (awake) {
+      // The pair of chevrons echoes the dash control. Four beats gather
+      // inward when the pilot is close enough to act.
+      for (let n = 0; n < 4; n++) {
+        const angle = Math.PI * (n + 0.5) * 0.5 + phase * 0.198,
+          u = cos(angle),
+          v = sin(angle);
+        const d = ready ? 130 - 14 * sin(phase * 4) : 114;
+        for (let j = 0; j < 2; j++) {
+          const depth = d + j * 11;
+          const tip = { x: x + u * depth, y: y + v * depth };
+          for (const sign of [-1, 1]) {
+            const end = { x: tip.x + u * 8 + sign * v * 9, y: tip.y + v * 8 - sign * u * 9 };
+            r.line(tip, end, ready ? 3.5 : 2, ready ? 0xffffe2 : hue, ready ? 0.91 : 0.71, true);
+          }
+        }
+        r.draw('spark', x + u * 86, y + v * 86, 9, 13, angle, 0.71, 0xffe6bb, true);
+      }
+      for (let n = 0; n < 12; n++) {
+        const angle = (TAU * n) / 12 - phase * 0.539;
+        const d = 91 + 13 * sin(phase * 1.41 + n * 7);
+        r.draw('dot', x + cos(angle) * d, y + sin(angle) * d, 5, 8, angle - 1.6, 0.6, hue, true);
+      }
+    }
+    const bob = sin(phase * 1.27) * 6;
+    drawRelic(r, zone, x, y + bob, zone === 2 ? 172 : 148, phase, a);
+    if (awake && zone === 4)
+      r.draw('light', x, y + bob - 21, 115, 137, 0, 0.46 + 0.22 * cos(t * 4.11), 0xff8c33, true);
+    if (awake && zone === 2) r.draw('light', x, y + bob, 135, 135, 0, 0.34 + 0.21 * cos(t * 3), 0x6ab7fa, true);
+  }
 }

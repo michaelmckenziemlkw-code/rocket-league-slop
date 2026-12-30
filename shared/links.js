@@ -82,7 +82,10 @@ export function follow(world, p) {
     trail(s, prev, s.order);
     prev = s;
   }
-  if (!near(p, world.map.dock, DOCK_RADIUS)) return;
+  if (near(p, world.map.dock, DOCK_RADIUS)) redeem(world, p, chain);
+}
+export function redeem(world, p, chain = cargo(world, p)) {
+  if (!chain.length) return;
   let n = 0;
   for (const s of chain) {
     s.owner = -1;

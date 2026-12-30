@@ -39,6 +39,7 @@ export function describe(g, code) {
         saves,
         passes,
         blocks,
+        relics,
         mods,
         vote,
         pick,
@@ -57,6 +58,7 @@ export function describe(g, code) {
         saves,
         passes,
         blocks,
+        relics,
         mods,
         vote,
         pick,
@@ -81,6 +83,7 @@ export function frame(g, now) {
   if (!isLive(g.phase)) return base;
   return {
     ...base,
+    used: g.usedRelics,
     a: g.shell ? [g.shell.open ? 1 : 0, q(Math.max(0, g.shell.until - g.time) * 100)] : null,
     w: g.warden?.mode
       ? [g.warden.mode, q(g.warden.x), q(g.warden.y), g.warden.dir, q(g.warden.timer * 100), g.warden.pace]
@@ -107,6 +110,7 @@ export function frame(g, now) {
       b.saved,
       b.finds,
       q(Math.max(0, b.call) * 100),
+      q(b.ember * 100),
     ]),
     s: g.stars
       .filter((b) => b.owner >= 0)
@@ -140,6 +144,7 @@ export function unpack(msg, meta, map) {
     wall: msg.wall,
   };
   if (!msg.p) return data;
+  data.usedRelics = msg.used || 0;
   data.shell = msg.a
     ? { ...map.gifts.find((s) => s.kind === 1), open: !!msg.a[0], left: msg.a[1] / 100 }
     : null;
@@ -169,6 +174,7 @@ export function unpack(msg, meta, map) {
     saved: b[18],
     finds: b[19],
     call: b[20] / 100,
+    ember: (b[21] || 0) / 100,
     tide: map.tide,
   }));
   data.stars = msg.s.map((b) => ({

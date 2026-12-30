@@ -243,6 +243,32 @@ async function run() {
   await phone.tap('#boost');
   await until(() => g.players[2].boost > 0, 'boost after landscape rotation');
   await snap(phone, 'landscape');
+  await phone.tap('#map-key');
+  await phone.waitForSelector('.enlarged #map-note');
+  await snap(phone, 'chart');
+  const box = await phone.locator('#chart').boundingBox();
+  await phone.touchscreen.tap(box.x + box.width * 0.68, box.y + box.height * 0.45);
+  await until(
+    async () =>
+      (await Promise.all(pages.map((p) => p.evaluate(() => game.hud.pins?.length)))).every((n) => n === 1),
+    'map marker',
+  );
+  const pins = await Promise.all(
+    pages.map((p) =>
+      p.evaluate(() => {
+        const { x, y, id } = game.hud.pins[0];
+        return { x, y, id };
+      }),
+    ),
+  );
+  assert.deepEqual(pins[0], pins[1]);
+  assert.deepEqual(pins[0], pins[2]);
+  assert.equal(pins[0].id, g.players[2].id);
+  await first.keyboard.press('Tab');
+  await first.waitForSelector('.enlarged #map-note');
+  await snap(first, 'chart-friend');
+  await first.keyboard.press('Escape');
+  assert.equal(await first.locator('.enlarged').count(), 0);
   await phone.setViewportSize({ width: 390, height: 844 });
   const id = g.players[1].id;
   const conn = r.links.get(id);

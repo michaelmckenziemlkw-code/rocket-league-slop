@@ -43,6 +43,9 @@ export class Input {
     this.keys.clear();
     this.presses = 0;
     this.held = null;
+    this.pressPointer = null;
+    this.pendingMove = null;
+    this.lastRepeat = -Infinity;
     this.stick = null;
     this.showStick();
   }
@@ -52,9 +55,9 @@ export class Input {
       if (!e.repeat) this.app.back();
       return;
     }
-    if (e.target.matches('input,textarea,select')) return;
+    if (e.target.matches('input,textarea,select') && !(e.code === 'KeyM' && e.target.type === 'range')) return;
     if (e.repeat) {
-      if (e.code === 'Space') e.preventDefault();
+      if (e.code === 'Space' || (e.code === 'Tab' && this.app.active)) e.preventDefault();
       return;
     }
     if (e.code === 'KeyM') return this.app.action('mute');
@@ -68,6 +71,11 @@ export class Input {
     if (action[e.code] || e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
     this.keys.add(e.code);
     this.presses |= action[e.code] || 0;
+    if (/^(Key[WASD]|Arrow(Left|Right|Down|Up))$/.test(e.code) || action[e.code] === DASH) {
+      const { x, y } = this.keyboard();
+      if (x || y) this.pendingMove = { x, y, at: performance.now() };
+      else this.pendingMove = null;
+    }
   }
   begin(e) {
     if (e.pointerType === 'touch' && !this.touch) {
@@ -81,14 +89,22 @@ export class Input {
       e.preventDefault();
       const n = Number(trigger.dataset.press);
       this.presses |= n;
+      if (n === SONAR) this.pressPointer = e.pointerId;
       trigger.classList.add('pressed');
       setTimeout(() => trigger.classList.remove('pressed'), 130);
       return;
     }
     if (e.target.closest('button,input,select,.window')) return;
+    if (this.app.hud.big) {
+      e.preventDefault();
+      this.app.hud.map();
+      return;
+    }
     if (e.pointerType === 'mouse') {
-      if (e.button === 2) this.presses |= SONAR;
-      else if (e.button === 1) this.presses |= DASH;
+      if (e.button === 2) {
+        this.presses |= SONAR;
+        this.pressPointer = e.pointerId;
+      } else if (e.button === 1) this.presses |= DASH;
       else if (e.button === 0) this.held = { id: e.pointerId, x: e.clientX, y: e.clientY };
     } else if (!this.stick) {
       const reversed = this.app.prefs.leftHand;
@@ -96,6 +112,7 @@ export class Input {
       const onSide = reversed ? e.clientX > innerWidth * 0.45 : e.clientX < innerWidth * 0.55;
       if (!onSide || !rect) {
         this.presses |= SONAR;
+        this.pressPointer = e.pointerId;
         return;
       }
       const radius = rect.width * 0.36;
@@ -131,6 +148,7 @@ export class Input {
       const l = Math.max(1, Math.hypot(x, y));
       s.x = x / l;
       s.y = y / l;
+      if (Math.hypot(s.x, s.y) > 0.115) this.pendingMove = { x: s.x, y: s.y, at: performance.now() };
       this.showStick();
     }
     if (this.held?.id === e.pointerId) {
@@ -149,6 +167,7 @@ export class Input {
       : '';
   }
   end(e) {
+    if (e.pointerId === this.pressPointer) this.pressPointer = null;
     if (this.held?.id === e.pointerId) this.held = null;
     if (this.stick?.id === e.pointerId) {
       this.stick = null;
@@ -173,6 +192,7 @@ export class Input {
     if (l > 0.21 || pressed.some(Boolean)) this.padActive = true;
     if (edge(9) || (edge(1) && !this.app.active)) this.app.back();
     else if (this.app.active) {
+      if (edge(3) || edge(8)) this.app.hud.map();
       if (edge(0) || edge(7)) this.presses |= SONAR;
       if (edge(1) || edge(5)) this.presses |= DASH;
       if (edge(2) || edge(4)) this.presses |= CALL;
@@ -195,15 +215,31 @@ export class Input {
       ? { x: (x / l) * amp, y: (y / l) * amp }
       : { x: Number(!!pressed[15]) - Number(!!pressed[14]), y: Number(!!pressed[13]) - Number(!!pressed[12]) };
   }
+  keyboard() {
+    const keys = this.keys;
+    return {
+      x: positive(keys, 'KeyD', 'ArrowRight') - positive(keys, 'KeyA', 'ArrowLeft'),
+      y: positive(keys, 'KeyS', 'ArrowDown') - positive(keys, 'KeyW', 'ArrowUp'),
+    };
+  }
   sample(t, cam, me) {
     const pad = this.gamepad(t);
     if (!this.app.active) {
       this.presses = 0;
       return neutral();
     }
-    const keys = this.keys;
-    let x = positive(keys, 'KeyD', 'ArrowRight') - positive(keys, 'KeyA', 'ArrowLeft');
-    let y = positive(keys, 'KeyS', 'ArrowDown') - positive(keys, 'KeyW', 'ArrowUp');
+    let { x, y } = this.keyboard();
+    // A movement and release can both arrive between two low-rate frames.
+    if (!x && !y && this.pendingMove && t - this.pendingMove.at < 240) ({ x, y } = this.pendingMove);
+    this.pendingMove = null;
+    const holding =
+      this.pressPointer != null ||
+      this.keys.has('Space') ||
+      this.keys.has('KeyE') ||
+      (this.padActive && (this.padKeys[0] || this.padKeys[7]));
+    if (holding && me && !me.down && !me.escaped && me.pulse <= 0 && t - (this.lastRepeat ?? -Infinity) > 320)
+      this.presses |= SONAR;
+    if (this.presses & SONAR) this.lastRepeat = t;
     if (this.stick) {
       x = this.stick.x;
       y = this.stick.y;

@@ -3,6 +3,7 @@ import { plates } from '../client/art/actors/paint.js';
 import { buildWhale } from '../client/art/whale.js';
 import { buildGarden } from '../client/art/garden.js';
 import { buildCity } from '../client/art/city.js';
+import { buildRelics } from '../client/art/relics.js';
 import { buildFirmament } from '../client/art/firmament.js';
 import { buildWarden } from '../client/art/warden.js';
 import { buildLandmarks } from '../client/art/landmarks.js';
@@ -75,6 +76,7 @@ for (const build of [
   buildLandmarks,
   buildWarden,
   buildFirmament,
+  buildRelics,
 ])
   build(add);
 window.thumb = (n) => {

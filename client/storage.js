@@ -83,6 +83,7 @@ export const medals = [
   ['arrow', 'Эстафета', 'Передайте звезду другому пилоту.', (b) => b.passes > 0],
   ['pulse', 'Хранитель', 'Остановите стража волной.', (b) => b.blocks > 0],
   ['compass', 'Дальнее плавание', 'Завершите второй круг.', (b) => b.laps > 1],
+  ['fin', 'Хранитель тайн', 'Разбудите все четыре вида реликвий.', (b) => b.relics === 15],
   ['crown', 'Целый корпус', 'Победите без единого удара.', (b) => b.perfect > 0],
 ];
 export function journal() {
@@ -90,6 +91,7 @@ export function journal() {
   const out = {};
   for (const k of [
     'saved',
+    'relics',
     'passes',
     'blocks',
     'laps',
@@ -121,6 +123,7 @@ export function register(meta, id) {
   const victory = meta.phase === 'win';
   b.saved += p.saved;
   b.saves += p.saves;
+  b.relics |= p.relics || 0;
   b.passes += p.passes;
   b.blocks += p.blocks;
   b.series = Math.max(b.series, meta.score + meta.series);

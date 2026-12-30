@@ -17,7 +17,22 @@ export function makeMap(seed, stage = 1, zone = 0, lap = 1) {
     stars = [],
     foes = [],
     gifts = [];
-  const map = { key, width, height, dock, rocks, flows, stars, foes, gifts, zone, stage, tide, lap };
+  const map = {
+    key,
+    width,
+    height,
+    dock,
+    rocks,
+    flows,
+    stars,
+    foes,
+    gifts,
+    zone,
+    stage,
+    tide,
+    lap,
+    relics: [],
+  };
   const clear = (q, extra) => !rocks.some((c) => ellipse(q, c, extra) < 1);
   function place(out, size, minY, space, minDock, tries = 500) {
     for (let i = 0; i < tries; i++) {
@@ -111,6 +126,48 @@ export function makeMap(seed, stage = 1, zone = 0, lap = 1) {
     const q = place(gifts, 86, gifts.length ? 520 : height * 0.73, 385, 800);
     if (q && stars.every((s) => !near(q, s, 77))) gifts.push({ ...q, kind: gifts.length === 0 ? 1 : 0 });
   }
+  if (zone > 0) {
+    // Relics are placed last, so they never move a landmark, a star or a foe.
+    // The mirrors must connect opposite ends and avoid the direct approach.
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1;
+      const end = !(zone === 2 && !i);
+      const x = end ? width * (0.5 + side * 0.272) : dock.x - 579;
+      const y = end ? height * (zone === 2 ? 0.822 : i ? 0.729 : 0.564) : dock.y + 265;
+      let pick,
+        best = -Infinity;
+      for (let j = 0; j < 320; j++) {
+        const d = Math.min(1, 0.17 + j * 0.005);
+        const q = {
+          x: Math.round(x + r(-1, 1) * width * 0.36 * d),
+          y: Math.round(y + r(-1, 1) * height * 0.33 * d),
+        };
+        if (
+          q.x < 161 ||
+          q.y < 291 ||
+          q.x > width - 161 ||
+          q.y > height - 160 ||
+          near(q, dock, 483) ||
+          !clear(q, 137) ||
+          map.relics.some((a) => near(a, q, zone === 2 ? 1260 : 995))
+        )
+          continue;
+        if (!end && (q.y > dock.y + 575 || Math.abs(q.x - dock.x) < 332)) continue;
+        if (gifts.some((a) => near(a, q, 148))) continue;
+        let space = 300;
+        for (const s of stars) space = Math.min(space, Math.hypot(s.x - q.x, s.y - q.y));
+        const score = Math.min(236, space) - Math.hypot(x - q.x, y - q.y) * 0.118;
+        if (score > best) {
+          best = score;
+          pick = q;
+        }
+        if (score > 193) break;
+      }
+      if (pick) map.relics.push(pick);
+    }
+    // A one-sided mirror is never enterable.
+    if (zone === 2 && map.relics.length !== 2) map.relics = [];
+  }
   return map;
 }
 
@@ -122,8 +179,8 @@ export function offers(seed, id, stage, mods) {
   ).slice(0, 3);
 }
 export function deployLocation(map, slot) {
-  const x = map.dock.x + [0, -179, 179, -132][slot % 4];
+  const x = map.dock.x + [0, -179, 179, -157][slot % 4];
   const y =
-    map.zone === 5 ? map.height - 264 + (slot % 4 === 3 ? 110 : 0) : map.dock.y + [158, 79, 79, -114][slot % 4];
+    map.zone === 5 ? map.height - 264 + (slot % 4 === 3 ? 110 : 0) : map.dock.y + [158, 79, 79, 296][slot % 4];
   return { x, y };
 }

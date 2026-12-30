@@ -2,10 +2,13 @@ import { TAU, clamp, unit, random, dist2, near, mix, crossesRock } from '../../s
 import { DOCK_RADIUS, rangeOf, capacityOf, chargeOf } from '../../shared/motion.js';
 import { drawSub, drawStar, drawAngler, drawJelly, drawBeacon, paints } from '../art/actors/index.js';
 import { ocean, backdrop, dustCloud, haze, lamp, foam, sparkle } from './sea.js';
-import { treasure, guardian, relayGlow } from './encounters.js';
+import { RELICS } from '../../shared/design.js';
+import { treasure, guardian, relayGlow, relics } from './encounters.js';
 import { showWhale } from '../art/whale.js';
 
 const { sin, cos, hypot } = Math;
+// These events choose their own cues here or in the HUD.
+const special = new Set(['pin', 'relic', 'mirrorIn', 'pass', 'lock', 'omen', 'rush', 'pearl', 'counter']);
 const r0 = random(211179);
 const dust = Array.from({ length: 110 }, () => [r0(), r0(), r0(), r0(), r0()]);
 const amber = 0xffc362,
@@ -384,6 +387,23 @@ function ship(r, p, s, t, own) {
   r.draw('cloud', x, y + 9, 159, 117, 0, 0.52, 0x060c23);
   if (!p.down) {
     r.draw('light', x, y, 238, 202, 0, 0.24, tone, true);
+    if (p.ember > 0) {
+      r.draw('light', x, y, 217, 206, 0, 0.71, amber, true);
+      for (let i = 0; i < 17; i++) {
+        const u = (i / 17 + t * 0.91) % 1;
+        r.draw(
+          'spark',
+          x - p.vx * u * 0.28 + 34 * cos(i * 27 + t),
+          y - 68 * u - p.vy * u * 0.26 + 29 * sin(i * 7),
+          14 * (1 - u),
+          19 * (1 - u),
+          i + t,
+          1 - u,
+          i % 2 ? 0xff844b : amber,
+          true,
+        );
+      }
+    }
     if (p.dash > 0) {
       const a = Math.atan2(p.dy, p.dx);
       for (let i = 0; i < 4; i++)
@@ -411,7 +431,7 @@ function ship(r, p, s, t, own) {
     thrust: p.down ? 0 : thrust,
   });
   if (p.safe > 0.01 || p.down) {
-    const col = p.down ? alarm : cyan;
+    const col = p.down ? alarm : p.ember > 0 ? amber : cyan;
     r.draw('bubble', x, y, 112, 112, 0.03, p.down ? 1 : 0.57, col);
     r.draw('ring', x, y, 107, 107, 0, 0.44 + 0.29 * cos(t * 4), col, true);
   }
@@ -478,13 +498,30 @@ export class Dive {
       type === 'combo' ||
       type === 'revive';
     const instant = (type === 'boost' || type === 'pulse') && own && performance.now() - this.last < 600;
-    if (!instant && (amp > 0.04 || global))
+    if (!instant && !special.has(type) && (amp > 0.04 || global))
       sound.play(
         type,
         clamp((x - me.x) / 645, -0.94, 0.94),
         Math.max(global ? 0.46 : 0, amp),
         type === 'hook' ? b : a,
       );
+    if (type === 'relic' || type === 'mirrorIn') {
+      const col = RELICS[type === 'mirrorIn' ? 2 : a].hue;
+      this.pulse(x, y, 436, col, 1.1);
+      this.pulse(x, y, 213, white, 0.84);
+      this.spray(x, y, 325, col, 56);
+      if (type === 'mirrorIn') {
+        if (!own && amp > 0.05) sound.play('mirror', clamp((x - me.x) / 645, -0.8, 0.8), 0.61 * amp);
+      } else {
+        if (a === 2 && own) this.cam = null;
+        if (a !== 2 || own || amp > 0.05)
+          sound.play(
+            ['', 'pickup', 'mirror', 'gate', 'duet'][a],
+            clamp((x - me.x) / 1300, -0.8, 0.8),
+            own ? 0.94 : a === 2 ? 0.61 * amp : 0.61,
+          );
+      }
+    }
     if (type === 'pass') {
       this.passes.push({ x, y, to: a, age: 0 });
       this.spray(x, y, 133, amber, 14);
@@ -492,10 +529,10 @@ export class Dive {
     }
     if (type === 'lock') {
       this.pulse(x, y, 164, cyan);
-      sound.play('echo', 0, 0.82);
+      sound.play('lock', 0, 0.82);
     }
-    if (type === 'omen') sound.play('charge', a * -0.57, 0.64);
-    if (type === 'rush') sound.play('bite', a * -0.52, 0.81);
+    if (type === 'omen') sound.play('alert', a * -0.57, 0.73);
+    if (type === 'rush') sound.play('rush', a * -0.52, 0.81);
     if (type === 'pearl' || type === 'counter') {
       this.spray(x, y, 411, amber, 74);
       this.pulse(x, y, 447, cyan, 1.3);
@@ -615,6 +652,7 @@ export class Dive {
     if (inView(v, map.dock, 540)) lighthouse(r, s, b, meta);
     drawGifts(r, s, t, v);
     treasure(r, s, t, v);
+    relics(r, s, t, v);
     const danger = Math.max(fauna(r, s, v, t), guardian(r, s, t, v));
     lights(r, s, v, t);
     for (const p of s.players) if (p.id !== me.id && inView(v, p, 393)) ship(r, p, s, t, false);

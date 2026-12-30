@@ -8,7 +8,7 @@ export const SONAR = 1,
   CALL = 4;
 export const rangeOf = (p) => PULSE_RANGE + (p.mods & 1 ? 80 : 0);
 export const chargeOf = (p) => (p.mods & 2 ? 1.65 : 2.55) * (p.tide === 3 ? 0.62 : 1);
-export const boostOf = (p) => (p.mods & 4 ? 1.65 : 2.85);
+export const boostOf = (p) => (p.ember > 0 ? 0.49 : p.mods & 4 ? 1.65 : 2.85);
 export const capacityOf = (p) => (p.mods & 8 ? 4 : 3);
 export const lifeOf = (p) => (p.mods & 16 ? 5 : 3);
 export const IDLE = Object.freeze({ x: 0, y: 0, a: 0 });
@@ -21,6 +21,7 @@ export function createBody(x, y) {
     dir: 1,
     tilt: 0,
     boost: 0,
+    ember: 0,
     dash: 0,
     dx: 1,
     dy: 0,
@@ -75,6 +76,7 @@ export function slide(p, map, r = HULL, bounce = 0.07) {
   }
 }
 export function steer(p, u, map, dt = STEP) {
+  p.ember = Math.max(0, (p.ember || 0) - dt);
   p.boost = Math.max(0, p.boost - dt);
   p.dash = Math.max(0, p.dash - dt);
   p.pulse = Math.max(0, p.pulse - dt);

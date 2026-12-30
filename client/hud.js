@@ -1,7 +1,7 @@
 import { TAU, clamp, near, dist2, crossesRock } from '../shared/math.js';
 import { rangeOf, lifeOf, capacityOf, chargeOf, boostOf } from '../shared/motion.js';
 import { receiver, inReach } from '../shared/cooperation.js';
-import { ZONES, TIDES, clockString } from '../shared/design.js';
+import { ZONES, TIDES, clockString, RELICS } from '../shared/design.js';
 import { waypoint } from '../shared/course.js';
 import { paints } from './art/actors/index.js';
 import { circle } from './menu.js';
@@ -18,6 +18,7 @@ function pill(ctx, value, x, y, ink = '#fff1bf', size = 13) {
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   const w = ctx.measureText(value).width + 18;
+  if (ctx.canvas.id === 'marks') x = clamp(x, w / 2 + 6, innerWidth - w / 2 - 6);
   ctx.fillStyle = '#061629da';
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(x - w * 0.5, y - size * 0.5 - 5, w, size + 10, 9);
@@ -84,7 +85,10 @@ export class Hud {
      <div class="goal"><div class="objective">${icon(ascent ? 'crew' : 'star', 22, true)} <strong id="lit"></strong><i></i>${icon('clock', 18)}<strong id="clock"></strong></div><div id="above"></div></div>
      <div class="actions"><button id="points" title="Код комнаты" data-do="invite">${icon('crew', 17)} ${meta.code}</button>${circle('pause', 'menu', 'Меню · Esc')}</div>
     </div>
-    <button id="map-key" data-do="map" aria-label="Карта"><canvas id="chart" width="360" height="236"></canvas></button>
+    <div class="cartography">
+      <button id="map-key" data-do="map" aria-label="Развернуть карту" aria-expanded="false"><canvas id="chart" width="720" height="472"></canvas></button>
+      <div id="map-note"><span>Укажи цель на карте</span>${circle('map', 'close', 'Закрыть карту')}</div>
+    </div>
     <div id="stick" aria-hidden="true"><div></div></div>
     <div id="abilities">${action('boost', 'Shift', 'Рывок', 'boost', 2)}${action('pulse', 'Пробел', 'Волна', 'pulse', 1)}${action('call', 'Q', 'Позвать', 'bell', 4)}</div>
     <div id="goalHint"></div><div id="event" hidden></div>
@@ -110,12 +114,16 @@ export class Hud {
       this.nodes[name] = $(name);
     this.ctx = this.nodes.marks.getContext('2d');
     this.radar = this.nodes.chart.getContext('2d');
+    this.radar.setTransform(2, 0, 0, 2, 0, 0);
+    this.pins = [];
+    this.pinnedAt = -1e4;
     this.navAt = this.radarAt = this.dialAt = 0;
     this.next = null;
     this.last = null;
     this.big = false;
     this.pops = [];
     this.flashUntil = 0;
+    this.arrived = performance.now();
     this.root.hidden = false;
     this.root.classList.toggle('ascent', ascent);
     this.root.classList.remove('enlarged');
@@ -133,8 +141,26 @@ export class Hud {
     this.pops = [];
   }
   map() {
+    if (!this.nodes) return;
     this.big = !this.big;
     this.root.classList.toggle('enlarged', this.big);
+    const button = $('map-key');
+    button.setAttribute('aria-expanded', String(this.big));
+    button.setAttribute('aria-label', this.big ? 'Указать точку экипажу' : 'Развернуть карту');
+    this.radarAt = 0;
+  }
+  pin(clientX, clientY) {
+    const map = this.app.lastSample?.map;
+    if (!map || !this.big) return;
+    const rect = this.nodes.chart.getBoundingClientRect();
+    const x = Math.round(map.width * clamp((((clientX - rect.left) * 360) / rect.width - 11) / 338, 0, 1));
+    const y = Math.round(map.height * clamp((((clientY - rect.top) * 236) / rect.height - 12) / 212, 0, 1));
+    const t = performance.now();
+    if (t - this.pinnedAt < 1420) return;
+    if (this.app.net.command('pin', { x, y })) {
+      this.pinnedAt = t;
+      this.map();
+    }
   }
   announce(title, duration = 2, main = false) {
     if (!this.nodes) return;
@@ -147,6 +173,20 @@ export class Hud {
     if (!this.nodes) return;
     const [type, id, x, y, a, b] = e;
     let label = '';
+    if (type === 'pin') {
+      const paint = paints[a];
+      this.pins = this.pins.filter((p) => p.id !== id);
+      this.pins.push({ x, y, id, paint, at: performance.now() });
+      this.mapUntil = performance.now() + 3000;
+      this.app.sound.play('ping', 0, id === self ? 0.53 : 0.73);
+      this.app.dive.pulse(x, y, 152, Number('0x' + paint.slice(1)), 1.12);
+      if (id !== self)
+        this.announce(
+          (this.app.meta.roster.find((p) => p.id === id)?.name || 'Друг') + ' · Метка на карте',
+          1.73,
+        );
+      return;
+    }
     if (type === 'bank') label = '+' + b;
     if (type === 'pickup') label = ['+8 с', 'Раковина · +350', 'Щит · +75'][a];
     if (type === 'heal') label = '+1';
@@ -156,6 +196,7 @@ export class Hud {
       if (id === self) label = 'Пас · ' + (to?.name || '');
     }
     if (type === 'lock') label = 'Ещё волна!';
+    if (type === 'relic' && (a !== 2 || id === self)) this.announce(RELICS[a].result, 2.4);
     if (type === 'pearl') this.announce('Жемчужина! Щит для всех · +' + a, 2.7, true);
     if (type === 'counter') this.announce('Страж отступил · +' + a, 2);
     if (type === 'ping' && id === self) this.mapUntil = performance.now() + 3900;
@@ -218,6 +259,7 @@ export class Hud {
     }
     const inRange = s.stars.some((a) => a.owner === 0 && inReach(a, me, s.map.rocks, rangeOf(me)));
     const partner = receiver(s, me);
+    const relic = s.map.relics.find((q, i) => !(s.usedRelics & (1 << i)) && near(q, me, 270));
     const chest = s.shell && !s.shell.open && inReach(s.shell, me, s.map.rocks, rangeOf(me) + 21);
     const w = s.warden;
     const run = w && w.mode < 3 && Math.abs(me.y - w.y) < 143 && (w.mode === 1 || (me.x - w.x) * w.dir > -155);
@@ -300,7 +342,7 @@ export class Hud {
         '#8affec',
         12,
       );
-    if (me.online && s.time < 4.25 && s.players.length > 1)
+    if (me.online && (s.time < 4.25 || t - this.arrived < 3800) && s.players.length > 1)
       pill(c, 'Вы', cam.left(me), cam.top(me) - Math.max(38, cam.z * 54), '#fff9ce', 12);
     for (const f of s.foes) {
       if (!f.kind || f.stun || f.mode !== 1) continue;
@@ -308,6 +350,7 @@ export class Hud {
         y = clamp(cam.top(f) - 56 * cam.z, 75, H - 55);
       if (near(f, me, 635)) pill(c, '!', x, y, '#ff815e', 17);
     }
+    this.drawPins(c, t, cam);
     for (const tag of this.app.dive.marks) {
       const q = s.players.find((p) => p.id === tag.id),
         x = clamp(cam.left(q || tag), 47, W - 47),
@@ -374,6 +417,11 @@ export class Hud {
     else if (me.escaped) hint = 'Вы на месте! Ждём остальных';
     else if (fallen && near(me, fallen, rangeOf(me) + 60)) hint = pulse + ' · Спаси друга';
     else if (run) hint = (mobile ? 'Рывок' : pad ? 'B' : 'Shift') + ' · Уйди с пути стража!';
+    else if (relic && !me.dash && meta.zone === 3 && !s.players.some((p) => p.online && p.count))
+      hint = 'Колокол · Собери звёзды для отправки';
+    else if (relic && !me.dash && prefs.hints)
+      hint = (mobile ? 'Рывок' : pad ? 'B' : 'Shift') + ' · ' + RELICS[meta.zone].action;
+    else if (me.ember > 0.1) hint = 'Сила огня · Рывок каждые 0,5 с · ' + Math.ceil(me.ember);
     else if (chest) hint = pulse + (s.shell.left ? ' · Повтори до конца отсчёта' : ' · Разбуди раковину');
     else if (rise) hint = 'Плыви вверх к сияющей арке';
     else if (s.finish) hint = 'Лови ещё звёзды ради очков';
@@ -409,6 +457,31 @@ export class Hud {
           ' мс',
       );
   }
+  drawPins(c, t, cam) {
+    if (!this.pins.length) return;
+    this.pins = this.pins.filter((a) => t - a.at < 8930);
+    for (const a of this.pins) {
+      const x = cam.left(a),
+        y = cam.top(a),
+        { w, h } = cam;
+      const age = t - a.at;
+      const px = clamp(x, 31, w - 31),
+        py = clamp(y, 92, h - 82);
+      const outside = x !== px || y !== py;
+      const sz = outside ? 6 : 10;
+      c.save();
+      c.globalAlpha = clamp((8930 - age) / 1100, 0, 1);
+      const ring = sz + 1 + 4 * (1 + Math.cos(age * 0.007));
+      oval(c, px, py, ring, ring, '#07193348', a.paint);
+      if (outside) arrow(c, x - px, y - py, px, py, a.paint, 0.81);
+      else {
+        diamond(c, px, py, sz + 4, '#0e1e37');
+        diamond(c, px, py, sz, a.paint);
+        diamond(c, px, py, sz * 0.42, '#fff7db');
+      }
+      c.restore();
+    }
+  }
   drawMap(s, cam) {
     const c = this.radar,
       m = s.map,
@@ -435,14 +508,52 @@ export class Hud {
       c.lineTo(w, i * 59);
       c.stroke();
     }
-    for (const b of m.rocks) oval(c, x(b), y(b), kx * b.rx, ky * b.ry, '#3979968a');
+    if (this.big)
+      for (const flow of m.flows) {
+        oval(c, x(flow), y(flow), kx * flow.rx, ky * flow.ry, '#73ffe325');
+        arrow(c, flow.vx, flow.vy, x(flow), y(flow), '#99ffdbab', 0.44);
+      }
+    for (const b of m.rocks) {
+      if (this.big) {
+        oval(c, x(b), y(b), kx * b.rx + 2.7, ky * b.ry + 2.7, '#67b4bf13', '#82b8cb1f');
+        oval(c, x(b), y(b), kx * b.rx, ky * b.ry, '#387292c4', '#6092a8');
+        oval(c, x(b) - 1, y(b) - 1, kx * b.rx * 0.59, ky * b.ry * 0.58, '#0e334c6f');
+      } else oval(c, x(b), y(b), kx * b.rx, ky * b.ry, '#3979968a');
+    }
     const dx = cam.x * kx + 11,
       dy = cam.y * ky + 12;
     c.strokeStyle = '#b2f3ff70';
-    c.lineWidth = 2.1;
+    c.lineWidth = this.big ? 1.12 : 2.1;
+    if (this.big) c.setLineDash([6, 3]);
     c.strokeRect(dx, dy, (cam.w * kx) / cam.z, (cam.h * ky) / cam.z);
+    if (this.big) c.setLineDash([]);
     for (const a of s.stars)
       if (!a.owner) diamond(c, x(a), y(a), a.rare ? 10 : 6.5, a.rare ? '#fffbd1' : '#ffce61');
+    if (m.relics.length) {
+      const color = '#' + RELICS[m.zone].hue.toString(16);
+      if (m.zone === 2) {
+        c.lineWidth = 1.5;
+        c.setLineDash([6, 8]);
+        c.strokeStyle = '#77e8ff80';
+        c.beginPath();
+        c.moveTo(x(m.relics[0]), y(m.relics[0]));
+        c.lineTo(x(m.relics[1]), y(m.relics[1]));
+        c.stroke();
+        c.setLineDash([]);
+      }
+      m.relics.forEach((v, i) => {
+        if (s.usedRelics & (1 << i)) return;
+        c.lineWidth = 2.7;
+        oval(c, x(v), y(v), 9, 9, '#06162b', color);
+        c.lineWidth = 1.9;
+        c.strokeStyle = '#fffbdb';
+        c.beginPath();
+        c.moveTo(x(v) - 2, y(v) - 4);
+        c.lineTo(x(v) + 2, y(v));
+        c.lineTo(x(v) - 2, y(v) + 4);
+        c.stroke();
+      });
+    }
     const scan = this.big || this.mapUntil > performance.now();
     if (scan) for (const e of s.foes) oval(c, x(e), y(e), 3.7, 3.7, e.stun ? '#52c9dc' : '#ff7b76');
     for (const g of s.gifts) {
@@ -462,12 +573,59 @@ export class Hud {
       c.fillStyle = '#ff2e536f';
       c.fillRect(0, s.wall * ky + 12, w, h);
     }
-    for (const p of s.players) {
-      if (!p.online) continue;
+    const dots = s.players.filter((p) => p.online);
+    const occupied = this.big
+      ? [...dots, m.dock, ...this.pins].map((a) => ({ x: x(a), y: y(a), rx: 10, ry: 10 }))
+      : [];
+    for (const p of dots) {
       const col = paints[p.paint];
       if (p.id === s.me.id) oval(c, x(p), y(p), 13, 13, '#fff5cd45', '#fff');
       oval(c, x(p), y(p), p.down ? 10 : 7.7, p.down ? 10 : 7.7, p.down ? '#ff6948' : col, '#020a1e');
       if (p.down) diamond(c, x(p), y(p), 6, '#fff');
+      if (this.big) {
+        const label = p.id === s.me.id ? 'Вы' : p.name.length > 9 ? p.name.slice(0, 8) + '…' : p.name;
+        c.font = '800 9px Manrope,sans-serif';
+        const rx = c.measureText(label).width * 0.5 + 9;
+        // Keep pilot labels clear of the dock, other pilots and earlier names.
+        for (const [u, v] of [
+          [0, -23],
+          [0, 23],
+          [1, 0],
+          [-1, 0],
+          [1, -23],
+          [-1, -23],
+          [1, 23],
+          [-1, 23],
+          [0, 44],
+          [0, -44],
+        ]) {
+          const tx = clamp(x(p) + u * (rx + 13), rx + 3, w - rx - 3),
+            ty = y(p) + v;
+          if (
+            ty < 12 ||
+            ty > h - 12 ||
+            occupied.some((b) => Math.abs(tx - b.x) < rx + b.rx + 1 && Math.abs(ty - b.y) < b.ry + 10)
+          )
+            continue;
+          occupied.push({ x: tx, y: ty, rx, ry: 10 });
+          if (Math.hypot(tx - x(p), ty - y(p)) > 30) {
+            c.lineWidth = 0.8;
+            c.strokeStyle = col + '99';
+            c.beginPath();
+            c.moveTo(x(p), y(p));
+            c.lineTo(tx, ty);
+            c.stroke();
+          }
+          pill(c, label, tx, ty, col, 9);
+          break;
+        }
+      }
+    }
+    for (const a of this.pins) {
+      const size = 12 + 2 * Math.cos((performance.now() - a.at) * 0.009);
+      oval(c, x(a), y(a), size, size, '#0b172a6b', a.paint);
+      diamond(c, x(a), y(a), 9, a.paint);
+      diamond(c, x(a), y(a), 4, '#fff');
     }
   }
 }

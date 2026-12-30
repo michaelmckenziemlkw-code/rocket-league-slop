@@ -94,6 +94,7 @@ export class Score {
       // next one. PCM decoding remains serial to limit peak memory.
       if (this.busy === 'fetch') this.busy = null;
       this.since = now;
+      this.hold = this.gameClock = null;
       this.extensions = 0;
       this.ready = false;
       this.prefetch = null;
@@ -107,7 +108,23 @@ export class Score {
       else this.load(key);
       return;
     }
-    if (key === 'ascent') this.adapt(now);
+    if (key === 'ascent') {
+      // A solo pause stops game time while the filtered cue keeps playing.
+      // In a hidden multiplayer tab the opposite can happen. Rejoin the
+      // orchestra at the crew's progress using the same decoded buffer.
+      if (state.paused) {
+        if (this.playing && !this.hold) this.hold = { at: now, buffer: this.playing.source.buffer };
+        return;
+      }
+      const clock = this.elapsed > 0 ? now - this.elapsed : null;
+      const resumed = this.hold && (now - this.hold.at > 1 || !this.playing);
+      const jump = clock != null && this.gameClock != null && Math.abs(clock - this.gameClock) > 1.5;
+      const buffer = this.hold?.buffer || this.playing?.source.buffer;
+      this.hold = null;
+      if (clock != null) this.gameClock = clock;
+      if (buffer && (resumed || jump)) this.replace(key, buffer, now + 0.01, this.anchor(now), 0.38);
+      else this.adapt(now);
+    }
 
     // Every prefetch is optional. No extra downloads in data saver mode.
     if (!audible || now - this.since < 1.5 || globalThis.navigator?.connection?.saveData) return;
@@ -149,8 +166,7 @@ export class Score {
       if (transition !== this.transition) return;
       if (overlap[key]) loopTail(buffer, overlap[key]);
       const at = this.context.currentTime + 0.01;
-      const elapsed = this.elapsed ?? at - this.since;
-      const offset = key === 'ascent' ? Math.min(32, Math.max(elapsed, this.progress * 33.67)) : 0;
+      const offset = key === 'ascent' ? this.anchor(at) : 0;
       this.replace(key, buffer, at, offset, key === 'ascent' ? 0.38 : 1.32);
       this.ready = true;
     } catch {
@@ -163,6 +179,10 @@ export class Score {
     } finally {
       if (decoding || transition === this.transition) this.busy = null;
     }
+  }
+
+  anchor(at) {
+    return Math.min(32, Math.max(this.elapsed ?? at - this.since, this.progress * 33.67));
   }
 
   retire(at, duration) {
@@ -225,6 +245,7 @@ export class Score {
   destroy() {
     this.key = null;
     this.transition++;
+    this.hold = null;
     this.requests.abort();
     this.cache.clear();
     this.playing?.source.stop();

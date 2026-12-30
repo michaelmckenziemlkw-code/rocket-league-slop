@@ -168,8 +168,7 @@ export function application({ site, source = 'local', revision = 'local', probe 
     if (!b || !Array.isArray(b.q) || b.q.length > 24 || draining) return json(res, {}, 400);
     let row;
     if (b.open === true) {
-      if (b.q[0]?.t !== 'join' || !rate(req.socket, true) || rooms.clients.size >= CLIENT_LIMIT)
-        return json(res, {}, 429);
+      if (b.q[0]?.t !== 'join' || !rate(req.socket, true)) return json(res, {}, 429);
       row = {
         key: token(),
         queue: [],
@@ -198,7 +197,8 @@ export function application({ site, source = 'local', revision = 'local', probe 
         },
       };
       relay.set(row.key, row);
-      row.c = rooms.attach(wire);
+      row.c = rooms.attach(wire, performance.now(), b.q[0]);
+      if (!row.c) return json(res, {}, 429);
     } else row = relay.get(b.id);
     if (!row || !row.c) return json(res, {}, 410);
     if (!row.credit.take()) return json(res, {}, 429);

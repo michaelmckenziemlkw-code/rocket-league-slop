@@ -1,8 +1,9 @@
 import { allowedTime, isLive, isEnd, MAX_PLAYERS, needed, SKILLS } from '../shared/design.js';
-import { random, near, clamp, unit } from '../shared/math.js';
+import { random, near, clamp, unit, dist2 } from '../shared/math.js';
 import { STEP, steer, slide, createBody, lifeOf, SONAR, CALL, DOCK_RADIUS } from '../shared/motion.js';
 import { makeMap, offers, deployLocation } from '../shared/world.js';
-import { pulse, unlink, follow } from '../shared/links.js';
+import { strike } from './relics.js';
+import { pulse, unlink, follow, redeem } from '../shared/links.js';
 import { moveFoes } from './foes.js';
 import { initEncounters, stepWarden, counter } from './events.js';
 import { handoff, resonate } from '../shared/cooperation.js';
@@ -17,6 +18,7 @@ const resetStats = () => ({
   hits: 0,
   passes: 0,
   blocks: 0,
+  relics: 0,
   mods: 0,
   pick: -1,
   vote: -1,
@@ -35,6 +37,8 @@ function initStage(p, map, index) {
     heal: 0,
     call: 0,
     releaseAt: 0,
+    warpUntil: 0,
+    pinAt: -2,
     escaped: false,
     pick: -1,
     vote: -1,
@@ -101,13 +105,7 @@ export class Game {
     if (this.online.length > 1) this.paused = false;
     if (isLive(this.phase)) {
       initStage(p, this.map, this.players.length - 1);
-      if (this.phase === 'rise') {
-        const leader = this.players.find((q) => q !== p && q.online && !q.escaped);
-        if (leader) {
-          p.x = leader.x;
-          p.y = leader.y;
-        }
-      }
+      this.positionNearTeam(p);
       this.paused = false;
     }
     if (this.phase === 'camp') p.choices = offers(this.seed, p.id, this.stage, p.mods);
@@ -229,6 +227,7 @@ export class Game {
     }));
     this.gifts = this.map.gifts.map((b, i) => ({ ...b, id: i + 1, taken: false }));
     this.quota = rise ? this.crewSize : this.target();
+    this.usedRelics = 0;
     initEncounters(this);
   }
   hit(p, m) {
@@ -247,6 +246,33 @@ export class Game {
       this.emit('down', p);
     }
   }
+  positionNearTeam(p) {
+    const team = this.players.filter((q) => q !== p && q.online && !q.escaped);
+    if (!team.length) return;
+    const distance = (pos) => Math.min(...team.map((q) => dist2(q, pos)));
+    let places;
+    if (this.phase === 'rise') {
+      const ref = team.find((q) => !q.down) || team[0];
+      places = [
+        [-162, -26],
+        [162, -26],
+        [0, -142],
+        [-161, -142],
+        [161, -142],
+        [0, 149],
+      ].map(([x, y]) => {
+        const pt = { x: ref.x + x, y: ref.y + y, vx: 0, vy: 0 };
+        slide(pt, this.map);
+        return pt;
+      });
+    } else {
+      if (distance(p) >= 135 ** 2) return;
+      places = Array.from({ length: MAX_PLAYERS }, (_, i) => deployLocation(this.map, i));
+    }
+    const best = places.sort((a, b) => distance(b) - distance(a))[0];
+    p.x = best.x;
+    p.y = best.y;
+  }
   revive(p) {
     const loc = deployLocation(this.map, 0);
     p.hull = lifeOf(p);
@@ -257,13 +283,15 @@ export class Game {
     if (this.phase === 'rise') {
       const q = this.online.find((o) => o !== p && !o.down && !o.escaped);
       if (q) {
-        p.x = q.x;
-        p.y = q.y;
+        this.positionNearTeam(p);
       } else {
         p.y = clamp(this.wall - 615, 267, this.map.height - 200);
         slide(p, this.map);
       }
-    } else if (!this.finish) this.remaining = Math.max(0, this.remaining - 5);
+    } else {
+      this.positionNearTeam(p);
+      if (!this.finish) this.remaining = Math.max(0, this.remaining - 5);
+    }
     this.emit('revive', p);
   }
   collect(p) {
@@ -298,6 +326,20 @@ export class Game {
       }
     } else p.heal = 0;
   }
+  deposit(p, remote = false) {
+    const before = this.lit;
+    if (remote) redeem(this, p);
+    else follow(this, p);
+    if (this.lit === before) return;
+    this.total += this.lit - before;
+    this.chain = this.time - this.lastBank < 5 ? Math.min(5, this.chain + 1) : 1;
+    this.lastBank = this.time;
+    if (this.chain > 1) {
+      const bonus = 50 * (this.chain - 1);
+      this.score += bonus;
+      this.emit('combo', p, this.chain, bonus);
+    }
+  }
   pilot(p) {
     const u = p.u;
     if (u.a & CALL && p.call <= 0) {
@@ -329,20 +371,8 @@ export class Game {
           counter(this, p, hit);
         }
       }
-      if (p.count) {
-        const before = this.lit;
-        follow(this, p);
-        if (this.lit > before) {
-          this.total += this.lit - before;
-          this.chain = this.time - this.lastBank < 5 ? Math.min(5, this.chain + 1) : 1;
-          this.lastBank = this.time;
-          if (this.chain > 1) {
-            const bonus = 50 * (this.chain - 1);
-            this.score += bonus;
-            this.emit('combo', p, this.chain, bonus);
-          }
-        }
-      }
+      strike(this, p);
+      if (p.count) this.deposit(p);
       this.collect(p);
       if (this.phase === 'rise' && !p.escaped && p.y > this.wall && !p.safe) {
         this.hit(p, { x: p.x, y: p.y + 20 });

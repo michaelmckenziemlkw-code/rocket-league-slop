@@ -120,3 +120,36 @@ test('four live edits keep the finale near the crest across fast and slow ascent
     assert.ok(Math.abs(duration - crest) < 1, 'duration ' + duration + ', predicted crest ' + crest);
   }
 });
+
+test('resuming a long final pause can reuse a finished cue without another load', async () => {
+  const { score, started, step } = setup();
+  const state = { scene: 'rise', stage: 3, finaleTime: 6, finaleProgress: 0.25 };
+  step(0, state);
+  await tick();
+  const buffer = score.playing.source.buffer;
+  step(0.1, state);
+  step(0.2, { ...state, paused: true });
+  score.playing = null;
+  step(47, { ...state, paused: true });
+  step(47.1, state);
+  assert.equal(score.playing?.key, 'ascent');
+  assert.equal(score.playing.source.buffer, buffer);
+  assert.equal(started.length, 2);
+  assert.equal(score.playing.offset, 33.67 * 0.25);
+  step(48, { ...state, paused: true });
+  step(49, { scene: 'menu' });
+  assert.equal(score.hold, null);
+});
+
+test('the finale rejoins game time when an active crew advances in a hidden tab', async () => {
+  const { score, started, step } = setup();
+  const state = { scene: 'rise', stage: 3, finaleTime: 2, finaleProgress: 0.09 };
+  step(0, state);
+  await tick();
+  step(0.1, state);
+  const resumed = { ...state, finaleTime: 14, finaleProgress: 0.61 };
+  step(0.2, resumed);
+  step(0.3, resumed);
+  assert.equal(started.length, 2);
+  assert.equal(score.playing.offset, 33.67 * 0.61);
+});

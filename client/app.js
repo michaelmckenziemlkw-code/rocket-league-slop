@@ -166,8 +166,13 @@ class App {
     this.r.resize(w, h, scale, q);
   }
   listen() {
+    const unlock = (event) => {
+      // The mute action unlocks after changing the setting. Let the very
+      // first tap silence the game without requesting audio in the meantime.
+      if (event.code !== 'KeyM' && !event.target.closest?.('[data-do="mute"]')) this.sound.unlock();
+    };
     for (const ev of ['pointerdown', 'pointerup', 'click', 'keydown'])
-      addEventListener(ev, () => this.sound.unlock(), { capture: true, passive: true });
+      addEventListener(ev, unlock, { capture: true, passive: true });
     document.addEventListener('click', (e) => {
       if (!this.ready) return;
       const el = e.target.closest('button');
@@ -178,6 +183,10 @@ class App {
         return;
       }
       if (!el?.dataset.do || el.disabled) return;
+      if (el.id === 'map-key' && this.hud.big && e.detail > 0 && this.active) {
+        this.hud.pin(e.clientX, e.clientY);
+        return;
+      }
       this.action(el.dataset.do, el);
     });
     document.addEventListener('pointerover', (e) => {
@@ -206,9 +215,11 @@ class App {
       if (el.id === 'code') el.value = codeOf(el.value);
       const k = el.dataset.slider;
       if (!k) return;
+      const hadVolume = !!this.prefs.master;
       this.prefs[k] = Number(el.value) / 100;
       el.nextElementSibling.textContent = el.value;
-      this.sound.settings(this.prefs);
+      if (k !== 'zoom') this.sound.settings(this.prefs);
+      if (hadVolume !== !!this.prefs.master) this.navigation();
       saveSettings(this.prefs);
     });
     let sizeJob = 0;
@@ -352,6 +363,7 @@ class App {
   state(m, old, reset) {
     this.meta = m;
     const prev = this.mode;
+    const entered = !old || prev !== m.phase || m.rev !== old.rev;
     this.mode = m.phase;
     const self = this.self;
     if (!self) return;
@@ -374,18 +386,17 @@ class App {
       if (this.playing) {
         page.textContent = '';
         this.hud.mount(m);
-        if (prev !== m.phase || !old || m.rev !== old.rev)
-          this.sound.play(m.phase === 'rise' ? 'whale' : 'launch');
+        if (entered) this.sound.play(m.phase === 'rise' ? 'whale' : 'launch');
       }
       if ((this.playing || this.mode === 'camp') && m.paused) this.show('pause');
     }
     if (m.phase === 'lobby') {
-      page.innerHTML = lobby(m, this.net.id);
+      this.refreshPage(lobby(m, this.net.id));
       if (old && m.roster.length > old.roster.length) this.sound.play('join');
     } else if (m.phase === 'camp') {
       this.paintCamp();
     } else if (isEnd(m.phase)) {
-      if (reset) {
+      if (reset && entered) {
         this.record = register(m, this.net.id);
         this.sound.play(m.phase === 'win' ? 'victory' : 'defeat');
         if (m.phase === 'win') {
@@ -419,17 +430,27 @@ class App {
     this.refreshPage(this.inSky ? vista() : result(this.meta, this.net.id, this.record));
   }
   refreshPage(source) {
-    const layer = page.querySelector('.scroll');
+    const layer = page.querySelector('.scroll,.room-wrap');
     const scrollTop = layer?.scrollTop || 0;
     const before = document.activeElement;
     const buttons = Array.from(page.querySelectorAll('button'));
     const index = buttons.indexOf(before);
     page.innerHTML = source;
-    const next = page.querySelector('.scroll');
-    if (layer && next && layer.className === next.className) next.scrollTop = scrollTop;
-    if (index >= 0) {
-      const target = page.querySelectorAll('button')[index];
-      if (target?.dataset.do === before.dataset.do) target.focus({ preventScroll: true });
+    const next = page.querySelector('.scroll,.room-wrap');
+    if (
+      layer &&
+      next &&
+      layer.className === next.className &&
+      layer.firstElementChild?.className === next.firstElementChild?.className
+    ) {
+      next.scrollTop = scrollTop;
+      next.style.animation = 'none';
+      if (next.firstElementChild) next.firstElementChild.style.animation = 'none';
+      if (index < 0) return;
+      const candidates = Array.from(page.querySelectorAll('button'));
+      const sameChoice = (b) => b?.dataset.do === before.dataset.do && b.dataset.n === before.dataset.n;
+      const target = sameChoice(candidates[index]) ? candidates[index] : candidates.find(sameChoice);
+      target?.focus({ preventScroll: true });
     }
   }
   paintCamp() {
@@ -479,7 +500,7 @@ class App {
       this.sound.play(['dismiss', 'leave', 'back'].includes(key) ? 'back' : 'click');
     switch (key) {
       case 'mute':
-        this.prefs.muted = !this.prefs.muted;
+        this.prefs.muted = !!this.prefs.master && !this.prefs.muted;
         if (!this.prefs.muted && !this.prefs.master) this.prefs.master = 0.8;
         this.sound.settings(this.prefs);
         this.sound.unlock();
@@ -543,7 +564,10 @@ class App {
         if (key === 'pick') this.selected = n;
         else this.branch = n;
         if (this.self.pick !== -1) this.net.command('pick', { pick: this.selected, vote: this.branch });
-        else this.paintCamp();
+        else {
+          for (const node of page.querySelectorAll('button[data-do="' + key + '"]'))
+            node.setAttribute('aria-pressed', String(Number(node.dataset.n) === n));
+        }
         break;
       case 'ready':
         this.net.command('pick', { pick: this.selected, vote: this.branch });
