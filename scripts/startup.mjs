@@ -42,6 +42,49 @@ try {
     await page.close();
   }
   assert.equal(app.rooms.rooms.size, 0);
+
+  // A transient failure of a small decorative image must not prevent
+  // entry. On the next screen the browser requests the same file again.
+  for (const [width, height, touch] of [
+    [960, 600, false],
+    [390, 844, true],
+  ]) {
+    const page = await browser.newPage({ isMobile: touch, hasTouch: touch, viewport: { width, height } });
+    const errors = [],
+      responses = [];
+    let blocked = false;
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('response', (r) => {
+      const file = new URL(r.url()).pathname;
+      if (file.startsWith('/illustrations/pilot-')) responses.push([file, r.status()]);
+    });
+    await page.route('**/illustrations/pilot-*.webp', (route) => {
+      if (blocked) return route.continue();
+      blocked = true;
+      return route.fulfill({ status: 503, body: 'Expected failure' });
+    });
+    const action = (name) => {
+      const el = page.locator('button[data-do="' + name + '"]:visible').last();
+      return touch ? el.tap() : el.click();
+    };
+    await page.goto(new URL('/', origin).href);
+    await page.locator('#startup').waitFor({ state: 'hidden' });
+    await action('create');
+    await page.waitForFunction(() => document.querySelector('.seat .pilot')?.complete);
+    assert.equal(responses[0][1], 503);
+    await action('start');
+    await page.locator('#pulse').waitFor();
+    await page.waitForFunction(() => document.querySelector('.portrait img')?.naturalWidth > 0);
+    assert.ok(responses.some(([file, status]) => file === responses[0][0] && status === 200));
+    await action('pause');
+    await action('quit');
+    await action('leave');
+    await page.locator('.cover').waitFor();
+    assert.deepEqual(errors, []);
+    console.log('Recovered from a temporary portrait error', width, height);
+    await page.close();
+  }
+  assert.equal(app.rooms.rooms.size, 0);
 } finally {
   await browser.close();
   await app.close();
