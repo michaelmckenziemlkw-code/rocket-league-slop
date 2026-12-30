@@ -1,0 +1,9 @@
+node_modules/
+dist/
+out/
+.env*
+playwright-report/
+test-results/
+__pycache__/
+*.log
+.DS_Store
