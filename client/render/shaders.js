@@ -1,0 +1,120 @@
+export const planeVS = `#version 300 es
+precision highp float;
+out vec2 uv;
+void main(){
+ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+ uv=vec2(p.x,1.-p.y);
+ gl_Position=vec4(p*2.-1.,0.,1.);
+}`;
+export const quadVS = `#version 300 es
+precision highp float;
+layout(location=0) in vec2 pos;
+layout(location=1) in vec2 uv;
+layout(location=2) in vec4 color;
+layout(location=3) in float page;
+uniform vec2 viewport;
+out vec2 tex;
+out vec4 dye;
+flat out int slot;
+void main(){
+ gl_Position=vec4((pos/viewport*2.-1.)*vec2(1.,-1.),0.,1.);
+ tex=uv;dye=color;slot=int(page);
+}`;
+export const quadFS = `#version 300 es
+precision highp float;
+in vec2 tex;
+in vec4 dye;
+flat in int slot;
+uniform sampler2D sheets[8];
+out vec4 frag;
+void main(){
+ vec4 col=vec4(0.);
+ ${Array.from({ length: 8 }, (_, i) => 'if(slot==' + i + ')col=texture(sheets[' + i + '],tex);').join('\n')}
+ frag=vec4(col.rgb*dye.rgb*abs(dye.a),col.a*max(0.,dye.a));
+}`;
+export const waterFS = `#version 300 es
+precision highp float;
+in vec2 uv;
+out vec4 frag;
+uniform vec3 high,mid,low;
+uniform vec4 sea;
+uniform vec2 pan;
+uniform float time;
+uniform sampler2D noiseMap;
+float surface(vec2 p){return texture(noiseMap,p).r;}
+void main(){
+ float ar=sea.x,depth=sea.y,sun=sea.z,quality=sea.w;
+ float t=time*.065;
+ vec2 p=vec2((uv.x-sun)*ar,uv.y);
+ vec2 lightCoord=vec2(p.x,p.y*.82+.04);
+ float cloud=surface(p*.155+pan*.25+vec2(.09*t,0.));
+ float wave=surface(p*.41+pan*.58+vec2(-.05*t,t*.024));
+ float d=clamp(uv.y+.42*depth+cloud*.105+wave*.059-.13,0.,1.);
+ vec3 col=mix(low,mid,1.-smoothstep(.06,1.05,d));
+ float l=exp(-length(lightCoord*vec2(1.37,1.6))*1.76)*(1.-depth*.78);
+ col=mix(col,high,clamp(l*1.48+(.45-d)*.27,0.,1.));
+ float x=(p.x+.12*p.y+.009*wave)/(1.+p.y*.83)+pan.x*.34;
+ float shafts=surface(vec2(x*.49+t*.034,t*.044));
+ float shaft2=surface(vec2(x*1.3-t*.03,.51+t*.034));
+ float caustic=surface(vec2(x*5.7+t*.055,.33-t*.018));
+ float rays=smoothstep(.22,.85,shafts*.66+shaft2*.34);
+ rays=rays*(.73+.27*caustic)+.45*pow(caustic,5.);
+ col*=(.86+.145*cloud+.075*wave+.15*rays);
+ col+=high*(rays*rays*1.52+.079)*l*(1.-uv.y*.7);
+ if(quality>0.5 && depth<.6){
+    float near=1.0/(p.y+.048);
+    vec2 w=vec2(p.x*.62*near,.34*near);
+    float wobble=surface(.18*w+vec2(t*.06,t*.04));
+    float v1=surface(w*.38+vec2(.085*t+.1*wobble,.03*t));
+    float v2=surface(w*.24-vec2(.084*t,.021*t));
+    float glint=pow(min(1.,v1*.57+v2*.59),4.);
+    col+=mix(high,vec3(.97,1.,.92),.56)*(glint*1.42+.05)*l*exp(-p.y*7.5)*(1.-smoothstep(.15,.55,depth));
+ }
+ frag=vec4(col,1.);
+}`;
+export const brightFS = `#version 300 es
+precision mediump float;
+in vec2 uv;
+uniform sampler2D pic;
+out vec4 frag;
+void main(){
+ vec3 c=texture(pic,vec2(uv.x,1.-uv.y)).rgb;
+ float l=max(c.r,max(c.g,c.b));
+ frag=vec4(c*smoothstep(.59,.98,l),1.);
+}`;
+export const blurFS = `#version 300 es
+precision mediump float;
+in vec2 uv;
+uniform sampler2D pic;
+uniform vec2 stepUV;
+out vec4 frag;
+void main(){
+ vec2 p=vec2(uv.x,1.-uv.y);
+ vec3 c=texture(pic,p).rgb*.227;
+ c+=(texture(pic,p+stepUV*1.385).rgb+texture(pic,p-stepUV*1.385).rgb)*.3162;
+ c+=(texture(pic,p+stepUV*3.23).rgb+texture(pic,p-stepUV*3.23).rgb)*.0703;
+ frag=vec4(c,1.);
+}`;
+export const postFS = `#version 300 es
+precision highp float;
+in vec2 uv;
+uniform sampler2D pic,bloom,grain;
+uniform vec4 params;
+out vec4 frag;
+void main(){
+ float t=params.x,amount=params.y,exposure=params.z,hurt=params.w;
+ vec2 p=vec2(uv.x,1.-uv.y);
+ float r=length((p-.5)*vec2(1.16,.94));
+ vec2 rip=texture(grain,p*.27+vec2(.009*t,-.015*t)).rg-.5;
+ p+=rip*(.0018+r*.0029)*amount;
+ vec3 c=texture(pic,p).rgb;
+ vec3 b=texture(bloom,p).rgb;
+ c+=(vec3(1.)-c)*b*.46;
+ c=clamp((c-.35)*1.045+.35,0.,1.);
+ float v=smoothstep(.22,.81,r);
+ c*=1.-.49*v;
+ c+=vec3(.97,.155,.095)*hurt*v*v*.74;
+ float dust=fract(52.982*.999*fract(dot(vec2(.06711056,.00583715),gl_FragCoord.xy)));
+ c+=(dust-.5)*.021;
+ frag=vec4(c*exposure,1.);
+}`;

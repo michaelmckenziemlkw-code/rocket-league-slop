@@ -1,0 +1,15 @@
+import './base.css';
+import './title.css';
+import { Renderer } from './render/draw.js';
+import { uploadSheets } from './render/load.js';
+import { paintIntro } from './render/sea.js';
+import { home, nav } from './menu.js';
+const p = new URLSearchParams(location.search);
+const r = new Renderer(document.querySelector('#sea'), p.has('cpu'));
+r.resize(innerWidth, innerHeight, 1, 2);
+await uploadSheets(r, innerWidth < 880 || p.has('compact'));
+document.getElementById('pages').innerHTML = home();
+document.getElementById('nav').innerHTML = nav(true);
+paintIntro(r, Number(p.get('t') || 1.7), { paint: 0, focus: Number(p.get('f')) });
+document.getElementById('startup').hidden = true;
+window.done = true;

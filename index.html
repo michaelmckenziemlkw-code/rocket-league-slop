@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+ <head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#04162b">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Приключение для одного или компании до четырёх друзей.">
+  <title>Светоловы</title>
+  <link rel="icon" type="image/svg+xml" href="/mark.svg">
+  <link rel="preload" href="/fonts/manrope-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/app.css">
+ </head>
+ <body>
+  <canvas id="sea" aria-label="Игровая сцена"></canvas>
+  <div id="game"></div>
+  <main id="pages"></main>
+  <nav id="nav" aria-label="Панель"></nav>
+  <div id="overlay"></div>
+  <div id="banner" role="status" hidden></div>
+  <div id="toast" role="status" hidden></div>
+  <div id="startup">
+   <div class="starload"><img src="/mark.svg" alt="" width="90" height="90"></div>
+   <div id="loading" role="status">Зажигаем огни</div>
+   <div id="meter"><div></div></div>
+   <noscript>Для игры включите JavaScript в браузере.</noscript>
+  </div>
+  <script type="module" src="/app.js"></script>
+ </body>
+</html>
