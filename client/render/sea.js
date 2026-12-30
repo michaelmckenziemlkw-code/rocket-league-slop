@@ -1,4 +1,5 @@
 import { random, clamp, TAU, mix } from '../../shared/math.js';
+import { displayWake } from './wake.js';
 import { showWhale } from '../art/whale.js';
 import { drawSub, drawStar } from '../art/actors/index.js';
 
@@ -248,7 +249,11 @@ export function sparkle(r, x, y, size, t, warm = true) {
   }
 }
 
-export function paintIntro(r, t, { paint = 0, mode = 'menu', px = 0, py = 0, reduce = false, focus = 0 } = {}) {
+export function paintIntro(
+  r,
+  t,
+  { paint = 0, wake = 0, mode = 'menu', px = 0, py = 0, reduce = false, focus = 0 } = {},
+) {
   const { w, h } = r,
     portrait = w / h < 0.94;
   const live = reduce ? t * 0.23 : t;
@@ -293,6 +298,7 @@ export function paintIntro(r, t, { paint = 0, mode = 'menu', px = 0, py = 0, red
     sparkle(r, x, y, s, live);
     drawStar(r.draw, x, y, s, live);
   }
+  displayWake(r, wake, sx, sy, sw, live, focus);
   foam(r, sx, sy, sw, 1, ang, live, 0.63);
   lamp(r, sx, sy, sw, 1, ang, 0.76);
   drawSub(r.draw, sx, sy, sw, live, { paint, tilt: ang, thrust: 0.2 });

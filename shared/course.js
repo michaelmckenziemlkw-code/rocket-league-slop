@@ -84,3 +84,43 @@ export function waypoint(map, from, to) {
   }
   return to;
 }
+
+// Assign nearby, distinct suggestions to searching pilots. No reservations
+// are written to the game. A close pickup is always preferable to sending
+// someone across the entire map just to avoid a teammate.
+export function suggestLight(world, pilot) {
+  const available = world.stars.filter((s) => s.owner === 0);
+  if (!available.length) return undefined;
+  const crew = world.players.filter((p) => p.online && !p.escaped && !p.down && !p.count);
+  const local = crew.findIndex((p) => p.id === pilot.id);
+  if (local < 0) return undefined;
+  const picks = crew.map((p) =>
+    available
+      .map((s) => {
+        const d = distance(p, s);
+        const detour = d < 1000 && crossesRock(p, s, world.map.rocks, 18) ? 162 : 0;
+        return { s, id: p.id, cost: d + detour - (s.rare ? 36 : 0) };
+      })
+      .sort((a, b) => a.cost - b.cost || a.s.id - b.s.id),
+  );
+  const nearest = picks[local][0];
+  if (crew.length === 1) return nearest.s;
+  const used = new Set();
+  const waiting = new Set(picks.keys());
+  while (waiting.size) {
+    let pick, owner;
+    for (const i of waiting) {
+      const first = picks[i][0];
+      const other = picks[i].find(({ s }) => !used.has(s.id));
+      const q = other && other.cost <= Math.max(first.cost + 375, first.cost * 1.52) ? other : first;
+      if (!pick || q.cost < pick.cost || (q.cost === pick.cost && q.id < pick.id)) {
+        pick = q;
+        owner = i;
+      }
+    }
+    if (owner === local) return pick.s;
+    waiting.delete(owner);
+    used.add(pick.s.id);
+  }
+  return nearest.s;
+}

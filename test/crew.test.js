@@ -1,3 +1,4 @@
+import { suggestLight } from '../shared/course.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../server/game.js';
@@ -130,4 +131,42 @@ test('An encore rolls forward the score, changes each rule and resets personal p
   g.start(348593, 1, false, true);
   assert.equal(g.lap, 1);
   assert.equal(g.series, 0);
+});
+
+test('Nearby pilots get distinct suggestions without reserving any stars', () => {
+  const g = setup(3);
+  g.map.rocks = [];
+  g.players.forEach((p) => {
+    p.x = 1000;
+    p.y = 1020;
+  });
+  g.stars = [0, 1, 2].map((n) => ({ x: 1000 + 245 * (n - 1), y: 1340, id: n + 1, owner: 0 }));
+  const picks = () => g.players.map((p) => suggestLight(g, p)?.id);
+  const a = picks();
+  assert.equal(new Set(a).size, 3);
+  g.players.reverse();
+  assert.deepEqual(picks(), a.reverse());
+  assert.equal(
+    g.stars.every((s) => s.owner === 0),
+    true,
+  );
+  g.stars[0].owner = 2;
+  g.stars[2].x += 1950;
+  assert.deepEqual(picks(), [2, 2, 2]);
+  g.players[0].online = false;
+  g.players[1].down = 3;
+  assert.deepEqual(picks(), [undefined, undefined, 2]);
+});
+test('A nearby clear route can outrank a star on the other side of a rock', () => {
+  const g = setup(1);
+  const p = g.players[0];
+  Object.assign(p, { x: 400, y: 550 });
+  g.stars = [
+    { x: 700, y: 550, id: 1, owner: 0 },
+    { x: 400, y: 908, id: 2, owner: 0 },
+  ];
+  g.map.rocks = [{ x: 560, y: 550, rx: 62, ry: 81 }];
+  assert.equal(suggestLight(g, p).id, 2);
+  g.map.rocks = [];
+  assert.equal(suggestLight(g, p).id, 1);
 });

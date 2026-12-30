@@ -249,7 +249,8 @@ export class Sound {
     this.frame = frame;
     this.next = now + 1 / 48;
     const p = this.prefs;
-    this.score.update(frame, p.master && !p.muted && p.music);
+    const audible = p.master && !p.muted;
+    this.score.update(frame, audible && p.music, audible && p.effects);
     const live = frame.scene === 'dive' || frame.scene === 'rise';
     const danger = live ? unit(frame.danger) : 0;
     const hurt = live ? unit(frame.hurt) : 0;
@@ -261,7 +262,7 @@ export class Sound {
     glide(this.bed.gain, base * (1 - 0.32 * hurt - 0.09 * danger), now, focus ? 0.036 : 0.24);
     glide(this.color.frequency, 14200 * (1 - 0.94 * space) * (1 - 0.21 * depth), now, 0.13);
     glide(this.space.frequency, 14300 * (1 - 0.916 * space) * (1 - 0.43 * depth), now, 0.095);
-    if (p.effects && p.master && !p.muted) this.water.update(now, frame, live, danger, hurt);
+    if (audible && p.effects) this.water.update(now, frame, live, danger, hurt);
   }
 
   destroy() {

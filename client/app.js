@@ -4,6 +4,7 @@ import './panels.css';
 import './small.css';
 import './hud.css';
 import './detail.css';
+import './collection.css';
 import { Renderer } from './render/draw.js';
 import { uploadSheets } from './render/load.js';
 import { paintFinale } from './render/finale.js';
@@ -15,7 +16,16 @@ import { Session, failureText } from './network.js';
 import { Input } from './input.js';
 import { Sound } from './audio/index.js';
 import { Hud } from './hud.js';
-import { getSettings, saveSettings, mobile, setTicket, readTicket, register } from './storage.js';
+import {
+  getSettings,
+  saveSettings,
+  mobile,
+  setTicket,
+  readTicket,
+  register,
+  wakes,
+  journal,
+} from './storage.js';
 import { normalizeName, isLive, isEnd, clockString, CODELETTERS } from '../shared/design.js';
 import { clamp, mix } from '../shared/math.js';
 
@@ -25,7 +35,8 @@ const codeOf = (s) =>
   String(s || '')
     .trim()
     .toUpperCase()
-    .replace(/\s/g, '');
+    .replace(/\s/g, '')
+    .replace(/[АВЕКМНРСТХУ]/g, (c) => 'ABEKMHPCTXY'['АВЕКМНРСТХУ'.indexOf(c)]);
 const valid = (s) => s.length === 5 && Array.from(s).every((c) => CODELETTERS.includes(c));
 const page = $('pages'),
   panel = $('overlay'),
@@ -96,6 +107,25 @@ class App {
     document.body.classList.toggle('still', this.prefs.still);
     $('game').classList.toggle('reverse', this.prefs.leftHand);
   }
+  compactSheets() {
+    const budget = mobile() || navigator.deviceMemory <= 3;
+    return (budget && this.prefs.quality !== 2) || this.prefs.quality === 0;
+  }
+  async changeSheets() {
+    const r = this.r;
+    const compact = this.compactSheets();
+    if (r.pending !== undefined || this.recovering || compact === r.compact) return;
+    r.pending = compact;
+    this.say('Обновляем детали…', 1100);
+    const current = () => this.r === r && compact === this.compactSheets();
+    try {
+      if (await uploadSheets(r, compact, undefined, current)) this.say('Детализация обновлена', 1300);
+    } catch {
+      if (current()) this.say('Сохранили прежние текстуры. Попробуй ещё раз.');
+    } finally {
+      delete r.pending;
+    }
+  }
   async graphics(cpu = false) {
     let canvas = $('sea');
     if (this.r || canvas.dataset.used) {
@@ -109,7 +139,7 @@ class App {
     this.r = r;
     canvas.addEventListener('webglcontextlost', (event) => {
       event.preventDefault();
-      if (this.r !== r) return;
+      if (this.r !== r || !this.ready) return;
       this.recovering = true;
       this.ensurePause();
       this.say('Восстанавливаем изображение…');
@@ -120,12 +150,19 @@ class App {
         })
         .catch(fatal);
     });
-    const budget = mobile() || navigator.deviceMemory <= 3;
-    const compact = (budget && this.prefs.quality !== 2) || this.prefs.quality === 0;
+    // A renderer recovery must not request the largest set again on a low-memory device.
+    const compact = this.compactSheets() || (cpu && this.recovering);
     this.resize();
-    await uploadSheets(r, compact, (n) => {
-      $('meter').firstElementChild.style.width = 11 + 89 * n + '%';
-    });
+    const meter = (n) => {
+      if ($('meter')) $('meter').firstElementChild.style.width = 11 + 89 * n + '%';
+    };
+    try {
+      await uploadSheets(r, compact, meter);
+    } catch (e) {
+      if (r.gl?.isContextLost()) throw e;
+      // Try the independent artwork set if a transfer or GPU upload failed.
+      await uploadSheets(r, !compact, meter);
+    }
   }
   async boot() {
     try {
@@ -173,21 +210,52 @@ class App {
     };
     for (const ev of ['pointerdown', 'pointerup', 'click', 'keydown'])
       addEventListener(ev, unlock, { capture: true, passive: true });
+    // A second finger can open the map or pause while the thumb is still
+    // steering. Chromium does not synthesize click for non-primary touches.
+    const extraTouches = new Map();
+    let used;
+    const activate = (el, e) => {
+      if (!this.ready || !el?.dataset.do || el.disabled || el.closest('[inert]')) return;
+      if (el.id === 'map-key' && this.hud.big && (e.detail > 0 || e.type === 'pointerup') && this.active) {
+        this.hud.pin(e.clientX, e.clientY);
+        return;
+      }
+      this.action(el.dataset.do, el);
+    };
+    document.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch' || e.isPrimary) return;
+      const el = e.target.closest?.('button[data-do]');
+      if (el && !el.disabled) extraTouches.set(e.pointerId, el);
+    });
+    document.addEventListener('pointercancel', (e) => extraTouches.delete(e.pointerId));
+    addEventListener('blur', () => extraTouches.clear());
+    document.addEventListener('pointerup', (e) => {
+      const el = extraTouches.get(e.pointerId);
+      extraTouches.delete(e.pointerId);
+      if (!el?.isConnected || !el.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+      used = { el, id: e.pointerId, at: performance.now() };
+      activate(el, e);
+    });
     document.addEventListener('click', (e) => {
       if (!this.ready) return;
       const el = e.target.closest('button');
+      if (
+        used &&
+        el === used.el &&
+        e.detail > 0 &&
+        performance.now() - used.at < 440 &&
+        (e.pointerId == null || e.pointerId === used.id)
+      ) {
+        used = null;
+        return;
+      }
       if (e.target === panel.firstElementChild && e.target.classList.contains('veil')) return this.dismiss();
       if (e.target.id === 'shareurl') e.target.select();
       if (el?.dataset.press && e.detail === 0 && this.active) {
         this.input.presses |= Number(el.dataset.press);
         return;
       }
-      if (!el?.dataset.do || el.disabled) return;
-      if (el.id === 'map-key' && this.hud.big && e.detail > 0 && this.active) {
-        this.hud.pin(e.clientX, e.clientY);
-        return;
-      }
-      this.action(el.dataset.do, el);
+      activate(el, e);
     });
     document.addEventListener('pointerover', (e) => {
       const el = e.target.closest?.('button');
@@ -210,9 +278,25 @@ class App {
       e.preventDefault();
       this.action(e.target.id === 'code-form' ? 'join' : 'saveName');
     });
+    document.addEventListener('paste', (e) => {
+      if (e.target.id !== 'code' || !e.clipboardData) return;
+      // Apply the length limit after trimming whitespace or reading a shared URL.
+      let s = e.clipboardData.getData('text/plain').trim();
+      try {
+        s = new URL(s).searchParams.get('room') || s;
+      } catch {}
+      const code = codeOf(s);
+      if (!valid(code)) return;
+      e.preventDefault();
+      e.target.value = code;
+    });
     document.addEventListener('input', (e) => {
       const el = e.target;
       if (el.id === 'code') el.value = codeOf(el.value);
+      if (el.id === 'code' || el.id === 'nick') {
+        el.removeAttribute('aria-invalid');
+        $('field-error')?.remove();
+      }
       const k = el.dataset.slider;
       if (!k) return;
       const hadVolume = !!this.prefs.master;
@@ -222,10 +306,28 @@ class App {
       if (hadVolume !== !!this.prefs.master) this.navigation();
       saveSettings(this.prefs);
     });
+    // Mobile keyboards often resize only the visual viewport, leaving
+    // normal layout and 100vh under the keyboard on iOS and Android.
+    const vv = window.visualViewport;
+    this.fitForm = () => {
+      const form = panel.querySelector('#name-form,#code-form');
+      if (!form) return;
+      const veil = panel.firstElementChild;
+      const height = Math.round(vv?.height || innerHeight);
+      veil.style.top = Math.round(vv?.offsetTop || 0) + 'px';
+      veil.style.height = height + 'px';
+      veil.style.bottom = 'auto';
+      veil.classList.toggle('writing', height < 274);
+    };
+    vv?.addEventListener('resize', this.fitForm);
+    vv?.addEventListener('scroll', this.fitForm);
     let sizeJob = 0;
     addEventListener('resize', () => {
       cancelAnimationFrame(sizeJob);
-      sizeJob = requestAnimationFrame(() => this.resize());
+      sizeJob = requestAnimationFrame(() => {
+        this.resize();
+        this.fitForm();
+      });
     });
     document.addEventListener('fullscreenchange', () => {
       this.navigation();
@@ -297,6 +399,7 @@ class App {
     this.modal = type;
     page.inert = navEl.inert = $('game').inert = true;
     panel.innerHTML = modalContent(type, this);
+    this.fitForm();
     const el = panel.querySelector('input:not([type="range"]):not([readonly])');
     if (el) {
       el.focus({ preventScroll: true });
@@ -331,6 +434,18 @@ class App {
     const root = this.modal ? panel : page;
     (root.querySelector('.cta:enabled') || root.querySelector('button:enabled'))?.click();
   }
+  fieldError(input, message) {
+    input.setAttribute('aria-invalid', 'true');
+    let note = $('field-error');
+    if (!note) {
+      note = document.createElement('p');
+      note.id = 'field-error';
+      note.setAttribute('role', 'alert');
+      input.form.after(note);
+    }
+    note.textContent = message;
+    input.focus({ preventScroll: true });
+  }
   say(s, ms = 2300) {
     const el = $('toast');
     clearTimeout(this.toastId);
@@ -344,7 +459,7 @@ class App {
     this.lastCode = code;
     this.clearModal();
     this.show('opening');
-    this.net.start({ name: this.prefs.name, paint: this.prefs.paint }, code, resume);
+    this.net.start({ name: this.prefs.name, paint: this.prefs.paint, wake: this.prefs.wake }, code, resume);
   }
   reset() {
     this.invited = '';
@@ -413,6 +528,7 @@ class App {
       (this.playing || this.mode === 'camp') &&
       old.roster.filter((p) => p.online).length !== m.roster.filter((p) => p.online).length
     ) {
+      if (old.paused && !m.paused && (this.modal === 'invite' || this.modal === 'pause')) this.clearModal();
       if (!m.paused && m.roster.filter((p) => p.online).length === 1)
         this.net.command('pause', { value: true });
       if (this.modal === 'pause') this.show('pause', true);
@@ -537,8 +653,7 @@ class App {
       case 'join': {
         const code = codeOf($('code').value);
         if (!valid(code)) {
-          this.say('Введите 5 символов кода латиницей');
-          $('code').focus();
+          this.fieldError($('code'), 'Введите 5 символов кода латиницей');
           return;
         }
         this.connect(code);
@@ -580,17 +695,26 @@ class App {
         break;
       case 'saveName': {
         const name = normalizeName($('nick').value);
-        if (!name) return this.say('Придумайте имя пилота');
+        if (!name) return this.fieldError($('nick'), 'Придумайте имя пилота');
         this.prefs.name = name;
         this.dismiss();
-        this.net.command('profile', { name, paint: this.self.paint });
+        this.net.command('profile', { name });
         saveSettings(this.prefs);
         break;
       }
       case 'paint':
         this.prefs.paint = n;
-        this.net.command('profile', { name: this.self.name, paint: n });
+        this.net.command('profile', { paint: n });
         saveSettings(this.prefs);
+        break;
+      case 'wake':
+        if (!wakes[n]?.open(journal())) return;
+        this.prefs.wake = n;
+        this.net.command('profile', { wake: n });
+        saveSettings(this.prefs);
+        for (const b of panel.querySelectorAll('.wake-list button'))
+          b.setAttribute('aria-pressed', String(Number(b.dataset.n) === n));
+        this.sound.play('hook', 0, 0.5);
         break;
       case 'map':
         this.hud.map();
@@ -598,7 +722,8 @@ class App {
       case 'quality':
         this.prefs.quality = n;
         this.level = chooseGraphics(this.prefs);
-        this.slow = 0;
+        this.slow = this.low = 0;
+        this.changeSheets();
         for (const b of panel.querySelectorAll('.quality button'))
           b.setAttribute('aria-pressed', String(b === el));
         saveSettings(this.prefs);
@@ -620,6 +745,7 @@ class App {
       case 'pause':
       case 'prefs':
       case 'book':
+      case 'wakes':
       case 'help':
       case 'credits':
       case 'code':
@@ -735,6 +861,7 @@ class App {
       } else
         paintIntro(this.r, this.elapsed, {
           paint: this.self?.paint ?? this.prefs.paint,
+          wake: this.self?.wake ?? this.prefs.wake,
           mode: this.mode,
           px: this.pointer.x,
           py: this.pointer.y,

@@ -153,3 +153,37 @@ test('the finale rejoins game time when an active crew advances in a hidden tab'
   assert.equal(started.length, 2);
   assert.equal(score.playing.offset, 33.67 * 0.61);
 });
+
+test('retry a missing background layer once audible, skip 404 and stop after destroy', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    calls.push(path);
+    const status = path.endsWith('call.mp3') ? 404 : calls.length === 3 ? 200 : 502;
+    return new Response(null, { status });
+  });
+  const context = { currentTime: 0, decodeAudioData: async () => ({}) };
+  const score = new Score(context);
+  const started = [];
+  const step = async (now, effects = true) => {
+    context.currentTime = now;
+    score.update({ scene: 'loss' }, false, effects);
+    await tick();
+  };
+  await score.fx('reef', () => started.push('reef'));
+  await score.fx('call', () => started.push('call'));
+  await step(1);
+  await step(3, false);
+  assert.equal(calls.length, 2);
+  await step(4);
+  await step(20);
+  assert.deepEqual(started, ['reef']);
+  assert.deepEqual(calls, ['/audio/reef.mp3', '/audio/call.mp3', '/audio/reef.mp3']);
+  score.update({ scene: 'rise' }, true);
+  await tick();
+  score.destroy();
+  context.currentTime = 60;
+  score.update({ scene: 'rise' }, true);
+  await tick();
+  assert.equal(calls.length, 4);
+  assert.equal(score.cache.size, 0);
+});

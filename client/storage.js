@@ -1,4 +1,4 @@
-import { normalizeName } from '../shared/design.js';
+import { normalizeName, validWake } from '../shared/design.js';
 import { clamp } from '../shared/math.js';
 
 const key = 'glow:v1';
@@ -57,6 +57,7 @@ export function getSettings() {
   return {
     name: normalizeName(p.name) || names[Math.floor(Math.random() * names.length)],
     paint: Number.isInteger(p.paint) ? clamp(p.paint, 0, 5) : 0,
+    wake: validWake(p.wake) && wakes[p.wake].open(journal()) ? p.wake : 0,
     master: v('master', 0.8),
     music: v('music', 0.7),
     effects: v('effects', 0.85),
@@ -86,6 +87,15 @@ export const medals = [
   ['fin', 'Хранитель тайн', 'Разбудите все четыре вида реликвий.', (b) => b.relics === 15],
   ['crown', 'Целый корпус', 'Победите без единого удара.', (b) => b.perfect > 0],
 ];
+// Unlocks are local, cosmetic only. The room just relays the selected appearance.
+export const wakes = [
+  { title: 'Пена', note: 'Доступна с самого начала', open: () => true },
+  { title: 'Золотая пыль', note: 'Верни три звезды за один раз', open: (b) => b.chain >= 3 },
+  { title: 'Созвучие', note: 'Сыграй три дуэта с друзьями', open: (b) => b.duets >= 3 },
+  { title: 'Спутники', note: 'Заверши экспедицию', open: (b) => b.wins > 0 },
+  { title: 'Цветение', note: 'Разбуди все четыре вида реликвий', open: (b) => b.relics === 15 },
+  { title: 'Северное сияние', note: 'Пройди два круга подряд', open: (b) => b.laps > 1 },
+];
 export function journal() {
   const data = read(':book');
   const out = {};
@@ -106,6 +116,9 @@ export function journal() {
     'shells',
     'zones',
     'score',
+    'high0',
+    'high1',
+    'high2',
     'daily',
     'date',
   ])
@@ -118,7 +131,8 @@ export function register(meta, id) {
   const last = read(':last', true);
   if (!p?.ran || last.id === k) return last.id === k ? last : null;
   const b = journal(),
-    old = medals.map((m) => m[3](b));
+    old = medals.map((m) => m[3](b)),
+    had = wakes.map((w) => w.open(b));
   const day = Math.floor(Date.now() / 86400000);
   const victory = meta.phase === 'win';
   b.saved += p.saved;
@@ -141,12 +155,14 @@ export function register(meta, id) {
   if (meta.zone < 5) b.zones |= 1 << meta.zone;
   const record = meta.score > b.score;
   b.score = Math.max(b.score, meta.score);
+  b['high' + meta.skill] = Math.max(b['high' + meta.skill], meta.score);
   if (meta.daily) {
     b.daily = Math.max(b.date === day ? b.daily : 0, meta.score);
     b.date = day;
   }
   const fresh = medals.filter((m, i) => !old[i] && m[3](b)).map((m) => m[1]);
-  const result = { id: k, fresh, record };
+  const unlocked = wakes.flatMap((w, i) => (!had[i] && w.open(b) ? [i] : []));
+  const result = { id: k, fresh, record, unlocked };
   write(':book', b);
   write(':last', result, true);
   return result;

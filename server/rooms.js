@@ -8,6 +8,7 @@ import {
   isEnd,
   dailySeed,
   normalizeName,
+  validWake,
 } from '../shared/design.js';
 import { STEP, DASH } from '../shared/motion.js';
 import { describe, frame } from '../shared/wire.js';
@@ -31,6 +32,14 @@ function validInput(u) {
     u[4] >= 0 &&
     u[4] < 8
   );
+}
+function availableName(g, name, p) {
+  const taken = (str) => g.players.some((q) => q !== p && q.name.toLowerCase() === str.toLowerCase());
+  if (!taken(name)) return name;
+  const stem = Array.from(name).slice(0, 14).join('').trimEnd();
+  let i = 2;
+  while (taken(stem + ' ' + i)) i++;
+  return stem + ' ' + i;
 }
 function availablePaint(g, paint, p) {
   const first = Number.isInteger(paint) && paint >= 0 && paint < 6 ? paint : 0;
@@ -120,7 +129,8 @@ export class Rooms {
       if (msg.resume) return this.reject(c, 'expired');
       if (g.players.length >= MAX_PLAYERS) return this.reject(c, 'full');
       const name = normalizeName(msg.name) || 'Пилот';
-      p = g.add(name, availablePaint(g, msg.paint));
+      p = g.add(availableName(g, name), availablePaint(g, msg.paint));
+      if (validWake(msg.wake)) p.wake = msg.wake;
       p.resume = token();
     } else {
       const old = room.links.get(p.id);
@@ -207,9 +217,12 @@ export class Rooms {
       if (g.time - p.pinAt < 1.38) return;
       p.pinAt = g.time;
       g.emit('pin', { x: msg.x, y: msg.y, id: p.id }, p.paint);
-    } else if (msg.t === 'profile' && setup && typeof msg.name === 'string') {
-      p.name = normalizeName(msg.name) || p.name;
-      p.paint = availablePaint(g, msg.paint, p);
+    } else if (msg.t === 'profile' && setup) {
+      // A late response to a paint change cannot undo a recent rename.
+      if (typeof msg.name === 'string' && msg.name.length <= 64)
+        p.name = availableName(g, normalizeName(msg.name) || p.name, p);
+      if (msg.paint !== undefined) p.paint = availablePaint(g, msg.paint, p);
+      if (validWake(msg.wake)) p.wake = msg.wake;
       g.dirty = true;
     } else if (msg.t === 'pick') g.select(p, msg.pick, msg.vote);
     else if (p.id === g.host) {

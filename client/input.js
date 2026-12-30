@@ -106,7 +106,7 @@ export class Input {
         this.pressPointer = e.pointerId;
       } else if (e.button === 1) this.presses |= DASH;
       else if (e.button === 0) this.held = { id: e.pointerId, x: e.clientX, y: e.clientY };
-    } else if (!this.stick) {
+    } else {
       const reversed = this.app.prefs.leftHand;
       const rect = document.getElementById('stick')?.getBoundingClientRect();
       const onSide = reversed ? e.clientX > innerWidth * 0.45 : e.clientX < innerWidth * 0.55;
@@ -115,6 +115,7 @@ export class Input {
         this.pressPointer = e.pointerId;
         return;
       }
+      if (this.stick) return;
       const radius = rect.width * 0.36;
       const x = rect.x + rect.width / 2,
         y = rect.y + rect.height / 2;

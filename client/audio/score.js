@@ -1,5 +1,7 @@
 // The six masters are 32 kHz MP3. Keep compressed bytes, not a decoded
 // playlist, on the device. Only the two sides of a transition need PCM.
+const backoff = [1.5, 6];
+const due = (retry, now) => now >= retry.at && globalThis.navigator?.onLine !== false;
 const phases = ['tide', 'drift', 'forest', 'abyss'];
 const overlap = { tide: 1.35, drift: 3.8, forest: 1.4, abyss: 4.5, lights: 4.7 };
 
@@ -47,6 +49,7 @@ export class Score {
     this.context = context;
     this.output = output;
     this.cache = new Map();
+    this.retry = new Map();
     this.requests = new AbortController();
     this.transition = 0;
     try {
@@ -67,7 +70,11 @@ export class Score {
         signal: controller.signal,
         priority: 'low',
       });
-      if (!response.ok) throw new Error('Audio unavailable');
+      if (!response.ok) {
+        const error = new Error('Audio unavailable');
+        error.status = response.status;
+        throw error;
+      }
       return await response.arrayBuffer();
     } finally {
       clearTimeout(deadline);
@@ -76,12 +83,39 @@ export class Score {
   }
 
   file(key) {
-    if (!this.cache.has(key)) this.cache.set(key, this.read(key));
+    if (!this.cache.has(key)) {
+      const transfer = this.read(key);
+      this.cache.set(key, transfer);
+      // A shared prefetch and active scene count as one attempt. Keep
+      // terminal failures cached so revisiting a scene cannot flood a 404.
+      transfer.then(
+        () => this.retry.delete(key),
+        (error) => {
+          const transient = !error?.status || [408, 429, 500, 502, 503, 504].includes(error.status);
+          const count = this.retry.get(key)?.count || 0;
+          const delay = transient && backoff[count];
+          if (delay && !this.requests.signal.aborted) {
+            this.retry.set(key, { count: count + 1, at: this.context.currentTime + delay });
+            this.cache.delete(key);
+          } else this.retry.delete(key);
+        },
+      );
+    }
     return this.cache.get(key);
   }
 
-  update(state, audible) {
+  update(state, audible, effects = true) {
+    if (this.requests.signal.aborted) return;
     const now = this.context.currentTime;
+    // Drive retries from the normal sound update. Hidden, muted or offline
+    // tabs spend no attempts. An old score will only retry if needed again.
+    if (effects && this.retry.size) {
+      for (const [name, retry] of this.retry) {
+        if (!retry.fx || !due(retry, now)) continue;
+        this.fx(name, retry.fx);
+        retry.fx = null;
+      }
+    }
     const wanted = keyOf(state);
     // Mute the bus but keep time if a theme is already in flight.
     const key = audible || this.playing?.key === wanted ? wanted : null;
@@ -105,7 +139,11 @@ export class Score {
     if (!key || this.busy || (now - this.since < 0.1 && key !== 'ascent')) return;
     if (!this.ready) {
       if (this.playing?.key === key) this.ready = true;
-      else this.load(key);
+      else {
+        const retry = this.retry.get(key);
+        if (!retry || due(retry, now)) this.load(key);
+        else if (this.playing) this.retire(now, 0.6);
+      }
       return;
     }
     if (key === 'ascent') {
@@ -140,17 +178,22 @@ export class Score {
               : null;
     if (next && this.prefetch !== next) {
       this.prefetch = next;
-      this.file(next).catch(() => this.cache.delete(next));
+      if (!this.retry.has(next)) this.file(next);
     }
   }
 
-  fx(name, ready) {
-    this.file(name)
-      .then((bytes) => this.decoder.decodeAudioData(bytes.slice(0)))
-      .then((buffer) => {
-        if (!this.requests.signal.aborted) ready(buffer);
-      })
-      .catch(() => this.cache.delete(name));
+  async fx(name, ready) {
+    const { signal } = this.requests;
+    if (signal.aborted || this.cache.has(name)) return;
+    try {
+      const bytes = await this.file(name);
+      if (signal.aborted) return;
+      const buffer = await this.decoder.decodeAudioData(bytes.slice(0));
+      if (!signal.aborted) ready(buffer);
+    } catch {
+      const retry = this.retry.get(name);
+      if (retry) retry.fx = ready;
+    }
   }
 
   async load(key) {
@@ -171,9 +214,9 @@ export class Score {
       this.ready = true;
     } catch {
       // Broken media or a failed fetch must never affect input or SFX.
-      this.cache.delete(key);
+      if (decoding) this.cache.delete(key);
       if (transition === this.transition) {
-        this.ready = true;
+        this.ready = !this.retry.has(key);
         if (this.playing) this.retire(this.context.currentTime, 0.6);
       }
     } finally {
@@ -248,6 +291,7 @@ export class Score {
     this.hold = null;
     this.requests.abort();
     this.cache.clear();
+    this.retry.clear();
     this.playing?.source.stop();
     this.outgoing?.source.stop();
   }

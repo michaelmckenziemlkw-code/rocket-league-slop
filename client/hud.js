@@ -2,7 +2,7 @@ import { TAU, clamp, near, dist2, crossesRock } from '../shared/math.js';
 import { rangeOf, lifeOf, capacityOf, chargeOf, boostOf } from '../shared/motion.js';
 import { receiver, inReach } from '../shared/cooperation.js';
 import { ZONES, TIDES, clockString, RELICS } from '../shared/design.js';
-import { waypoint } from '../shared/course.js';
+import { waypoint, suggestLight } from '../shared/course.js';
 import { paints } from './art/actors/index.js';
 import { circle } from './menu.js';
 import { icon } from './icons.js';
@@ -119,6 +119,8 @@ export class Hud {
     this.pinnedAt = -1e4;
     this.navAt = this.radarAt = this.dialAt = 0;
     this.next = null;
+    this.retargetAt = 0;
+    this.suggested = null;
     this.last = null;
     this.big = false;
     this.pops = [];
@@ -247,17 +249,19 @@ export class Hud {
       this.ruleShown = true;
     }
     const rise = meta.phase === 'rise';
-    let closest,
-      dist = Infinity;
-    for (const q of s.stars) {
-      if (q.owner > 0) continue;
-      const d = dist2(me, q);
-      if (d < dist) {
-        dist = d;
-        closest = q;
-      }
-    }
     const inRange = s.stars.some((a) => a.owner === 0 && inReach(a, me, s.map.rocks, rangeOf(me)));
+    let closest;
+    if (!me.count && !rise && !inRange && !me.down) {
+      closest = s.stars.find((q) => q.id === this.suggested && !q.owner);
+      if (t >= this.retargetAt || (!closest && this.suggested != null)) {
+        closest = suggestLight(s, me);
+        this.suggested = closest?.id;
+        this.retargetAt = t + 260;
+      }
+    } else {
+      this.suggested = null;
+      this.retargetAt = 0;
+    }
     const partner = receiver(s, me);
     const relic = s.map.relics.find((q, i) => !(s.usedRelics & (1 << i)) && near(q, me, 270));
     const chest = s.shell && !s.shell.open && inReach(s.shell, me, s.map.rocks, rangeOf(me) + 21);
@@ -286,10 +290,30 @@ export class Hud {
       const x = mx + (dx / len) * radius,
         y = my + (dy / len) * radius;
       const col = colors[target === fallen ? 2 : home ? 1 : 0];
-      if (off || home || target === fallen) arrow(c, dx, dy, x, y, col, mobile ? 0.86 : 1);
+      if (prefs.hints && !off && closest === target && !home && !fallen) {
+        const radius = clamp(44 * cam.z, 26, 53) + (prefs.still ? 0 : 2 * Math.sin(t * 0.004));
+        c.save();
+        c.lineCap = 'round';
+        for (let i = 0; i < 4; i++) {
+          const a = Math.PI * (0.25 + 0.5 * i);
+          c.beginPath();
+          c.arc(tx, ty, radius, a - 0.18, a + 0.18);
+          c.lineWidth = 4;
+          c.strokeStyle = '#12213985';
+          c.stroke();
+          c.lineWidth = 1.9;
+          c.strokeStyle = '#ffde89ed';
+          c.stroke();
+        }
+        c.restore();
+      }
+      if (off || home || target === fallen || crossesRock(me, target, s.map.rocks, 22))
+        arrow(c, dx, dy, x, y, col, mobile ? 0.86 : 1);
       if ((off || (home && dist2(me, target) > 300 ** 2)) && !rise) {
         const label = target === fallen ? 'SOS' : home ? 'Маяк' : 'Звезда';
-        pill(c, label, x, dy > 0 ? y + 22 : y - 22, col, 11);
+        const labelY = dy > 0 ? y + 22 : y - 22;
+        const margin = prefs.stats ? 98 : 78;
+        if (!mobile || H >= 500 || labelY < H - margin || target === fallen) pill(c, label, x, labelY, col, 11);
       }
     }
     for (const q of s.players) {
@@ -405,6 +429,7 @@ export class Hud {
       n.call.setAttribute('aria-label', signal);
       n.call.classList.toggle('relay', !!partner);
       n.call.title = signal;
+      text(n.call.querySelector('span'), signal);
       n.call.querySelector('b').innerHTML = icon(
         partner ? 'arrow' : signal === 'Поиск' ? 'compass' : 'bell',
         24,
@@ -428,13 +453,15 @@ export class Hud {
     else if (prefs.hints) {
       if (partner && !me.call)
         hint = (mobile ? 'Стрелка' : pad ? 'X' : 'Q') + ' · Передай звезду · ' + partner.name;
-      else if (me.count > 0 && !me.saved && meta.stage === 1)
+      else if (me.count > 0 && !me.saved)
         hint = (mobile ? 'Стик' : pad ? 'Левый стик' : 'WASD или стрелки') + ' · Войди в круг маяка';
+      else if (me.count && me.count < capacityOf(me) && inRange)
+        hint = pulse + (me.pulse > 0 ? ' · Удерживай, чтобы взять ещё' : ' · Возьми ещё звезду');
       else if (me.count > 0)
         hint = me.count === capacityOf(me) ? 'Полный караван! К маяку' : 'Плыви к маяку или лови ещё';
       else if (inRange && !me.pulse) hint = pulse + ' · Притяни звезду';
-      else if (s.time < 11 && !me.saved)
-        hint = (mobile ? 'Левый стик' : pad ? 'Левый стик' : 'WASD или стрелки') + ' · Подплыви к звезде';
+      else if ((s.time < 11 || t - this.arrived < 12500) && !me.saved)
+        hint = (mobile || pad ? 'Левый стик' : 'WASD или стрелки') + ' · Подплыви к звезде';
       else if (s.time < 21 && meta.stage === 1) hint = pulse + ' · Оглуши врага рядом';
       else if (s.time > 24 && s.time < 31 && s.players.length > 1)
         hint = 'Выпустите волны рядом, чтобы усилить их';

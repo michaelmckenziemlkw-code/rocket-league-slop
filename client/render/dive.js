@@ -4,6 +4,7 @@ import { drawSub, drawStar, drawAngler, drawJelly, drawBeacon, paints } from '..
 import { ocean, backdrop, dustCloud, haze, lamp, foam, sparkle } from './sea.js';
 import { RELICS } from '../../shared/design.js';
 import { treasure, guardian, relayGlow, relics } from './encounters.js';
+import { paintWakes } from './wake.js';
 import { showWhale } from '../art/whale.js';
 
 const { sin, cos, hypot } = Math;
@@ -440,6 +441,7 @@ function ship(r, p, s, t, own) {
   }
 }
 export class Dive {
+  wakes = new Map();
   bursts = [];
   echoes = [];
   marks = [];
@@ -450,6 +452,7 @@ export class Dive {
   time = 0;
   last = 0;
   clear() {
+    this.wakes.clear();
     this.bursts = [];
     this.echoes = [];
     this.marks = [];
@@ -654,6 +657,7 @@ export class Dive {
     treasure(r, s, t, v);
     relics(r, s, t, v);
     const danger = Math.max(fauna(r, s, v, t), guardian(r, s, t, v));
+    paintWakes(r, s, this.wakes, t, prefs.still);
     lights(r, s, v, t);
     for (const p of s.players) if (p.id !== me.id && inView(v, p, 393)) ship(r, p, s, t, false);
     if (!rise && prefs.range && !me.down && !me.escaped) {

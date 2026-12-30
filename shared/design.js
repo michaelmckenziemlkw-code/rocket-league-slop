@@ -1,6 +1,8 @@
 export const VERSION = '1.0.0';
 export const PROTOCOL = 1;
 export const MAX_PLAYERS = 4;
+export const WAKE_COUNT = 6;
+export const validWake = (n) => Number.isInteger(n) && n >= 0 && n < WAKE_COUNT;
 export const CODELETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const SKILLS = [
   { title: 'Тихий дрейф', detail: 'Больше времени, редкие атаки', factor: 0.75 },
@@ -76,10 +78,10 @@ export function clockString(n) {
   return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
 }
 export function normalizeName(s) {
-  return String(s || '')
+  const name = String(s || '')
     .normalize('NFC')
     .replace(/[^\p{L}\p{N}\-_. ]+/gu, '')
     .replace(/\s+/g, ' ')
-    .slice(0, 16)
     .trim();
+  return Array.from(name).slice(0, 16).join('').trimEnd();
 }

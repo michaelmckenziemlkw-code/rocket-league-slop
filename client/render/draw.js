@@ -124,15 +124,27 @@ class GL {
   upload(art, pages) {
     const gl = this.gl;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    for (const img of pages) {
-      const tex = this.texture();
-      this.sheets.push(tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 4);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    // Change the whole atlas in one turn, after the last page has decoded.
+    // The existing set stays drawable if the device rejects a larger texture.
+    const next = [];
+    try {
+      for (const img of pages) {
+        const tex = this.texture();
+        next.push(tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 4);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      }
+      if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) throw Error('Texture allocation failed');
+      for (const tex of this.sheets) gl.deleteTexture(tex);
+      this.sheets = next;
+    } catch (e) {
+      for (const tex of next) gl.deleteTexture(tex);
+      throw e;
+    } finally {
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     }
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   }
   buffer(w, h) {
     const gl = this.gl,
@@ -279,6 +291,8 @@ class CPU {
       c.getContext('2d').drawImage(pages[m.page], m.left, m.top, m.w, m.h, 0, 0, m.w, m.h);
       m.source = c;
     }
+    this.cache = null;
+    this.tints.clear();
   }
   resize(w, h, quality) {
     this.cache = null;
@@ -445,8 +459,9 @@ export class Renderer {
     this.draw = this.draw.bind(this);
   }
   upload(metadata, pages) {
-    for (const m of metadata) this.art.set(m.name, m);
-    this.impl.upload(this.art, pages);
+    const next = new Map(metadata.map((m) => [m.name, m]));
+    this.impl.upload(next, pages);
+    this.art = next;
   }
   view(x = 0, y = 0, z = 1) {
     this.x = x;

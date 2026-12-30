@@ -91,6 +91,7 @@ export class Game {
       id: ++this.next,
       name,
       paint,
+      wake: 0,
       ...createBody(0, 0),
       ...resetStats(),
       online: true,

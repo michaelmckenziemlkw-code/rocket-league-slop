@@ -1,4 +1,5 @@
 const shapes = {
+  wakes: 'M2 9Q6 5 11 9T22 9M2 14Q6 10 11 14T22 14M2 19Q6 15 11 19T22 19M17 2v5M14.5 4.5h5',
   sound: 'M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6 M19 6q6 6 0 12',
   quiet: 'M3 9h4l5-4v14l-5-4H3z M16 10l5 5m0-5-5 5',
   full: 'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6',

@@ -1,7 +1,8 @@
 import { qrcode } from 'qrcode-generator';
 import { SKILLS, ZONES, MODS, VERSION, MAX_PLAYERS, clockString } from '../shared/design.js';
 import { paints } from './art/actors/index.js';
-import { journal, medals } from './storage.js';
+import { journal, medals, wakes } from './storage.js';
+import { wakePicker, stamp } from './wakes.js';
 import { cta, circle } from './menu.js';
 import { icon } from './icons.js';
 const choices = ['Янтарь', 'Мята', 'Коралл', 'Сирень', 'Лайм', 'Жемчуг'];
@@ -66,7 +67,7 @@ export function lobby(m, self) {
     </div>
    </div>
    <div class="customize">
-    <button class="pilot-name" data-do="nickname">${names(me)}${icon('edit', 19)}</button>
+    <div class="pilot-line"><button class="pilot-name" data-do="nickname">${names(me)}${icon('edit', 19)}</button>${journal().sessions ? '<button class="current-wake" data-do="wakes" title="След за кормой" aria-label="Сменить след">' + stamp(me.wake || 0) + '</button>' : ''}</div>
     <div class="colors">${paints.map((color, i) => '<button data-do="paint" data-n="' + i + '" title="' + choices[i] + '" aria-label="' + choices[i] + '" style="--dye:' + color + '" aria-pressed="' + (me.paint === i) + '" ' + (roster.some((q) => q.id !== self && q.paint === i) ? 'disabled' : '') + '>' + icon('check', 15) + '</button>').join('')}</div>
    </div>
  </div>`
@@ -148,7 +149,7 @@ export function result(m, self, record) {
    <div class="tr th" role="row"><span>Экипаж</span><span>Звёзды</span><span>Пасы</span><span>Помощь</span><span>Дуэты</span></div>
    ${m.roster.map((p) => '<div class="tr" role="row"><div class="row">' + player(p) + names(p) + '</div><b>' + p.saved + '</b><b>' + p.passes + '</b><b>' + p.saves + '</b><b>' + p.duets + '</b></div>').join('')}
   </div>
-  ${record?.fresh?.length ? '<button class="badge" data-do="book">' + icon('book', 19) + ' В журнале · ' + safe(record.fresh.slice(0, 2).join(', ')) + '</button>' : ''}
+  ${record?.unlocked?.length ? '<button class="badge" data-do="wakes">' + icon('wakes', 19) + ' Открыт след · ' + wakes[record.unlocked[0]].title + (record.unlocked.length > 1 ? ' +' + (record.unlocked.length - 1) : '') + '</button>' : record?.fresh?.length ? '<button class="badge" data-do="book">' + icon('book', 19) + ' В журнале · ' + safe(record.fresh.slice(0, 2).join(', ')) + '</button>' : ''}
   ${win && !m.daily ? '<div class="encore">' + (host ? '<button class="more" data-do="continue">' + icon('compass', 22) + ' Дальше · круг ' + (m.lap + 1) + icon('arrow', 18) + '</button>' : '') + '<p class="mini">Следующий круг сложнее. Карты и правила изменятся, очки за рейс сохранятся.</p></div>' : ''}
   <div class="again">${host ? cta('start', 'Ещё раз', icon('play', 19, true)) + '<button class="secondary" data-do="lobby">К экипажу</button>' : '<div class="waiting"><i></i> Ждём капитана</div>'}</div>
  </div></div>`
@@ -247,7 +248,7 @@ function help(touch, leftHand) {
  </div><div class="modal-foot">${cta('dismiss', 'Понятно')}</div>`
   );
 }
-function book() {
+function book(p) {
   const b = journal(),
     count = medals.filter((m) => m[3](b)).length;
   const today = b.date === Math.floor(Date.now() / 86400000) ? b.daily : 0;
@@ -262,6 +263,8 @@ function book() {
   ]
     .map(([k, v]) => '<div><strong>' + val(v) + '</strong><span>' + k + '</span></div>')
     .join('')}</div>
+  <button class="collection" data-do="wakes">${stamp(p.wake)}<span><b>След за кормой</b><small>В коллекции · ${wakes.filter((w) => w.open(b)).length} / ${wakes.length}</small></span>${icon('next', 20)}</button>
+  ${b.score ? '<div class="records">' + SKILLS.map(({ title }, i) => '<span>' + title + '<b>' + (b['high' + i] ? val(b['high' + i]) : '—') + '</b></span>').join('') + '</div>' : ''}
   ${b.series ? '<div class="series">Лучший рейс · ' + val(b.series) + ' &nbsp; Пройдено кругов подряд · ' + b.laps + '</div>' : ''}
   <div class="between"><div class="choice-label">Знаки отличия · ${count} / ${medals.length}</div><span class="mini">Маршрут дня · ${val(today)}</span></div>
   <div class="medals">${medals.map(([ico, title, note, earned]) => '<section class="medal ' + (earned(b) ? 'earned' : '') + '"><span>' + icon(ico, 23) + '</span><div><b>' + title + '</b><p class="mini">' + note + '</p></div></section>').join('')}</div>
@@ -313,7 +316,7 @@ export function modalContent(type, a) {
       html =
         intro('Имя пилота', 'До 16 букв, цифр или знаков') +
         '<form class="stack" id="name-form"><input id="nick" aria-label="Имя" autocomplete="off" type="text" maxlength="16" spellcheck="false" value="' +
-        safe(p.name) +
+        safe(a.self?.name || p.name) +
         '">' +
         cta('saveName', 'Сохранить') +
         '</form>';
@@ -344,8 +347,16 @@ export function modalContent(type, a) {
       big = true;
       break;
     case 'book':
-      html = book();
+      html = book(p);
       big = true;
+      break;
+    case 'wakes':
+      html =
+        intro('След за кормой', 'Друзья увидят его в игре.') +
+        wakePicker(p.wake) +
+        '<div class="modal-foot">' +
+        cta('dismiss', 'Готово') +
+        '</div>';
       break;
     case 'pause':
       html = pause(m, net.id);

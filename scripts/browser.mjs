@@ -151,6 +151,23 @@ async function multiTouch(p, g) {
   await until(() => !near(g.players[2], here, 72), 'touch movement');
   await touch('touchEnd');
   await until(() => g.players[2].u.y === 0, 'joystick released');
+  // A non-primary finger doesn't necessarily synthesize a click. Press
+  // while steering, then release both fingers together.
+  for (const [selector, check, close] of [
+    ['#map-key', () => game.hud.big, '#map-note button'],
+    ['#game [data-do="pause"]', () => game.modal === 'pause', '#overlay .cta'],
+  ]) {
+    const rect = await p.locator(selector).boundingBox();
+    const button = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, id: 5 };
+    await touch('touchStart', start);
+    await touch('touchMove', target);
+    await until(() => g.players[2].u.y > 0.5, 'thumb held with ' + selector);
+    await touch('touchStart', target, button);
+    await touch('touchEnd');
+    await until(() => p.evaluate(check), 'second finger ' + selector);
+    await p.tap(close);
+    await until(() => p.evaluate(() => game.active && !game.hud.big), 'resume after secondary touch');
+  }
   await c.detach();
 }
 async function play(g) {
@@ -232,6 +249,19 @@ async function run() {
   await first.keyboard.up('w');
   const phone = await open(2, origin);
   await doIt(phone, 'code', true);
+  if (engine === 'chromium') {
+    for (const text of [' ' + r.code + ' ', url]) {
+      const pasted = await phone.evaluate((text) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', text);
+        const box = document.getElementById('code');
+        box.value = '';
+        box.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        return box.value;
+      }, text);
+      assert.equal(pasted, r.code);
+    }
+  }
   await phone.fill('#code', r.code.toLowerCase());
   await doIt(phone, 'join', true);
   await phone.waitForSelector('#pulse');

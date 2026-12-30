@@ -28,7 +28,8 @@ test('Room isolation, host-only commands and late entry', () => {
     z = enter(r);
   assert.notEqual(a.code, z.code);
   assert.equal(r.rooms.size, 2);
-  assert.equal(b.c.p.name, 'Пилот');
+  assert.equal(a.c.p.name, 'Пилот');
+  assert.equal(b.c.p.name, 'Пилот 2');
   assert.notEqual(a.c.p.paint, b.c.p.paint);
   r.accept(b.c, { t: 'start', r: 0 });
   assert.equal(b.c.room.g.phase, 'lobby');
