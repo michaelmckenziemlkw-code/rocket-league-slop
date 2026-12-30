@@ -105,7 +105,8 @@ export function offers(seed, id, stage, mods) {
   ).slice(0, 3);
 }
 export function deployLocation(map, slot) {
-  const x = map.width / 2 + [0, -95, 95, 0][slot % 4];
-  const y = map.zone === 5 ? map.height - 264 : map.dock.y + 48;
-  return { x, y: y + (slot % 4 === 3 ? 84 : 0) };
+  const x = map.width / 2 + [0, -178, 178, 0][slot % 4];
+  const y =
+    map.zone === 5 ? map.height - 264 + (slot % 4 === 3 ? 110 : 0) : map.dock.y + [158, 79, 79, -154][slot % 4];
+  return { x, y };
 }

@@ -132,3 +132,18 @@ for (const n of [1, 2, 3, 4])
     assert.ok(g.score > 1500);
     assert.ok(g.total >= g.results.reduce((x, r) => x + r.goal, 0));
   });
+test('A short drop keeps cargo, a long one releases it to the crew', () => {
+  const g = setup(2),
+    [p] = g.players;
+  p.count = 1;
+  g.stars[2].owner = p.id;
+  g.disconnect(p, true);
+  for (let i = 0; i < 320; i++) g.step();
+  g.returnPlayer(p);
+  assert.equal(p.count, 1);
+  assert.equal(g.stars[2].owner, p.id);
+  g.disconnect(p, true);
+  for (let i = 0; i < 610; i++) g.step();
+  assert.equal(p.count, 0);
+  assert.equal(g.stars[2].owner, 0);
+});

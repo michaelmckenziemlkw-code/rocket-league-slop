@@ -1,0 +1,626 @@
+@media (max-width: 1130px) {
+  .room-wrap {
+    padding-left: 4vw;
+    padding-right: 4vw;
+    grid-template-columns: 1.04fr 0.96fr;
+    gap: 3vw;
+  }
+  .room {
+    padding: 25px;
+  }
+  .seat {
+    padding: 4px 8px;
+    gap: 6px;
+    min-height: 53px;
+  }
+  .seat.empty {
+    min-height: 53px;
+  }
+  .seat b {
+    font-size: 0.84rem;
+  }
+  .modes button {
+    font-size: 0.76rem;
+  }
+  .customize {
+    margin-top: 33vw;
+  }
+  .page-back {
+    top: var(--top);
+    left: var(--left);
+  }
+}
+@media (min-aspect-ratio: 94/100) and (max-width: 920px) {
+  .room-wrap {
+    grid-template-columns: 1.18fr 0.82fr;
+    gap: 1vw;
+    padding: calc(var(--top) + 52px) var(--right) var(--bottom) var(--left);
+  }
+  .room {
+    padding: 19px;
+  }
+  .customize {
+    padding: 9px 10px 6px;
+    gap: 5px;
+    margin-left: 20px;
+  }
+  .colors button {
+    width: 37px;
+    height: 37px;
+  }
+  .colors button:before {
+    inset: 6px;
+  }
+  .colors button[aria-pressed='true']:after {
+    inset: 3px;
+  }
+  .pilot-name {
+    font-size: 1.1rem;
+  }
+  .modes button {
+    font-size: 0.73rem;
+    padding: 3px 4px;
+    gap: 3px;
+  }
+  .modes .icon {
+    display: none;
+  }
+}
+@media (max-aspect-ratio: 94/100) {
+  .room-wrap {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    padding: clamp(115px, 26.5vh, 350px) var(--right) calc(var(--bottom) + 11px) var(--left);
+    gap: 13px;
+  }
+  .customize {
+    margin: 0;
+    order: -1;
+    gap: 0;
+    padding: 4px 20px 6px;
+  }
+  .pilot-name {
+    font-size: 1.1rem;
+  }
+  .room .cta {
+    --size: 53px;
+  }
+}
+@media (max-width: 620px) {
+  .room {
+    padding: 20px;
+  }
+  .room h1 {
+    font-size: 37px;
+  }
+  .invite-line {
+    margin: 14px 0;
+    padding: 10px 14px;
+    gap: 16px;
+  }
+  .roomcode strong {
+    font-size: 1.48rem;
+  }
+  .seat,
+  .seat.empty {
+    min-height: 52px;
+  }
+  .seat .pilot {
+    width: 35px;
+  }
+  .seat > .icon {
+    width: 13px;
+  }
+  .seats {
+    gap: 7px;
+  }
+  .modes button {
+    font-size: 0.74rem;
+    min-height: 34px;
+    padding: 3px 4px;
+  }
+  .modes .icon {
+    display: none;
+  }
+  .desc {
+    font-size: 0.79rem;
+    margin: 6px 0 11px;
+  }
+  .choice-label {
+    margin: 15px 0 8px;
+  }
+  .launch .circle {
+    width: 44px;
+    height: 44px;
+  }
+  .colors button {
+    width: 41px;
+    height: 41px;
+  }
+  .window {
+    border-radius: 23px;
+  }
+  .popup {
+    padding: 29px 21px 22px;
+  }
+  .popup .circle {
+    top: 6px;
+    right: 6px;
+  }
+  .modal-title {
+    margin-bottom: 15px;
+  }
+  .modal-title h2 {
+    padding: 0 15px;
+    font-size: clamp(30px, 8.61vw, 38px);
+  }
+  .modal-title p {
+    font-size: 0.94rem;
+    line-height: 1.44;
+  }
+  .medals {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .metrics {
+    padding: 10px 0;
+  }
+  .metrics strong {
+    font-size: 1.11rem;
+  }
+  .metrics span {
+    font-size: 0.72rem;
+  }
+  .log .between {
+    margin-top: 14px;
+  }
+  .guide-item {
+    align-items: flex-start;
+    gap: 11px;
+  }
+  .guide-item > span {
+    width: 36px;
+    height: 36px;
+  }
+  .guide-item > span .icon {
+    width: 21px;
+  }
+  .guide-item {
+    margin: 13px 0;
+  }
+  .guide p {
+    font-size: 0.86rem;
+  }
+  .keys {
+    gap: 6px;
+    font-size: 0.81rem;
+  }
+  .modal-foot {
+    padding-top: 15px;
+  }
+  .options .volume {
+    gap: 5px;
+    font-size: 0.86rem;
+  }
+  .invitation .scan {
+    width: min(190px, 29vh);
+  }
+  .interval,
+  .results {
+    padding: 22px 15px;
+  }
+  .interval .cards {
+    gap: 6px;
+    margin: 12px auto;
+  }
+  .pick {
+    padding: 12px 4px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+  .pick > span {
+    width: 44px;
+    height: 44px;
+    margin: 0;
+  }
+  .pick > .icon,
+  .pick > span > .icon {
+    width: 24px;
+  }
+  .pick b,
+  .route b {
+    font-size: 0.94rem;
+  }
+  .pick small,
+  .route small {
+    font-size: 0.77rem;
+  }
+  .route {
+    padding: 10px 7px 19px;
+  }
+  .routes {
+    gap: 7px;
+    margin: 8px 0 15px;
+  }
+  .decision .cta {
+    min-width: 150px;
+    --size: 47px;
+  }
+  .tr {
+    grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(0, 1fr));
+    font-size: 0.8rem;
+    gap: 3px;
+  }
+  .tr.th {
+    font-size: 0.692rem;
+  }
+  .tr .pilot {
+    width: 31px;
+  }
+  .tr .row {
+    gap: 6px;
+  }
+  .again {
+    gap: 12px;
+  }
+  .again .cta,
+  .again .secondary {
+    font-size: 0.98rem;
+  }
+}
+@media (max-height: 740px) and (max-aspect-ratio: 94/100) {
+  .room-wrap {
+    padding-top: 23.8vh;
+  }
+  .customize {
+    flex-direction: row;
+    gap: 3px;
+    width: 100%;
+    max-width: 486px;
+    justify-content: space-between;
+    padding: 4px 10px;
+  }
+  .pilot-name {
+    overflow: hidden;
+    gap: 4px;
+    font-size: 0.93rem;
+  }
+  .pilot-name .icon {
+    width: 15px;
+  }
+  .colors button {
+    height: 34px;
+    width: 34px;
+  }
+  .colors button:before {
+    inset: 6px;
+  }
+  .colors button[aria-pressed='true']:after {
+    inset: 2px;
+  }
+  .room {
+    padding: 17px;
+  }
+  .invite-line {
+    margin: 9px 0;
+    padding: 7px 13px;
+  }
+  .seat,
+  .seat.empty {
+    min-height: 46px;
+  }
+  .room .cta {
+    --size: 47px;
+  }
+}
+@media (max-width: 366px) {
+  .room-wrap {
+    gap: 8px;
+  }
+  .seat .pilot {
+    width: 27px;
+  }
+  .room .choice-label {
+    margin: 12px 0 6px;
+  }
+  .modes button {
+    font-size: 0.68rem;
+  }
+  .colors button {
+    height: 30px;
+    width: 30px;
+  }
+  .copy-link {
+    font-size: 0.75rem;
+  }
+  .qr {
+    padding-left: 9px;
+  }
+  .invite-line {
+    gap: 9px;
+  }
+  .roomcode strong {
+    font-size: 1.31rem;
+  }
+  .popup {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .stack input {
+    font-size: 16px;
+  }
+  .interval .cards {
+    display: flex;
+    flex-direction: column;
+  }
+  .pick {
+    display: grid;
+    grid-template-columns: 40px 1fr;
+    gap: 3px;
+    text-align: left;
+    justify-items: flex-start;
+    padding: 6px 11px;
+  }
+  .pick > span {
+    grid-row: span 2;
+    width: 34px;
+    height: 34px;
+  }
+  .tr .pilot {
+    display: none;
+  }
+}
+@media (max-height: 630px) and (min-aspect-ratio: 94/100) {
+  .room-wrap {
+    padding: calc(var(--top) + 10px) var(--right) calc(var(--bottom) + 3px) var(--left);
+    grid-template-columns: 1.17fr 0.83fr;
+    gap: 1vw;
+  }
+  .room {
+    padding: 18px 22px;
+  }
+  .room h1 {
+    font-size: 32px;
+  }
+  .page-back {
+    left: auto;
+    right: calc(var(--right) + 160px);
+    top: var(--top);
+  }
+  .page-back .text-action {
+    font-size: 0.8rem;
+    padding: 5px 12px;
+    min-height: 39px;
+  }
+  .invite-line {
+    margin: 8px 0;
+    padding: 6px 12px;
+  }
+  .roomcode strong {
+    font-size: 1.28rem;
+  }
+  .roomcode .kicker {
+    font-size: 0.5rem;
+  }
+  .copy-link {
+    font-size: 0.75rem;
+  }
+  .seat,
+  .seat.empty {
+    min-height: 43px;
+    padding: 3px 9px;
+  }
+  .seat .pilot {
+    width: 33px;
+  }
+  .seat .mini {
+    font-size: 0.65rem;
+  }
+  .seat b {
+    font-size: 0.81rem;
+  }
+  .choice-label {
+    margin: 10px 0 6px;
+  }
+  .modes {
+    padding: 2px;
+  }
+  .modes button {
+    min-height: 31px;
+  }
+  .desc {
+    font-size: 0.73rem;
+    line-height: 1.3;
+    margin: 6px 0 5px;
+  }
+  .launch .cta {
+    --size: 43px;
+    font-size: 0.98rem;
+  }
+  .launch .circle {
+    width: 39px;
+    height: 39px;
+  }
+  .customize {
+    margin: 42vh 0 0;
+    padding: 6px 10px;
+  }
+  .pilot-name {
+    font-size: 0.97rem;
+  }
+  .colors button {
+    width: 36px;
+    height: 36px;
+  }
+  .popup {
+    padding: 20px 29px;
+    overflow-y: auto;
+    touch-action: pan-y;
+  }
+  .modal-title {
+    margin: 0 auto 12px;
+  }
+  .modal-title h2 {
+    font-size: 32px;
+  }
+  .modal-title p {
+    margin: 5px 0;
+    font-size: 0.84rem;
+  }
+  .modal-foot {
+    padding-top: 10px;
+  }
+  .modal-foot .cta,
+  .popup .cta,
+  .popup .secondary {
+    --size: 43px;
+    min-height: 43px;
+    padding: 5px 16px;
+  }
+  .popup .circle {
+    top: 7px;
+    right: 9px;
+  }
+  .popup.invite {
+    width: min(100%, 555px);
+  }
+  .invitation.stack {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    gap: 7px 21px;
+  }
+  .invitation .scan {
+    grid-row: span 3;
+    width: min(174px, 46vh);
+  }
+  .invitation strong {
+    font-size: 1.36rem;
+  }
+  .invitation .cta {
+    margin-top: 0;
+    font-size: 0.9rem;
+  }
+  .popup.pause {
+    width: min(100%, 550px);
+  }
+  .pause-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .interval,
+  .results {
+    padding: 20px;
+  }
+  .interval h2 {
+    font-size: 32px;
+    margin: 0;
+  }
+  .interval .short {
+    font-size: 0.8rem;
+  }
+  .interval .cards {
+    margin: 10px auto;
+  }
+  .pick {
+    display: grid;
+    grid-template-columns: 44px 1fr;
+    padding: 9px 10px;
+    text-align: left;
+    gap: 5px;
+  }
+  .pick span {
+    grid-row: span 2;
+    width: 43px;
+    height: 43px;
+    margin: 0;
+  }
+  .pick span svg {
+    width: 25px;
+  }
+  .pick b,
+  .route b {
+    font-size: 0.91rem;
+  }
+  .pick small,
+  .route small {
+    font-size: 0.75rem;
+  }
+  .route {
+    gap: 4px;
+    padding: 8px 13px 18px;
+  }
+  .routes {
+    margin: 6px auto 9px;
+  }
+  .decision .cta {
+    --size: 42px;
+  }
+  .stage {
+    padding: 10px var(--right) 10px var(--left);
+  }
+  .stage:has(.results) {
+    padding-top: 60px;
+  }
+}
+@media (max-height: 404px) and (min-aspect-ratio: 94/100) {
+  .room-wrap {
+    padding-top: 10px;
+  }
+  .room {
+    padding: 13px 18px;
+  }
+  .room h1 {
+    font-size: 28px;
+  }
+  .room .choice-label {
+    display: none;
+  }
+  .modes {
+    margin-top: 8px;
+  }
+  .seats {
+    gap: 4px;
+  }
+  .page-back {
+    right: calc(var(--right) + 148px);
+  }
+  .room .count {
+    font-size: 0.85rem;
+  }
+  .intro {
+    overflow: auto;
+  }
+  .colors button {
+    width: 33px;
+    height: 33px;
+  }
+  .interval .kicker {
+    font-size: 0.58rem;
+  }
+  .interval .choice-label {
+    margin: 7px 0 6px;
+  }
+  .interval {
+    padding: 14px;
+  }
+}
+@media (max-height: 404px) and (max-width: 700px) {
+  .page-back .text-action {
+    width: 40px;
+    font-size: 0;
+    gap: 0;
+  }
+  .seat {
+    gap: 4px;
+  }
+  .seat .pilot {
+    width: 26px;
+  }
+  .modes button {
+    font-size: 0.69rem;
+  }
+}

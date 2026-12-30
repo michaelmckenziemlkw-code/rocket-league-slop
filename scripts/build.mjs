@@ -5,7 +5,8 @@ import { mkdir, readFile, writeFile, cp, rm, stat } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
-const dist = resolve(root, 'dist'),
+const qa = process.argv.includes('--qa');
+const dist = resolve(root, qa ? 'out/qa' : 'dist'),
   site = join(dist, 'site');
 await rm(dist, { recursive: true, force: true });
 await mkdir(site, { recursive: true });
@@ -41,7 +42,7 @@ await build({
   format: 'esm',
   target: ['chrome104', 'safari16', 'firefox107'],
   minify: true,
-  define: { __QA__: process.argv.includes('--qa') ? 'true' : 'false' },
+  define: { __QA__: qa ? 'true' : 'false' },
   external: ['/fonts/*'],
 });
 for (const p of ['app.js', 'app.css', 'index.html', 'illustrations/compact.json', 'illustrations/full.json']) {

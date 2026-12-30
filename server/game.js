@@ -28,6 +28,7 @@ function initStage(p, map, index) {
     echo: -6,
     heal: 0,
     call: 0,
+    releaseAt: 0,
     escaped: false,
     pick: -1,
     vote: -1,
@@ -103,14 +104,16 @@ export class Game {
     this.dirty = true;
     return p;
   }
-  disconnect(p) {
+  disconnect(p, transient = false) {
     p.online = false;
     p.u = idle();
-    if (p.count) unlink(this, p, true);
+    if (p.count && transient) p.releaseAt = this.time + 10;
+    else if (p.count) unlink(this, p, true);
     if (this.host === p.id) this.host = this.online[0]?.id || 0;
     this.dirty = true;
   }
   returnPlayer(p) {
+    p.releaseAt = 0;
     p.online = true;
     if (!this.host) this.host = p.id;
     if (this.online.length > 1) this.paused = false;
@@ -380,7 +383,10 @@ export class Game {
         slide(s, this.map, 18, 0.4);
       }
     }
-    for (const p of this.players) if (p.online) this.pilot(p);
+    for (const p of this.players) {
+      if (p.online) this.pilot(p);
+      else if (p.count && this.time >= p.releaseAt) unlink(this, p, true);
+    }
     moveFoes(this);
     if (this.finish > 0) this.finish = Math.max(0, this.finish - STEP);
     if (rise) {

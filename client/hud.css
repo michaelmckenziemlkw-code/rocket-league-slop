@@ -1,0 +1,646 @@
+#game {
+  --gap: clamp(12px, 1.8vw, 31px);
+  --rim: #94dce36b;
+  --panel: linear-gradient(165deg, #0d3752e6, #05172eea);
+  text-shadow: 0 2px 6px #020e1c;
+  --bottomHud: calc(var(--bottom) + 10px);
+}
+#marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.topbar {
+  position: absolute;
+  inset: var(--top) calc(var(--right) + 6px) auto calc(var(--left) + 6px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.vessel,
+.objective,
+.actions,
+.ability,
+#map-key,
+#stick,
+#goalHint {
+  border: 1px solid var(--rim);
+  background: var(--panel);
+  box-shadow:
+    0 4px 14px #010f2147,
+    inset 0 2px 4px #dce8f418;
+}
+.vessel {
+  display: flex;
+  align-items: center;
+  padding: 0 17px 0 0;
+  gap: 12px;
+  border-radius: 33px;
+  min-height: 60px;
+}
+.portrait {
+  width: 63px;
+  height: 63px;
+  margin: -3px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle, #2694ac, #082341);
+  border: 2px solid #ffdb8d;
+  box-shadow: 0 1px 5px #0006;
+}
+.portrait img {
+  width: 100%;
+  transform: translateY(-2px);
+}
+#hp {
+  display: flex;
+  color: #ff846b;
+  gap: 3px;
+}
+#hp span {
+  display: inline-flex;
+}
+#hp .empty {
+  color: #92a2b252;
+}
+#cargo {
+  font-weight: 770;
+  font-size: 0.81rem;
+  white-space: pre;
+  color: var(--pear);
+  margin-top: 3px;
+}
+.goal {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+.objective {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 1.13rem;
+  height: 52px;
+  padding: 0 23px;
+  border-radius: 29px;
+  border-color: #ffe6a590;
+  box-shadow:
+    inset 0 0 0 4px #ffffff0a,
+    0 3px 12px #0003;
+}
+.objective .icon:first-child {
+  color: #ffdc81;
+  filter: drop-shadow(0 0 6px #fcbd54b0);
+}
+.objective i {
+  display: block;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--rim);
+}
+.objective i + .icon {
+  color: var(--teal);
+}
+.objective strong {
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+  min-width: 2.4em;
+  font-variant-numeric: tabular-nums;
+}
+.urgent {
+  color: #ff9b81;
+}
+#above {
+  margin-top: 6px;
+  color: #fff4d0;
+  font-size: 0.71rem;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-weight: 840;
+  text-shadow:
+    0 1px 4px #031022,
+    0 2px 8px #010b1d;
+}
+.actions {
+  border-radius: 26px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-color: #a6e9e84a;
+  padding: 0 0 0 16px;
+}
+.actions .circle {
+  margin: -1px;
+}
+#points {
+  height: 44px;
+  font-size: 0.87rem;
+  font-weight: 780;
+  letter-spacing: 0.11em;
+}
+#points .icon {
+  color: var(--amber);
+}
+#reward {
+  position: absolute;
+  right: calc(var(--right) + 11px);
+  top: calc(var(--top) + 55px);
+  font-size: 0.87rem;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+#readout {
+  position: absolute;
+  bottom: var(--bottom);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: #e0ffff;
+  white-space: nowrap;
+}
+#map-key {
+  position: absolute;
+  bottom: var(--bottomHud);
+  left: calc(var(--left) + 6px);
+  width: clamp(160px, 14vw, 236px);
+  border-radius: 20px;
+  overflow: hidden;
+  border-color: #afe1d564;
+  opacity: 0.94;
+}
+#chart {
+  display: block;
+  width: 100%;
+  pointer-events: none;
+}
+#game.enlarged #map-key {
+  left: 50%;
+  top: 50%;
+  bottom: auto;
+  right: auto;
+  transform: translate(-50%, -50%);
+  width: min(78vw, 89vh, 640px);
+  opacity: 1;
+  z-index: 2;
+  border-color: var(--amber);
+  background: #072237f7;
+  box-shadow:
+    0 0 0 120vmax #0312284a,
+    0 10px 60px #031231aa;
+}
+#abilities {
+  position: absolute;
+  bottom: var(--bottomHud);
+  right: calc(var(--right) + 6px);
+  display: flex;
+  align-items: flex-end;
+  gap: 13px;
+}
+.ability {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 0;
+  isolation: isolate;
+  border-radius: 50%;
+  color: var(--teal);
+  height: 89px;
+  width: 89px;
+  touch-action: none;
+  box-shadow:
+    0 6px 12px #0003,
+    inset 0 0 0 7px #0001;
+}
+.ability i {
+  position: absolute;
+  inset: 3px;
+  background: conic-gradient(currentColor var(--ready, 100%), #ffffff15 0);
+  z-index: -1;
+  border-radius: 50%;
+  pointer-events: none;
+  mask: radial-gradient(farthest-side, #0000 calc(100% - 3px), #000 calc(100% - 2px));
+  -webkit-mask: radial-gradient(farthest-side, #0000 calc(100% - 3px), #000 calc(100% - 2px));
+}
+.ability b {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+}
+.ability span {
+  font-size: 0.78rem;
+  color: #effffe;
+  font-weight: 780;
+}
+.ability kbd {
+  font-family: Manrope, sans-serif;
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #b1c7d7;
+  padding-bottom: 6px;
+}
+.ability strong {
+  position: absolute;
+  top: 17%;
+  font-size: 1.5rem;
+  color: white;
+}
+.ability.cooling b {
+  opacity: 0.17;
+}
+.ability.pressed {
+  background: #206882;
+  transform: scale(0.94);
+  box-shadow: 0 0 16px #94fff491;
+}
+#pulse {
+  color: var(--gold);
+  border-color: #ffdb8e91;
+  width: 103px;
+  height: 103px;
+}
+#pulse b {
+  height: 38px;
+}
+#pulse .icon {
+  height: 35px;
+  width: 35px;
+}
+#pulse strong {
+  top: 22%;
+}
+#call {
+  color: #c3e3ed;
+  width: 66px;
+  height: 66px;
+  order: -1;
+}
+#call i,
+#call span {
+  display: none;
+}
+#call .icon {
+  width: 23px;
+}
+#stick {
+  display: none;
+  pointer-events: none;
+  touch-action: none;
+}
+#goalHint,
+#event {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+#goalHint {
+  bottom: calc(var(--bottomHud) + 15px);
+  max-width: min(42vw, 540px);
+  width: max-content;
+  border-radius: 24px;
+  padding: 10px 22px;
+  font-size: clamp(13px, 1.04vw, 17px);
+  color: var(--pear);
+  border-color: #ffd18b54;
+  animation: pulse-in 0.24s;
+}
+#event {
+  top: 19%;
+  font-size: 1.1rem;
+  color: #fff7d4;
+  text-shadow:
+    0 3px 6px #00132b,
+    0 0 16px #001631;
+  font-weight: 750;
+  width: min(78%, 650px);
+  animation: pulse-in 0.25s;
+}
+#event.headline {
+  font: 700 clamp(30px, 3.8vw, 61px)/1.1 var(--serif);
+  text-shadow:
+    0 3px 7px #010c28,
+    0 0 30px #030e26;
+}
+.touch #game {
+  --bottomHud: calc(var(--bottom) + 11px);
+}
+.touch #stick {
+  width: clamp(111px, min(32vw, 29vh), 158px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  position: absolute;
+  display: grid;
+  place-items: center;
+  bottom: var(--bottomHud);
+  left: calc(var(--left) + 6px);
+  opacity: 0.73;
+  background: radial-gradient(circle, #78d6e325, #07172e87);
+  box-shadow:
+    inset 0 0 0 5px #f0ffe918,
+    0 4px 12px #07152a66;
+}
+.touch #stick:before,
+.touch #stick:after {
+  position: absolute;
+  content: '';
+  inset: 11%;
+  border: 1px dashed #c3fff58c;
+  border-radius: 50%;
+}
+.touch #stick:after {
+  inset: 3% 43%;
+  border: 0;
+  border-top: 3px solid #fff9;
+  border-bottom: 3px solid #fff9;
+  border-radius: 4px;
+}
+.touch #stick div {
+  width: 44%;
+  height: 44%;
+  border-radius: 50%;
+  border: 2px solid #f7fff0a8;
+  box-shadow:
+    0 3px 8px #0005,
+    inset 0 2px 6px #bdefff8f;
+  background: radial-gradient(ellipse at 42% 32%, #8cddf5cf, #164864df);
+}
+.touch #stick.moving {
+  opacity: 1;
+}
+.touch #map-key {
+  bottom: auto;
+  left: auto;
+  top: calc(var(--top) + 57px);
+  right: var(--right);
+  width: clamp(91px, 22vw, 140px);
+  border-radius: 11px;
+  opacity: 0.82;
+}
+.touch #reward {
+  right: auto;
+  left: calc(var(--left) + 8px);
+  top: calc(var(--top) + 62px);
+  font-size: 0.77rem;
+}
+.touch .ability kbd {
+  display: none;
+}
+.touch #pulse {
+  width: clamp(80px, min(21vw, 22vh), 110px);
+  height: auto;
+  aspect-ratio: 1;
+}
+.touch #boost {
+  width: clamp(67px, min(18vw, 19vh), 95px);
+  height: auto;
+  aspect-ratio: 1;
+}
+.touch #call {
+  position: absolute;
+  right: 1px;
+  bottom: calc(100% + 10px);
+  width: 49px;
+  height: 49px;
+}
+.touch #call i {
+  display: block;
+  --ready: 0%;
+}
+.touch #pulse b {
+  height: 33px;
+}
+.touch .ability strong {
+  top: 14%;
+}
+.touch .ability span {
+  font-size: 0.74rem;
+  line-height: 1.24;
+}
+.touch #abilities {
+  gap: 7px;
+  right: var(--right);
+}
+.touch #game.reverse #stick {
+  right: calc(var(--right) + 6px);
+  left: auto;
+}
+.touch #game.reverse #abilities {
+  right: auto;
+  left: var(--left);
+  flex-direction: row-reverse;
+}
+.touch #game.reverse #call {
+  left: 1px;
+  right: auto;
+}
+@media (max-width: 970px), (max-height: 650px) {
+  .topbar {
+    inset: var(--top) var(--right) auto var(--left);
+  }
+  .vessel {
+    min-height: 48px;
+    gap: 8px;
+    padding-right: 12px;
+  }
+  .portrait {
+    width: 50px;
+    height: 50px;
+  }
+  #hp .icon {
+    width: 14px;
+    height: 14px;
+  }
+  #cargo {
+    font-size: 0.72rem;
+  }
+  .objective {
+    height: 43px;
+    gap: 6px;
+    padding: 0 14px;
+    font-size: 1rem;
+  }
+  #above {
+    font-size: 0.61rem;
+    letter-spacing: 0.1em;
+    margin-top: 4px;
+  }
+  #points {
+    font-size: 0.75rem;
+  }
+  #event {
+    top: 22%;
+  }
+  #event.headline {
+    font-size: clamp(25px, 4vw, 36px);
+  }
+  #goalHint {
+    font-size: 0.84rem;
+    padding: 8px 14px;
+  }
+  #map-key {
+    width: 133px;
+  }
+  #abilities {
+    gap: 6px;
+  }
+  #boost {
+    width: 75px;
+    height: 75px;
+  }
+  #pulse {
+    width: 86px;
+    height: 86px;
+  }
+  #call {
+    width: 48px;
+    height: 48px;
+  }
+  .ability kbd {
+    font-size: 0.58rem;
+  }
+  .ability span {
+    font-size: 0.7rem;
+  }
+  .ability .icon {
+    width: 24px;
+  }
+  .touch #reward {
+    top: calc(var(--top) + 49px);
+  }
+}
+@media (max-width: 700px) {
+  .actions {
+    padding: 0;
+    border: none;
+  }
+  #points {
+    display: none;
+  }
+  .vessel {
+    min-height: 44px;
+    gap: 4px;
+    padding: 6px 10px;
+    border-radius: 13px;
+  }
+  .vessel .portrait {
+    display: none;
+  }
+  .objective {
+    font-size: 0.91rem;
+    gap: 4px;
+    min-width: 133px;
+    padding: 0 8px;
+  }
+  .objective .icon {
+    width: 15px;
+  }
+  .objective i {
+    margin: 0 2px;
+  }
+  #above {
+    font-size: 0.62rem;
+    letter-spacing: 0.07em;
+  }
+  #hp span .icon {
+    width: 12px;
+    height: 12px;
+  }
+  #cargo {
+    font-size: 0.67rem;
+  }
+  #goalHint {
+    max-width: 85vw;
+    bottom: calc(var(--bottom) + clamp(137px, 34vw, 192px));
+    font-size: 0.82rem;
+    padding: 8px 12px;
+  }
+  #event {
+    top: 18%;
+    max-width: 79vw;
+    font-size: 0.94rem;
+  }
+  #event.headline {
+    font-size: clamp(24px, 6.1vw, 36px);
+  }
+  #map-key {
+    top: calc(var(--top) + 56px);
+    right: var(--right);
+    left: auto;
+    bottom: auto;
+    width: 104px;
+  }
+  #reward {
+    top: calc(var(--top) + 52px);
+    left: var(--left);
+    right: auto;
+    font-size: 0.7rem;
+  }
+}
+@media (max-width: 375px) {
+  .goal {
+    left: 54%;
+  }
+  .vessel {
+    padding: 5px 6px;
+  }
+  #hp {
+    gap: 2px;
+  }
+  #hp span .icon {
+    width: 10px;
+  }
+  #above {
+    font-size: 0.56rem;
+  }
+  .touch #pulse {
+    width: 72px;
+  }
+  .touch #boost {
+    width: 61px;
+  }
+  #pulse .icon {
+    width: 27px;
+  }
+  .touch #call {
+    width: 44px;
+    height: 44px;
+  }
+}
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+  #goalHint {
+    bottom: calc(var(--bottom) + 4px);
+    max-width: 39vw;
+    font-size: 0.79rem;
+    line-height: 1.3;
+  }
+  #event {
+    top: 22%;
+    font-size: 0.86rem;
+  }
+  #event.headline {
+    font-size: 26px;
+  }
+  .touch #map-key {
+    width: 106px;
+    top: calc(var(--top) + 47px);
+  }
+  #pulse .icon {
+    width: 27px;
+  }
+  .touch #call {
+    width: 42px;
+    height: 42px;
+    bottom: calc(100% + 6px);
+  }
+  .touch #stick {
+    width: 105px;
+  }
+}

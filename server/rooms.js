@@ -217,7 +217,7 @@ export class Rooms {
     if (leave) room.g.remove(p);
     else {
       p.lost = now;
-      room.g.disconnect(p);
+      room.g.disconnect(p, true);
     }
     if (!room.g.players.length) this.rooms.delete(room.code);
     else this.send(room, now, true);
