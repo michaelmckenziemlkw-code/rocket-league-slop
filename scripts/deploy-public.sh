@@ -5,10 +5,12 @@ host=${1:?Usage: bash scripts/deploy-public.sh LOCAL_IPV4 [PORT] [preview]}
 port=${2:-3100}
 session=apex-public
 case "${3:-public}" in
-  public) ;;
+  public)
+    if [[ "$port" == 3104 ]]; then echo "TCP 3104 is reserved." >&2; exit 1; fi
+    ;;
   preview)
-    if [[ "$port" =~ ^310[0-3]$ ]]; then
-      echo "Use a separate port for the preview, for example 3104." >&2
+    if [[ "$port" =~ ^310[0-4]$ ]]; then
+      echo "Use a separate port for the preview, for example 3105." >&2
       exit 1
     fi
     session=apex-preview
@@ -60,11 +62,21 @@ if [[ $session == apex-public && $channel == apex-next && $port == 3100 &&
       ${APEX_CHANNEL:-} == apex-next && -n ${APEX_UPDATE_STATE:-} ]]; then
   active=$(curl --noproxy '*' -fsS --max-time 3 "http://$host:$port/api/session" |
     sed -n 's/.*"build":"\([0-9a-f]\{40\}\)".*/\1/p' || true)
-  if [[ $active =~ ^[0-9a-f]{40}$ ]] &&
-     git -C "$repo" diff --quiet "$active" "$commit" -- .        ':(exclude)README.md' ':(exclude)apex-restart.sh'        ':(exclude)scripts/deploy-public.sh' ':(exclude)scripts/start-classic.sh'; then
+  if [[ ! $active =~ ^[0-9a-f]{40}$ ]]; then
+    echo "Cannot verify active build. Leaving Next in place." >&2
+    exit 1
+  fi
+  if git -C "$repo" diff --quiet "$active" "$commit" -- . \
+      ':(exclude)README.md' ':(exclude)apex-restart.sh' ':(exclude)scripts/deploy-public.sh' \
+      ':(exclude)scripts/start-classic.sh' ':(exclude)scripts/start-surprise.sh'; then
     git -C "$repo" show "$commit:scripts/start-classic.sh" |
       bash -s -- "$repo" "$host" 8>&-
+    git -C "$repo" show "$commit:scripts/start-surprise.sh" |
+      bash -s -- "$repo" "$host" 8>&-
     exit 0
+  elif [[ $? != 1 ]]; then
+    echo "Cannot compare releases. Leaving Next in place." >&2
+    exit 1
   fi
 fi
 release=$(mktemp -d "$releases/release.XXXXXXXX")
@@ -120,6 +132,8 @@ for attempt in {1..12}; do
       if [[ $port == 3100 && -n ${APEX_UPDATE_STATE:-} ]]; then
         bash "$release/scripts/start-classic.sh" "$repo" "$host" 8>&- ||
           echo 'Classic failed to start. Next is running.' >&2
+        bash "$release/scripts/start-surprise.sh" "$repo" "$host" 8>&- ||
+          echo 'TCP 3104 installation failed. Next is running.' >&2
       fi
       bash "$release/scripts/sync-genesis.sh" "$repo" "$host" "$port" 8>&- ||
         echo 'Genesis update failed. Next is running. See /version.' >&2
