@@ -66,18 +66,24 @@ if [[ $session == apex-public && $channel == apex-next && $port == 3100 &&
     echo "Cannot verify active build. Leaving Next in place." >&2
     exit 1
   fi
+  # Single maintenance delivery. Fail closed if either the live Next build
+  # or the reviewed installer base has changed. No game is installed here.
+  if [[ $active != 0a6eb430afb348f257fc528df1252cafc0c4f5e3 ||
+        $(git -C "$repo" rev-parse --verify "$commit^") != 2ad4a726354fd03a269dc5232091825ac968142f ]]; then
+    echo 'Unexpected revision for TCP 3104 startup setup.' >&2
+    exit 1
+  fi
   if git -C "$repo" diff --quiet "$active" "$commit" -- . \
       ':(exclude)README.md' ':(exclude)apex-restart.sh' ':(exclude)scripts/deploy-public.sh' \
       ':(exclude)scripts/start-classic.sh' ':(exclude)scripts/start-surprise.sh'; then
-    git -C "$repo" show "$commit:scripts/start-classic.sh" |
-      bash -s -- "$repo" "$host" 8>&-
-    git -C "$repo" show "$commit:scripts/start-surprise.sh" |
-      bash -s -- "$repo" "$host" 8>&-
+    for operation in --enable-boot --check-boot; do
+      git -C "$repo" show "$commit:scripts/start-surprise.sh" |
+        bash -s -- "$repo" "$host" "$operation" 8>&-
+    done
     exit 0
-  elif [[ $? != 1 ]]; then
-    echo "Cannot compare releases. Leaving Next in place." >&2
-    exit 1
   fi
+  echo 'Changes outside the deployment files. Maintenance cancelled.' >&2
+  exit 1
 fi
 release=$(mktemp -d "$releases/release.XXXXXXXX")
 keep_release=false

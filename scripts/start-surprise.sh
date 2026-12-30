@@ -69,6 +69,8 @@ ready() {
       const h = JSON.parse(body.slice(0, -4));
       if (h.service !== "surprise" || h.revision !== rev || h.source !== src ||
           ![h.players, h.rooms].every(n => Number.isSafeInteger(n) && n >= 0) ||
+          (mode === "boot" && (h.ready !== true || h.selfTest?.clients !== 3 ||
+              h.selfTest.sync !== true || h.selfTest.resume !== true)) ||
           (mode === "idle" && (h.players || h.rooms))) process.exit(1);
     ' "$(cat "$dir/.build")" "$(cat "$dir/source-revision")" "$mode" 2>/dev/null || return 1
   [[ $("${get[@]}" -o /dev/null -w '%{http_code}' "$url/") == 200 ]]
@@ -215,4 +217,156 @@ install_release() {
   echo "Ready at $url/ $revision"
 }
 
-install_release
+# Boot only reads the local current release. It cannot update a branch, extract
+# a release, send a signal, replace an existing listener or change the schedule.
+boot_current() {
+  local mode=$1 dir pid rev attempt limit=60
+  [[ $mode == start || $mode == check ]] || die 'Invalid boot operation.'
+  (( EUID != 0 )) || die 'Refusing root.'
+  [[ -O $base && -d $base && ! -L $base && -O $base/deploy.lock &&
+     -f $base/deploy.lock && ! -L $base/deploy.lock ]] || die 'Unexpected deployment directory.'
+  if [[ $mode == check ]]; then
+    limit=1
+  else
+    [[ ! -L $base/boot.log && ( ! -e $base/boot.log || ( -f $base/boot.log && -O $base/boot.log ) ) ]] ||
+      die 'Unexpected boot log.'
+    exec > "$base/boot.log" 2>&1
+    date -u
+  fi
+  # cron may run before the interface has acquired its address.
+  for ((attempt=1;;attempt++)); do
+    if ip -o -4 addr show | awk '{split($4,a,"/");print a[1]}' | grep -Fx "$host" >/dev/null &&
+       awk '/^MemAvailable:/{ok = ($2 >= 131072)} END {exit !ok}' /proc/meminfo; then
+      break
+    fi
+    (( attempt < limit )) || die 'Local IP or memory unavailable.'
+    sleep 3
+  done
+  exec 7>>"$base/deploy.lock"
+  flock -w 60 7 || die 'Another deployment is in progress.'
+  [[ ! -L $base/mux && ( ! -e $base/mux || ( -S $base/mux && -O $base/mux ) ) ]] ||
+    die 'Unexpected tmux socket.'
+  [[ -L $base/current && -O $base/current ]] || die 'Missing local release.'
+  cd -- "$repo"
+  dir=$(readlink "$base/current")
+  node_exe=$(readlink -f "$node_bin")
+  [[ -x $node_exe && -x $tmux_bin ]] || die 'Missing Node or tmux.'
+  managed "$dir" || die 'Unverified local release.'
+  rev=$(cat "$dir/.build")
+  [[ $(git rev-parse --verify "$rev^{commit}") == "$rev" ]] || die 'Missing local commit.'
+  # Recompute blob IDs locally. Never contact a remote or trust replacement objects.
+  local actual expected
+  expected=$(git ls-tree -r "$rev" | awk '{print $3}')
+  actual=$(git -c core.quotepath=false ls-tree -r --name-only "$rev" |
+    (cd "$dir" && git hash-object --no-filters --stdin-paths))
+  [[ -n $expected && $expected == "$actual" ]] || die 'Local release content changed.'
+  if running; then
+    pid=$(pane)
+    ready "$dir" "$pid" boot || die 'Unexpected or unhealthy session.'
+    echo "Already serving $rev"
+    return
+  fi
+  [[ $mode == start ]] || die 'No running game to verify.'
+  free_port || die 'TCP 3104 is occupied.'
+  launch "$dir" || die 'Startup failed. Inspect the private session.'
+  ready "$dir" "$launched" boot || die 'Startup verification failed.'
+  echo "Ready at $url/ $rev"
+}
+
+# Save a minimal local runner. Paths are recorded at install time, so neither
+# an interactive shell nor nvm, GitHub or another game needs to run at boot.
+write_boot() {
+  printf '%s\n' '#!/bin/bash' '# Managed startup for surprise on TCP 3104' 'set -euo pipefail' 'umask 077'
+  printf '%s\n' 'export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 GIT_ALLOW_PROTOCOL='
+  printf 'base=%q\nrepo=%q\nhost=%q\nurl=%q\nnode_bin=%q\ntmux_bin=%q\n' \
+    "$base" "$repo" "$host" "$url" "$node_bin" "$tmux_bin"
+  cat <<'BOOT'
+mux=("$tmux_bin" -S "$base/mux" -f /dev/null)
+get=(curl -q --noproxy '*' -fsS --max-time 2)
+BOOT
+  declare -f die managed running pane owned listener free_port ready launch boot_current
+  printf '%s\n' "boot_current \"\${1:-start}\""
+}
+
+read_table() {
+  if ! crontab -l > "$1" 2>"$work/error"; then
+    # Distinguish an empty account from a permission or I/O error.
+    [[ ! -s $1 && $(cat "$work/error") == "no crontab for $(id -un)" ]] ||
+      die 'Cannot safely read the user crontab.'
+  fi
+}
+
+cron_ready() {
+  [[ $(systemctl is-enabled cron.service) == enabled && $(systemctl is-active cron.service) == active ]] ||
+    die 'The system cron service must already be enabled and active.'
+}
+
+boot_admin() {
+  local op=$1 runner="$base/boot.sh" job installed=false
+  export LC_ALL=C
+  (( EUID != 0 )) || die 'Run as the game user.'
+  [[ $HOME =~ ^/[a-zA-Z0-9_./-]+$ && $HOME == "$(realpath "$HOME")" && -O $HOME &&
+     -O $base && -d $base && ! -L $base && ! -L $runner && ! -L $base/boot-setup.lock &&
+     ( ! -e $base/boot-setup.lock || ( -f $base/boot-setup.lock && -O $base/boot-setup.lock ) ) ]] ||
+    die 'Unexpected home, runner or lock.'
+  [[ ! -e $runner || ( -O $runner && -f $runner &&
+     $(sed -n '2p' "$runner") == '# Managed startup for surprise on TCP 3104' ) ]] ||
+    die 'Unexpected startup file.'
+  exec 5>>"$base/boot-setup.lock"
+  flock -n 5 || die 'Another startup configuration is in progress.'
+  work=$(mktemp -d "$base/boot-setup.XXXXXXXX")
+  trap 'rm -rf -- "$work"' EXIT
+  job="@reboot /usr/bin/env -i HOME=$HOME /bin/bash $runner"
+  read_table "$work/before"
+  if grep -Fq '.apex-surprise/' "$work/before"; then
+    [[ $(grep -Fc '.apex-surprise/' "$work/before") == 1 && $(head -n 1 "$work/before") == "$job" ]] ||
+      die 'Conflicting startup entry. Crontab unchanged.'
+    installed=true
+  fi
+  if [[ $op == --disable-boot ]]; then
+    if ! $installed; then echo 'Startup already disabled.'; return; fi
+    tail -n +2 "$work/before" > "$work/after"
+  else
+    cron_ready
+    [[ $repo == /* && $host =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ && $host != 0.0.0.0 &&
+       $(cat "$base/current/.build") == "$revision" ]] || die 'Check the active release and address first.'
+    node_bin=$(command -v node)
+    tmux_bin=$(command -v tmux)
+    [[ $node_bin == /* && $tmux_bin == /* ]] || die 'Missing absolute binary paths.'
+    write_boot > "$work/runner"
+    chmod 700 "$work/runner"
+    /bin/bash -n "$work/runner"
+    if [[ $op == --enable-boot ]]; then
+      /usr/bin/env -i "HOME=$HOME" /bin/bash "$work/runner" check
+      if ! cmp -s "$work/runner" "$runner"; then mv -Tf -- "$work/runner" "$runner"; fi
+    else
+      $installed || die 'No managed startup entry.'
+      cmp -s "$work/runner" "$runner" || die 'Unexpected boot script or tool paths.'
+    fi
+    [[ $(stat -c '%a' "$runner") == 700 ]] || die 'Unexpected boot permissions.'
+    # Put the job before other environment assignments, preserving every
+    # existing byte and never copying an interactive environment into cron.
+    if $installed; then
+      cp "$work/before" "$work/after"
+    else
+      { printf '%s\n' "$job"; cat "$work/before"; } > "$work/after"
+    fi
+  fi
+  if ! cmp -s "$work/before" "$work/after"; then
+    read_table "$work/again"
+    cmp -s "$work/before" "$work/again" || die 'Concurrent crontab edit. Aborting.'
+    crontab "$work/after"
+  fi
+  read_table "$work/result"
+  cmp -s "$work/after" "$work/result" || die 'Crontab readback failed.'
+  if [[ $op == --disable-boot ]]; then echo 'Startup disabled. Live process unchanged.'; return; fi
+  cron_ready
+  /usr/bin/env -i "HOME=$HOME" /bin/bash "$runner" check
+  echo 'Verified cron startup and active game on TCP 3104.'
+}
+
+case ${3:-} in
+  '') install_release ;;
+  --enable-boot|--check-boot|--disable-boot) boot_admin "$3" ;;
+  *) die 'Unknown installer option.' ;;
+esac
