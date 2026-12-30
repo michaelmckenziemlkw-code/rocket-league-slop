@@ -6,10 +6,11 @@ import './hud.css';
 import './detail.css';
 import { Renderer } from './render/draw.js';
 import { uploadSheets } from './render/load.js';
+import { paintFinale } from './render/finale.js';
 import { paintIntro } from './render/sea.js';
 import { Dive } from './render/dive.js';
 import { home, nav } from './menu.js';
-import { lobby, camp, result, modalContent, inviteURL } from './view.js';
+import { lobby, camp, result, vista, modalContent, inviteURL } from './view.js';
 import { Session, failureText } from './network.js';
 import { Input } from './input.js';
 import { Sound } from './audio/index.js';
@@ -245,6 +246,7 @@ class App {
   }
   showHome() {
     this.mode = 'menu';
+    this.inSky = false;
     this.meta = null;
     this.hud.hide();
     this.dive.clear();
@@ -262,6 +264,7 @@ class App {
     if (this.modal) this.dismiss();
     else if (this.hud.big && this.playing) this.hud.map();
     else if (this.playing || this.mode === 'camp') this.show('pause');
+    else if (this.mode === 'win' && this.inSky) this.action('reveal');
     else if (this.mode === 'lobby' || isEnd(this.mode)) this.action('leave');
     else this.show('prefs');
   }
@@ -353,6 +356,13 @@ class App {
     const self = this.self;
     if (!self) return;
     if (reset) {
+      this.inSky = false;
+      if (old && prev !== m.phase && !this.prefs.still && !document.hidden) {
+        $('sea')?.animate?.([{ opacity: 0.34 }, { opacity: 1 }], {
+          duration: m.phase === 'win' ? 710 : 340,
+          easing: 'ease-out',
+        });
+      }
       this.dive.clear();
       this.lastSample = null;
       this.hud.hide();
@@ -378,16 +388,24 @@ class App {
       if (reset) {
         this.record = register(m, this.net.id);
         this.sound.play(m.phase === 'win' ? 'victory' : 'defeat');
-        if (m.phase === 'win') this.sound.play('whale', 0, 0.82);
+        if (m.phase === 'win') {
+          this.sound.play('whale', 0, 0.82);
+          this.celebrate = performance.now();
+          this.inSky = prev === 'rise' && !this.prefs.still;
+        }
       }
-      page.innerHTML = result(m, this.net.id, this.record);
+      this.paintResult();
     }
     if (
       old &&
-      this.modal === 'pause' &&
+      this.modal &&
+      (this.playing || this.mode === 'camp') &&
       old.roster.filter((p) => p.online).length !== m.roster.filter((p) => p.online).length
-    )
-      this.show('pause', true);
+    ) {
+      if (!m.paused && m.roster.filter((p) => p.online).length === 1)
+        this.net.command('pause', { value: true });
+      if (this.modal === 'pause') this.show('pause', true);
+    }
     if (this.playing && old?.rev === m.rev) {
       const newcomer = m.roster.find((p) => p.online && !old.roster.some((q) => q.id === p.id && q.online));
       if (newcomer && newcomer.id !== this.net.id) {
@@ -396,10 +414,26 @@ class App {
       }
     }
   }
+  paintResult() {
+    if (this.inSky && page.querySelector('.vista')) return;
+    this.refreshPage(this.inSky ? vista() : result(this.meta, this.net.id, this.record));
+  }
+  refreshPage(source) {
+    const layer = page.querySelector('.scroll');
+    const scrollTop = layer?.scrollTop || 0;
+    const before = document.activeElement;
+    const buttons = Array.from(page.querySelectorAll('button'));
+    const index = buttons.indexOf(before);
+    page.innerHTML = source;
+    const next = page.querySelector('.scroll');
+    if (layer && next && layer.className === next.className) next.scrollTop = scrollTop;
+    if (index >= 0) {
+      const target = page.querySelectorAll('button')[index];
+      if (target?.dataset.do === before.dataset.do) target.focus({ preventScroll: true });
+    }
+  }
   paintCamp() {
-    const scroll = page.firstElementChild?.scrollTop || 0;
-    page.innerHTML = camp(this.meta, this.net.id, this.selected, this.branch);
-    page.firstElementChild.scrollTop = scroll;
+    this.refreshPage(camp(this.meta, this.net.id, this.selected, this.branch));
   }
   async copy() {
     const url = inviteURL(this.meta.code);
@@ -489,6 +523,12 @@ class App {
         this.connect(code);
         break;
       }
+      case 'reveal':
+        if (this.mode === 'win') {
+          this.inSky = false;
+          this.paintResult();
+        }
+        break;
       case 'continue':
         this.net.command('continue');
         break;
@@ -664,14 +704,19 @@ class App {
           this.prefs.still ? 0 : this.input.target[k],
           1 - Math.exp(-dt * 3.4),
         );
-      paintIntro(this.r, this.elapsed, {
-        paint: this.self?.paint ?? this.prefs.paint,
-        mode: this.mode,
-        px: this.pointer.x,
-        py: this.pointer.y,
-        reduce: this.prefs.still,
-        focus: this.fade,
-      });
+      if (this.mode === 'win') {
+        const age = (t - this.celebrate) / 1000;
+        paintFinale(this.r, age, m.total, this.prefs.still);
+        if (this.inSky && (age > 5.3 || this.prefs.still)) this.action('reveal');
+      } else
+        paintIntro(this.r, this.elapsed, {
+          paint: this.self?.paint ?? this.prefs.paint,
+          mode: this.mode,
+          px: this.pointer.x,
+          py: this.pointer.y,
+          reduce: this.prefs.still,
+          focus: this.fade,
+        });
     }
     this.sound.update(frame);
     requestAnimationFrame((u) => this.tick(u));

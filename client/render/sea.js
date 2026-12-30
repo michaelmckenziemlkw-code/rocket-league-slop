@@ -252,7 +252,6 @@ export function paintIntro(r, t, { paint = 0, mode = 'menu', px = 0, py = 0, red
   const { w, h } = r,
     portrait = w / h < 0.94;
   const live = reduce ? t * 0.23 : t;
-  const isWin = mode === 'win';
   const b = ocean(
     0,
     live,
@@ -285,19 +284,14 @@ export function paintIntro(r, t, { paint = 0, mode = 'menu', px = 0, py = 0, red
     sw * (0.055 * sin(live * 0.91) + py * 0.033);
   const ang = mix(-0.29, -0.06, focus) + 0.058 * sin(live * 0.86);
   const size = base * 0.284;
-  for (let i = 0; i < (isWin ? 15 : 1); i++) {
-    const x = i
-      ? w * mod(0.054 + i * 0.128 + sin(i + live * 0.39) * 0.06)
-      : mix(w * (portrait ? 0.419 : 0.644), sx + sw * 0.72, focus) + 0.25 * size * cos(live);
-    const y = i
-      ? mod(0.07 + 0.45 * i - live * 0.093) * h
-      : mix(portrait ? Math.min(h * 0.133 + w * 0.238, h * 0.26) : h * 0.532, sy - 0.25 * sw, focus) +
-        size * 0.24 * sin(2.31 + live * 0.84);
-    const s = i ? size * (0.62 + 0.54 * cos(i * 55)) : size * (1 - focus);
-    if (s > 2) {
-      sparkle(r, x, y, s, live + i);
-      drawStar(r.draw, x, y, s, live + i);
-    }
+  const x = mix(w * (portrait ? 0.419 : 0.644), sx + sw * 0.72, focus) + 0.25 * size * cos(live);
+  const y =
+    mix(portrait ? Math.min(h * 0.133 + w * 0.238, h * 0.26) : h * 0.532, sy - 0.25 * sw, focus) +
+    size * 0.24 * sin(2.31 + live * 0.84);
+  const s = size * (1 - focus);
+  if (s > 2) {
+    sparkle(r, x, y, s, live);
+    drawStar(r.draw, x, y, s, live);
   }
   foam(r, sx, sy, sw, 1, ang, live, 0.63);
   lamp(r, sx, sy, sw, 1, ang, 0.76);

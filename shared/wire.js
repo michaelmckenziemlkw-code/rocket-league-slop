@@ -103,7 +103,7 @@ export function frame(g, now) {
       q(b.safe * 100),
       q(b.down * 100),
       b.escaped ? 1 : 0,
-      b.ack,
+      b.applied ?? 0,
       b.saved,
       b.finds,
       q(Math.max(0, b.call) * 100),

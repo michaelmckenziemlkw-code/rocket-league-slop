@@ -125,12 +125,19 @@ export function camp(meta, self, selected, vote) {
    <div class="decision">${voted ? '<div class="waiting">' + icon('check', 20) + ' Выбор принят</div>' : cta('ready', 'Готово', icon('check', 20))} <div class="timer">${icon('clock', 18)} <b id="campClock">${clockString(meta.remaining)}</b></div></div>
  </div></div>`;
 }
+export function vista() {
+  return (
+    '<div class="vista"><h2>Свет вернулся</h2><button class="text-action" data-do="reveal">Итоги ' +
+    icon('arrow', 18) +
+    '</button></div>'
+  );
+}
 export function result(m, self, record) {
   const win = m.phase === 'win',
     host = m.host === self;
   return (
     back('leave', 'Выйти') +
-    `<div class="stage scroll"><div class="window results">
+    `<div class="stage scroll${win ? ' ending' : ''}"><div class="window results">
   <div class="kicker">${win ? 'Все глубины пройдены' : m.zone === 5 ? 'Последний рывок' : 'Глубина ' + m.stage + ' из 3'} · ${m.daily ? 'Маршрут дня' : SKILLS[m.skill].title}</div>
   <h2>${win ? 'Свет вернулся' : 'Время вышло'}</h2>
   <p>${win ? 'Небо снова помнит каждую звезду.' : 'Море даст ещё один шанс.'}</p>

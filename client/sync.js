@@ -36,7 +36,8 @@ export class Predictor {
     if (this.recent.length > 60) this.recent.shift();
   }
   advance(now) {
-    if (this.present && this.last != null && now > this.last) {
+    if (this.last != null && now <= this.last) return;
+    if (this.present && this.last != null) {
       run(this.present, this.input, this.map, Math.min(0.11, (now - this.last) * 0.001));
       this.input.a = 0;
     }
@@ -48,12 +49,14 @@ export class Predictor {
     const old = this.present;
     const p = { ...s },
       r = this.recent;
-    let time = now - (paused ? 0 : clamp(latency, 0, 320));
+    let time = now - (paused ? 0 : clamp(latency, 0, 560));
     let held = { x: 0, y: 0, a: 0 };
     while (r.length > 1 && r[1].seq <= s.ack) r.shift();
     if (r[0]?.seq <= s.ack) held = { ...r[0], a: 0 };
     for (const sample of r) {
       if (sample.seq <= s.ack) continue;
+      // The next sample can be a release batched behind an unacknowledged dash.
+      if (!paused && sample.a & DASH && sample.time < time) time = Math.max(now - 950, sample.time);
       const until = clamp(sample.time, time, now);
       run(p, held, this.map, (until - time) * 0.001);
       time = until;
@@ -141,28 +144,38 @@ export class Stream {
     this.sent = -1e4;
     this.lastInput = null;
     this.latest = null;
+    this.rendered = null;
+    this.pending = false;
   }
   clock(ms, remote, now) {
-    this.rtt = this.rtt === 0 ? ms : mix(this.rtt, ms, 0.27);
+    if (ms > 900) return;
+    ms = Math.max(0, ms);
+    this.rtt = !this.measured ? ms : mix(this.rtt, ms, 0.27);
     const target = remote - now + ms * 0.5;
     this.skew =
-      this.skew === null || Math.abs(this.skew - target) > 440 ? target : mix(this.skew, target, 0.23);
+      !this.measured || Math.abs(target - this.skew) > 440
+        ? target
+        : this.skew + clamp((target - this.skew) * 0.23, -8, 8);
+    this.measured = true;
+  }
+  suspend(meta, send) {
+    if (!this.map || meta.paused) return;
+    send([meta.rev, ++this.seq, 0, 0, 0]);
+    this.reset(meta, this.id);
   }
   push(msg, meta, now) {
     if (msg.r !== meta.rev) return;
     if (this.skew === null) this.skew = msg.m - now;
+    const age = now + this.skew - msg.m;
+    if (this.measured && age > Math.max(410, this.rtt * 0.5 + 230)) return;
     const fresh = unpack(msg, meta, this.map);
-    if (this.arrival) {
-      const jitter = Math.abs(now - this.arrival - 50);
-      const target = clamp(72 + jitter * 1.6, 72, 187);
-      this.delay = mix(this.delay, target, target > this.delay ? 0.18 : 0.054);
-    }
+    const jitter = this.arrival ? Math.abs(now - this.arrival - 50) : 0;
+    const target = clamp(this.rtt * 0.5 + 28 + jitter, 70, 315);
+    this.delay = this.arrival ? mix(this.delay, target, 0.11) : target;
     this.arrival = now;
     this.latest = fresh;
     if (!fresh.players) return;
-    const age = now + this.skew - msg.m;
-    const self = fresh.players.find((p) => p.id === this.id);
-    this.predictor.correct(self, now, this.rtt * 0.5 + Math.max(0, age), meta.paused);
+    this.pending = true;
     const q = this.frames;
     if (fresh.stamp === q.at(-1)?.stamp) q.pop();
     q.push(fresh);
@@ -172,6 +185,14 @@ export class Stream {
     const q = this.frames;
     if (!q.length || !this.map) return null;
     const age = now - this.arrival;
+    // RAF timestamps may precede the last network callback by part of a frame.
+    // Reconcile once, at the same time as the rendered input.
+    if (this.pending) {
+      this.pending = false;
+      const self = this.latest.players.find((p) => p.id === this.id);
+      const latency = this.rtt * 0.5 + Math.max(0, now + this.skew - this.latest.stamp);
+      this.predictor.correct(self, now, latency, meta.paused);
+    }
     const before = this.lastInput;
     if (
       age < 1000 &&
@@ -190,13 +211,18 @@ export class Stream {
     }
     const moving = age < 370 && !meta.paused;
     const me = this.predictor.sample(now, u, dt, !moving);
-    const at = Math.max(this.sampleAt, now + this.skew - this.delay);
+    const target = now + this.skew - this.delay;
+    const drift = this.sampleAt + dt * 1000;
+    const at =
+      this.sampleAt && Math.abs(drift - target) < 280
+        ? drift + clamp((target - drift) * dt * 3, -dt * 55, dt * 55)
+        : target;
     this.sampleAt = at;
     while (q.length > 1 && q[1].stamp <= at) q.shift();
     const [a, b] = q;
     const span = b ? (b.stamp - a.stamp) / 1e3 : 0;
     const k = b ? clamp((at - a.stamp) / (span * 1e3), 0, 1) : 0;
-    const forecast = !moving || b ? 0 : clamp((at - a.stamp) * 0.001, 0, 0.12);
+    const forecast = meta.paused || b ? 0 : clamp((at - a.stamp) * 0.001, 0, 0.12);
     const base = a.players.find((p) => p.id === me?.id);
     const next = b?.players.find((p) => p.id === me?.id) || base;
     const offset =
@@ -206,11 +232,13 @@ export class Stream {
     for (const name of ['players', 'stars', 'foes']) {
       sample[name] = interpolate(name, a[name], b?.[name], k, span, forecast, me, offset);
     }
-    if (sample.warden?.mode === 2) {
+    if (!meta.paused && sample.warden?.mode === 2) {
       const w = sample.warden;
       sample.warden = {
         ...w,
-        x: w.x + w.dir * w.pace * clamp((now + this.skew - this.latest.stamp) / 1000, 0, 0.2),
+        x:
+          w.x +
+          w.dir * w.pace * clamp((now + this.skew - this.latest.stamp) / 1000, 0, Math.min(0.52, w.timer)),
       };
     }
     if (me && !base) sample.players.push(me);
@@ -220,6 +248,27 @@ export class Stream {
         s.owner === me.id ? { ...s, x: s.x + offset.x * 0.5, y: s.y + offset.y * 0.5 } : s,
       );
     }
+    // A retransmission burst can reveal several hundred milliseconds of motion
+    // at once. Let remote pilots catch up visually, carrying their own cargo.
+    if (this.rendered && dt > 0 && !meta.paused) {
+      for (const p of sample.players) {
+        if (p === me) continue;
+        const old = this.rendered.find((b) => b.id === p.id);
+        if (!old || old.online !== p.online || old.escaped !== p.escaped || !!old.down !== !!p.down) continue;
+        const x = old.x - p.x,
+          y = old.y - p.y,
+          gap = Math.hypot(x, y);
+        const limit = dt * Math.max(810, Math.hypot(p.vx, p.vy) * 1.12);
+        if (gap <= limit || gap > 320) continue;
+        const dx = x * (1 - limit / gap),
+          dy = y * (1 - limit / gap);
+        p.x += dx;
+        p.y += dy;
+        if (p.count)
+          sample.stars = sample.stars.map((s) => (s.owner === p.id ? { ...s, x: s.x + dx, y: s.y + dy } : s));
+      }
+    }
+    this.rendered = sample.players;
     return sample;
   }
 }

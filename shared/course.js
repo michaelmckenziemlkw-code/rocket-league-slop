@@ -1,4 +1,5 @@
-import { TAU, dist2, crossesRock } from './math.js';
+import { HULL } from './motion.js';
+import { TAU, dist2, crossesRock, ellipse, mix } from './math.js';
 // Visibility graph around the reefs. Used for the direction indicator and
 // by the independent input drivers in the long-play tests. Never steers a player.
 const distance = (a, b) => Math.sqrt(dist2(a, b));
@@ -29,10 +30,23 @@ function graphFor(map) {
 }
 export function waypoint(map, from, to) {
   if (!to || !crossesRock(from, to, map.rocks, 26)) return to;
+  // A diver may be exactly on a collision boundary. Dropped lights can be
+  // closer still. Keep a little room for rounding on the way out and pick
+  // an accessible point near any such destination.
+  for (const rock of map.rocks) {
+    const d = Math.sqrt(ellipse(to, rock, HULL + 5));
+    if (d < 1)
+      to =
+        d < 1e-4
+          ? { x: rock.x, y: rock.y - rock.ry - HULL - 5 }
+          : { x: rock.x + (to.x - rock.x) / d, y: rock.y + (to.y - rock.y) / d };
+  }
   const { points, edges } = graphFor(map);
   const visited = new Uint8Array(points.length),
     prev = new Int32Array(points.length).fill(-1);
-  const costs = points.map((p) => (crossesRock(from, p, map.rocks, 25) ? Infinity : distance(from, p)));
+  const costs = points.map((p) =>
+    crossesRock(from, p, map.rocks, HULL - 0.75) ? Infinity : distance(from, p),
+  );
   const left = points.map((p) => distance(to, p));
   for (let k = 0; k < points.length; k++) {
     let idx = -1,
@@ -46,8 +60,20 @@ export function waypoint(map, from, to) {
     }
     if (idx < 0) break;
     if (!crossesRock(points[idx], to, map.rocks, 25)) {
-      while (prev[idx] !== -1) idx = prev[idx];
-      return points[idx];
+      let after = to;
+      while (prev[idx] !== -1) {
+        after = points[idx];
+        idx = prev[idx];
+      }
+      const first = points[idx];
+      // Look through a corner instead of orbiting a point under the hull.
+      const d = distance(from, first);
+      if (d < 75) {
+        const k = Math.min(1, (90 - d) / Math.max(1, distance(first, after)));
+        const ahead = { x: mix(first.x, after.x, k), y: mix(first.y, after.y, k) };
+        if (!crossesRock(from, ahead, map.rocks, HULL - 0.75)) return ahead;
+      }
+      return first;
     }
     visited[idx] = 1;
     for (const [next, c] of edges[idx])

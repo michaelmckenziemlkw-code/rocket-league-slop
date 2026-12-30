@@ -21,6 +21,7 @@ const TYPES = {
   '.ico': 'image/x-icon',
 };
 const MiB = 1024 ** 2;
+const RELAY_WINDOW = 5;
 function facts(root) {
   const d = statfsSync(root);
   return {
@@ -169,7 +170,15 @@ export function application({ site, source = 'local', revision = 'local', probe 
     if (b.open === true) {
       if (b.q[0]?.t !== 'join' || !rate(req.socket, true) || rooms.clients.size >= CLIENT_LIMIT)
         return json(res, {}, 429);
-      row = { key: token(), queue: [], latest: null, credit: new Buckets(44, 34) };
+      row = {
+        key: token(),
+        queue: [],
+        latest: null,
+        credit: new Buckets(44, 34),
+        inbox: new Map(),
+        seen: 0,
+        page: 0,
+      };
       const wire = {
         send(data, isFrame) {
           if (!isFrame) {
@@ -194,13 +203,27 @@ export function application({ site, source = 'local', revision = 'local', probe 
     if (!row || !row.c) return json(res, {}, 410);
     if (!row.credit.take()) return json(res, {}, 429);
     row.c.last = performance.now();
-    for (const msg of b.q) rooms.accept(row.c, msg);
+    // Distinct HTTP connections may reorder both requests and replies.
+    // Bound the inbox by the same five-request window as the client.
+    if (b.open === true || b.i === undefined) {
+      for (const msg of b.q) rooms.accept(row.c, msg);
+    } else {
+      const i = b.i;
+      if (!Number.isSafeInteger(i) || i <= row.seen || i > row.seen + RELAY_WINDOW || row.inbox.has(i))
+        return json(res, {}, 400);
+      row.inbox.set(i, b.q);
+      while (row.inbox.has(row.seen + 1)) {
+        const n = ++row.seen;
+        for (const msg of row.inbox.get(n)) rooms.accept(row.c, msg);
+        row.inbox.delete(n);
+      }
+    }
     const packets = row.queue.splice(0);
     if (row.latest) {
       packets.push(row.latest);
       row.latest = null;
     }
-    json(res, { id: row.key, packets });
+    json(res, { id: row.key, packets, page: row.page++, seen: row.seen });
   }
   const server = createServer(
     { maxHeaderSize: 8192, requestTimeout: 10000, headersTimeout: 8000, keepAliveTimeout: 5000 },
@@ -223,7 +246,8 @@ export function application({ site, source = 'local', revision = 'local', probe 
       json(res, {}, 404);
     },
   );
-  server.maxConnections = 220;
+  // Reserve a complete HTTP/1.1 request window per client, plus static files and health checks.
+  server.maxConnections = CLIENT_LIMIT * RELAY_WINDOW + 32;
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => {});
     if (

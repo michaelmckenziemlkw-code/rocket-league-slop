@@ -320,7 +320,7 @@ export class Game {
       p.ran = true;
       p.safe = Math.max(0, p.safe - STEP);
       const old = p.dash;
-      steer(p, u, this.map);
+      steer(p, u.aim || (!u.x && !u.y && u.tap) || u, this.map);
       if (p.dash > old) this.emit('boost', p);
       if (u.a & SONAR) {
         const hit = pulse(this, p);
@@ -349,7 +349,9 @@ export class Game {
         p.vy = -950;
       }
     }
+    p.applied = p.ack;
     u.a = 0;
+    u.aim = u.tap = null;
   }
   complete() {
     const b = Math.max(0, Math.ceil(this.remaining) * 3);

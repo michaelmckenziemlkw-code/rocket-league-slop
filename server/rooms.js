@@ -9,7 +9,7 @@ import {
   dailySeed,
   normalizeName,
 } from '../shared/design.js';
-import { STEP } from '../shared/motion.js';
+import { STEP, DASH } from '../shared/motion.js';
 import { describe, frame } from '../shared/wire.js';
 
 export const ROOM_LIMIT = 16,
@@ -122,7 +122,7 @@ export class Rooms {
         old.wire.send(JSON.stringify({ t: 'error', why: 'replaced' }));
         old.wire.close();
       }
-      p.ack = 0;
+      p.ack = p.applied = 0;
       p.u = { x: 0, y: 0, a: 0 };
       g.returnPlayer(p);
     }
@@ -161,6 +161,9 @@ export class Rooms {
       p.ack = seq;
       c.input = now;
       if (x || y || a) room.activity = now;
+      // Preserve a tap and the dash direction when a burst arrives within one step.
+      if (a & DASH) p.u.aim = { x, y, a };
+      if (!p.u.x && !p.u.y && (x || y)) p.u.tap = { x, y, a };
       p.u.x = x;
       p.u.y = y;
       p.u.a |= a;
@@ -232,23 +235,30 @@ export class Rooms {
       g.dirty = false;
     }
     const active = isLive(g.phase) || g.phase === 'camp';
-    const due = g.paused ? 990 : g.phase === 'camp' ? 198 : 49;
-    if (!meta && (!active || now - room.sent < due)) return;
-    const packet = active ? JSON.stringify(frame(g, now)) : null;
+    const wait = g.paused
+      ? now - room.sent < 990
+      : g.phase === 'camp'
+        ? now - room.sent < 198
+        : g.k - room.sentTick < 3;
+    if (!meta && (!active || wait)) return;
+    // The positions belong to the last completed physics step, not the timer wake-up.
+    const packet = active ? JSON.stringify(frame(g, room.last - room.acc * 1000)) : null;
     for (const c of links.values()) {
       if (meta) c.wire.send(meta);
       if (packet) c.wire.send(packet, true);
     }
     g.events.length = 0;
     room.sent = now;
+    room.sentTick = g.k;
   }
   tick(now = performance.now()) {
     for (const c of this.clients) {
       if (now - c.last > (c.room ? 18000 : 6500)) {
         this.detach(c, false, now);
         c.wire.close();
-      } else if (c.p && now - c.input > 360 && (c.p.u.x || c.p.u.y)) {
+      } else if (c.p && now - c.input > 360 && (c.p.u.x || c.p.u.y || c.p.u.tap)) {
         c.p.u.x = c.p.u.y = 0;
+        c.p.u.tap = null;
       }
     }
     for (const room of this.rooms.values()) {
