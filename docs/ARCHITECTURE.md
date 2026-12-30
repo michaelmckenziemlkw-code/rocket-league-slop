@@ -14,6 +14,7 @@
 | `5eff6e0` в `main` → `7c08814`, `09217ee`, `5fa5992` в `apex-next` | Добавлен переключатель редакций. В Next переработаны модель езды, сетевой код, кабина, сцена, звук и боты. Новый протокол несовместим с Classic. |
 | Отдельная история `apex-genesis` с `0ab7860` | Визуальный эксперимент на стартовой прямой Spa. Затем появились гараж, настройки графики и тени, тесты Porsche, подвеска, участок до Kemmel и звук. [Подробная хронология](https://github.com/michaelmckenziemlkw-code/rocket-league-slop/blob/apex-genesis/docs/DEVELOPMENT_PROGRESS.md). |
 | `d5cbd63` → `0a6eb43` → `073ef0c` в Next | Next получил механизм установки Genesis из браузера, затем отдельный запуск Classic на 3103. У оригинальной игры снова есть постоянный адрес без смены редакции на 3100. |
+| `86e11fd` в `surprise` → `b1bfb4f` в `surprise-web` | Новая самостоятельная игра. Установщик Next на `2ad4a72` закрепил проверенный выпуск для 3104. |
 
 Старые `save-driving-settings` и `spa-stunt-checkpoint` пригодны для сравнения. Они не показывают, что сейчас работает на VPS. Коммиты из таблицы доступны после получения соответствующих веток с полной историей.
 
@@ -56,6 +57,14 @@
 - [Web Audio](https://github.com/michaelmckenziemlkw-code/rocket-league-slop/blob/apex-genesis/docs/AUDIO_ENGINE.md) получает телеметрию каждого шага. Стереомикшер использует встроенный FLAC и синтез. Для звука нужен жест пользователя. Исходные записи и лицензии указаны в [credits.txt](https://github.com/michaelmckenziemlkw-code/rocket-league-slop/blob/apex-genesis/public/licenses/credits.txt).
 - [Критерии визуальной проверки](https://github.com/michaelmckenziemlkw-code/rocket-league-slop/blob/apex-genesis/docs/QUALITY_CRITERIA.md) и [план сети](https://github.com/michaelmckenziemlkw-code/rocket-league-slop/blob/apex-genesis/docs/MULTIPLAYER.md) задают ориентиры. Проверяй реализованные функции по коду и запущенной сборке.
 
+## Игра для друзей, порт 3104
+
+[Исходники](https://github.com/michaelmckenziemlkw-code/rocket-league-slop/tree/surprise) · [Состояние и измерения](https://github.com/michaelmckenziemlkw-code/rocket-league-slop/blob/surprise/PROJECT_STATE.md) · [Техническое описание с игровыми подробностями](https://github.com/michaelmckenziemlkw-code/rocket-league-slop/blob/surprise/docs/ARCHITECTURE.md) · [Сборка](https://github.com/michaelmckenziemlkw-code/rocket-league-slop/tree/surprise-web)
+
+Независимая игра для 1–4 участников в браузере с комнатами и поздним входом. Отдельный сервер Node.js авторитетно считает 60 шагов/с. Во время движения он рассылает около 20 снимков/с. На клиенте используются общая физика для предсказания, повтор ввода после подтверждения и адаптивная интерполяция остальных участников. Основной транспорт WebSocket, запасной — HTTP POST. Билет сохраняет место до 75 секунд после обрыва. Настройки и личные результаты записываются локально на этом origin. Комнаты в памяти процесса не переживают перезагрузку VPS.
+
+Предварительная подготовка иллюстраций и сборка проводятся до публикации. Пакет с Node-сервером и статическим сайтом ставится отдельно от остальных игр без npm на VPS. Для публикации и отката см. [порядок выпуска 3104](VPS.md#игра-на-3104).
+
 ## Как повторить проверку локально
 
 Работай из чистого каталога выбранной версии. Для Vite 7 подходят Node.js 22.12+ ветки 22 или 24 LTS. На VPS ранее использовался Node.js 22 через nvm. Для тестов на рабочей машине из таблицы ниже запускай команды последовательно. `npm ci` переустанавливает зависимости в текущем каталоге.
@@ -65,6 +74,7 @@
 | Next, Classic или main | `npm ci && node --test && npm run build && HOST=127.0.0.1 PORT=4100 npm start` | Открыть http://127.0.0.1:4100/ в двух активных окнах и проверить комнату. У тега Classic нет команды npm test. |
 | Net Lab | `cd net-lab && npm ci && npm test && HOST=127.0.0.1 PORT=4101 npm start` | Открыть http://127.0.0.1:4101/ и проверить два кубика. |
 | Genesis | `npm ci && npm test && npm run pack && python3 -m http.server 4102 --bind 127.0.0.1 --directory dist` | Проверить http://127.0.0.1:4102/ и отдельно `release/Apex-Genesis.html` без сети. |
+| Игра на 3104 | `npm ci && npm test && npm run build && node scripts/public.mjs` | В каталоге `surprise` проверить три клиента с Chromium. Для ручной игры `npm start` и http://127.0.0.1:4104/. |
 
 Контрольный прогон 30 декабря 2026 года выполнен из архивов Git с Node.js 24.22.3. Все 180 тестов прошли. В `main` на `5eff6e0` прошли 26, в Next на `073ef0c` — 27, в Classic на `e2e0e0e` — 25, в каталоге Net Lab на `130dc34` — 6, в Genesis на `1d248b2` — 96. Для трёх гоночных сборок с сервером проверена команда `npm run build`, для Genesis — `npm run pack`. Это ориентир до последующих изменений документации. Сетевой заезд на двух устройствах в этот прогон не входил.
 
