@@ -2,6 +2,8 @@
 
 Рабочая ветка исходников — `apex-genesis` репозитория `michaelmckenziemlkw-code/rocket-league-slop`. У Genesis отдельная история Git. Ветка по умолчанию `main` содержит другую версию игры.
 
+Для общей истории, других игр и работы с VPS используй [PROJECT_CONTEXT.md из main](https://github.com/michaelmckenziemlkw-code/rocket-league-slop/blob/main/PROJECT_CONTEXT.md). В чистом клоне его можно прочитать через `git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main` и `git show origin/main:PROJECT_CONTEXT.md`.
+
 ## Начало задачи
 
 1. Сверь `git status -sb`, `git log -1 --oneline` и `git worktree list`. Используй рабочую копию Genesis либо ветку задачи, основанную на Genesis. Сохрани чужие изменения. В новом окружении пути и состав рабочих копий могут отличаться.
