@@ -43,7 +43,7 @@ await build({
   target: ['chrome104', 'safari16', 'firefox107'],
   minify: true,
   define: { __QA__: qa ? 'true' : 'false' },
-  external: ['/fonts/*'],
+  external: ['/fonts/*', '/illustrations/*'],
 });
 for (const p of ['app.js', 'app.css', 'index.html', 'illustrations/compact.json', 'illustrations/full.json']) {
   const bytes = await readFile(join(site, p));

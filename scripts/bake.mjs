@@ -23,6 +23,7 @@ try {
       await save(tier + '-' + i, await p.evaluate((i) => window.encodePage(i), i));
     console.log(tier, map.sheets, 'sheets,', map.metadata.length, 'sprites');
   }
+  for (let i = 1; i <= 4; i++) await save('zone-' + i, await p.evaluate((i) => window.thumb(i), i));
   for (let i = 0; i < 6; i++) await save('pilot-' + i, await p.evaluate((i) => window.avatar(i), i));
 } finally {
   await br.close();

@@ -45,7 +45,7 @@ export function lobby(m, self) {
     friends.push('<button data-do="invite" class="seat empty">' + icon('crew', 20) + ' Позвать</button>');
   const skillBox = `<div class="modes">
  ${SKILLS.map((s, i) => '<button data-do="mode" data-n="' + i + '" aria-pressed="' + (m.skill === i && !m.daily) + '" ' + (host ? '' : 'disabled') + '>' + s.title + '</button>').join('')}
- <button data-do="mode" data-n="3" aria-pressed="${m.daily}" ${host ? '' : 'disabled'}>${icon('compass', 16)} На день</button></div>`;
+ <button data-do="mode" data-n="3" aria-pressed="${m.daily}" ${host ? '' : 'disabled'}>${icon('compass', 16)} Сегодня</button></div>`;
   return (
     back() +
     `<div class="room-wrap">
@@ -57,11 +57,11 @@ export function lobby(m, self) {
       <button class="qr" data-do="invite" title="Открыть QR-код" aria-label="Открыть QR-код">${icon('qr', 26)}</button>
     </div>
     <div class="seats">${friends.join('')}</div>
-    <div class="choice-label">${host ? 'Выберите маршрут' : 'Маршрут выбирает капитан'}</div>
+    <div class="choice-label">${host ? 'Выбери маршрут' : 'Маршрут выбирает капитан'}</div>
     ${skillBox}
-    <p class="mini desc">${m.daily ? 'Для всех экипажей сегодня одна карта' : SKILLS[m.skill].detail}</p>
+    <p class="mini desc">${m.daily ? 'Маршрут дня · общая карта до 00:00 UTC' : SKILLS[m.skill].detail}</p>
     <div class="launch">
-     ${host ? cta('start', 'Начать', icon('play', 21, true)) : '<div class="waiting"><i></i> Капитан выбирает время старта</div>'}
+     ${host ? cta('start', 'Начать', icon('play', 21, true)) : '<div class="waiting"><i></i> Ждём старта от капитана</div>'}
      <button class="circle" data-do="help" aria-label="Как играть">${icon('help', 24)}</button>
     </div>
    </div>
@@ -79,7 +79,7 @@ export function camp(meta, self, selected, vote) {
   const voted = p.pick !== -1;
   const areas = [meta.stage * 2 - 1, meta.stage * 2];
   return `<div class="stage scroll"><div class="window interval">
-   <div class="kicker">Глубина ${meta.stage} пройдена · ${meta.lit} / ${meta.quota} ${icon('star', 15, true)}</div>
+   <div class="kicker">Глубина ${meta.stage} пройдена · ${meta.lit} ${icon('star', 15, true)}</div>
    <h2>Передышка</h2>
    <p class="short">Выбери одно улучшение до конца экспедиции</p>
    <div class="cards">${p.choices
@@ -131,16 +131,18 @@ export function result(m, self, record) {
   return (
     back('leave', 'Выйти') +
     `<div class="stage scroll"><div class="window results">
-  <div class="kicker">${win ? 'Экспедиция завершена' : 'Глубина ' + m.stage + ' из 3'} · ${m.daily ? 'Маршрут дня' : SKILLS[m.skill].title}</div>
+  <div class="kicker">${win ? 'Все глубины пройдены' : m.zone === 5 ? 'Последний рывок' : 'Глубина ' + m.stage + ' из 3'} · ${m.daily ? 'Маршрут дня' : SKILLS[m.skill].title}</div>
   <h2>${win ? 'Свет вернулся' : 'Время вышло'}</h2>
   <p>${win ? 'Небо снова помнит каждую звезду.' : 'Море даст ещё один шанс.'}</p>
   <div class="score-total">${icon('star', 29, true)} ${val(m.score)} <small>очков</small></div>
-  <div class="high">${record?.record ? 'Личный рекорд · ' : ''}Спасено ${m.total}</div>
+  <div class="high">${record?.record ? 'Личный рекорд · ' : ''}Спасено звёзд · ${m.total}</div>
+  ${m.lap > 1 ? '<div class="series">Круг ' + m.lap + ' · За весь рейс ' + val(m.series + m.score) + '</div>' : ''}
   <div class="table" role="table">
-   <div class="tr th" role="row"><span>Экипаж</span><span>Звёзды</span><span>Спасения</span><span>В унисон</span></div>
-   ${m.roster.map((p) => '<div class="tr" role="row"><div class="row">' + player(p) + names(p) + '</div><b>' + p.saved + '</b><b>' + p.saves + '</b><b>' + p.duets + '</b></div>').join('')}
+   <div class="tr th" role="row"><span>Экипаж</span><span>Звёзды</span><span>Пасы</span><span>Помощь</span><span>Дуэты</span></div>
+   ${m.roster.map((p) => '<div class="tr" role="row"><div class="row">' + player(p) + names(p) + '</div><b>' + p.saved + '</b><b>' + p.passes + '</b><b>' + p.saves + '</b><b>' + p.duets + '</b></div>').join('')}
   </div>
   ${record?.fresh?.length ? '<button class="badge" data-do="book">' + icon('book', 19) + ' В журнале · ' + safe(record.fresh.slice(0, 2).join(', ')) + '</button>' : ''}
+  ${win && !m.daily ? '<div class="encore">' + (host ? '<button class="more" data-do="continue">' + icon('compass', 22) + ' Дальше · круг ' + (m.lap + 1) + icon('arrow', 18) + '</button>' : '') + '<p class="mini">Следующий круг сложнее. Карты и правила изменятся, очки за рейс сохранятся.</p></div>' : ''}
   <div class="again">${host ? cta('start', 'Ещё раз', icon('play', 19, true)) + '<button class="secondary" data-do="lobby">К экипажу</button>' : '<div class="waiting"><i></i> Ждём капитана</div>'}</div>
  </div></div>`
   );
@@ -166,11 +168,11 @@ function prefsPane(p) {
  ${sliders.map(([k, name]) => '<label class="volume"><span>' + name + '</span><input aria-label="' + name + '" type="range" min="0" max="100" step="1" value="' + Math.round(p[k] * 100) + '" data-slider="' + k + '"><output>' + Math.round(p[k] * 100) + '</output></label>').join('')}
  <div class="choice-label">Изображение и управление</div>
  <div class="quality">${['Авто', 'Легко', 'Баланс', 'Ультра'].map((v, i) => '<button data-do="quality" data-n="' + (i - 1) + '" aria-pressed="' + (p.quality === i - 1) + '">' + v + '</button>').join('')}</div>
- <label class="volume"><span>Масштаб</span><input type="range" min="82" max="122" step="2" value="${Math.round(p.zoom * 100)}" data-slider="zoom"><output>${Math.round(p.zoom * 100)}</output></label>
+ <label class="volume"><span>Масштаб</span><input aria-label="Масштаб камеры" type="range" min="82" max="122" step="2" value="${Math.round(p.zoom * 100)}" data-slider="zoom"><output>${Math.round(p.zoom * 100)}</output></label>
  ${row('Меньше движения', 'Мягкая камера без тряски', toggle(p, 'still'))}
- ${row('Левая рука', 'Джойстик справа, кнопки слева', toggle(p, 'leftHand'))}
+ ${row('Для левшей', 'Джойстик справа, кнопки слева', toggle(p, 'leftHand'))}
  ${row('Подсказки', '', toggle(p, 'hints'))}
- ${row('Радиус волны', '', toggle(p, 'range'))}
+ ${row('Показывать радиус волны', '', toggle(p, 'range'))}
  ${row('FPS и задержка', '', toggle(p, 'stats'))}
  <div class="between"><small class="mini">Светоловы · v${VERSION}</small>${textBtn('credits', 'book', 'Создание игры')}</div></div>
  <div class="modal-foot">${cta('dismiss', 'Готово')}</div>`
@@ -196,7 +198,17 @@ function help(touch) {
     [
       'boost',
       'Выйти из окружения',
-      'Рывок защищает от ударов. Маяк чинит корпус, светящиеся пузыри дают время, а раковины приносят очки.',
+      'Рывок защищает от ударов. Маяк чинит корпус, пузыри с часами дают время. Путь стража отмечен красным. Уйди с него или выпусти волну навстречу.',
+    ],
+    [
+      'arrow',
+      'Передать звезду',
+      'Если друг рядом и ближе к маяку, звонок превращается в стрелку. Нажми её или Q для паса. За доставленную с пасом звезду команда получит ещё 65 очков.',
+    ],
+    [
+      'shell',
+      'Найти жемчужину',
+      'Фиолетовая точка на карте — раковина. Подплыви и дай две волны за 5 секунд. Ещё быстрее получится вдвоём. Щит и очки достанутся всем.',
     ],
   ];
   return (
@@ -209,7 +221,7 @@ function help(touch) {
  <div class="keys">
   <b>Волна</b><span>Пробел, E или ПКМ</span>
   <b>Рывок</b><span>Shift, X или средняя кнопка</span>
-  <b>Позвать</b><span>Q или R</span><b>Карта</b><span>Tab или нажми на неё</span>
+  <b>Позвать или пас</b><span>Q или R</span><b>Карта</b><span>Tab или нажми на неё</span>
   <b>Меню</b><span>Esc или P</span><b>Звук и экран</b><span>M и F</span>
  </div>
  <p class="mini">Геймпад, если доступен в браузере · левый стик, A для волны, B для рывка и X для зова. В меню выбирай стрелками и кнопкой A.</p>
@@ -231,6 +243,7 @@ function book() {
   ]
     .map(([k, v]) => '<div><strong>' + val(v) + '</strong><span>' + k + '</span></div>')
     .join('')}</div>
+  ${b.series ? '<div class="series">Лучший рейс · ' + val(b.series) + ' &nbsp; Пройдено кругов подряд · ' + b.laps + '</div>' : ''}
   <div class="between"><div class="choice-label">Знаки отличия · ${count} / ${medals.length}</div><span class="mini">Маршрут дня · ${val(today)}</span></div>
   <div class="medals">${medals.map(([ico, title, note, earned]) => '<section class="medal ' + (earned(b) ? 'earned' : '') + '"><span>' + icon(ico, 23) + '</span><div><b>' + title + '</b><p class="mini">' + note + '</p></div></section>').join('')}</div>
   <p class="mini save-note">Записи хранятся в этом браузере и обновляются по итогам партии.</p>

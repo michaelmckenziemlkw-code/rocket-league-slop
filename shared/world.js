@@ -3,19 +3,21 @@ import { needed, MAX_PLAYERS } from './design.js';
 
 // Maps contain only deterministic geometry. No network data is needed for
 // terrain or currents, and reconnects cannot change the arrangement.
-export function makeMap(seed, stage = 1, zone = 0) {
+export function makeMap(seed, stage = 1, zone = 0, lap = 1) {
   const key = (seed ^ Math.imul(zone + 1, 0x4585439) ^ Math.imul(stage, 0x764d07)) >>> 0;
   const r = random(key);
   const rise = zone === 5;
-  const width = rise ? 1620 : 2700 + stage * 380;
-  const height = rise ? 5820 : 1670 + stage * 310;
-  const dock = { x: width / 2, y: rise ? 238 : 334 };
+  const side = zone === 1 || zone === 3;
+  const tide = lap < 2 || rise ? 0 : 1 + (((seed % 4) + stage - 1) % 4);
+  const width = rise ? 1620 : 2570 + stage * 510 + (side ? 290 : 0);
+  const height = rise ? 5820 : 1510 + stage * 470 + (stage > 1 && !side ? 310 : 0);
+  const dock = { x: stage === 1 || rise ? width / 2 : Math.round(width * r(0.39, 0.61)), y: rise ? 238 : 334 };
   const rocks = [],
     flows = [],
     stars = [],
     foes = [],
     gifts = [];
-  const map = { key, width, height, dock, rocks, flows, stars, foes, gifts, zone, stage };
+  const map = { key, width, height, dock, rocks, flows, stars, foes, gifts, zone, stage, tide, lap };
   const clear = (q, extra) => !rocks.some((c) => ellipse(q, c, extra) < 1);
   function place(out, size, minY, space, minDock, tries = 500) {
     for (let i = 0; i < tries; i++) {
@@ -52,8 +54,14 @@ export function makeMap(seed, stage = 1, zone = 0) {
   }
   const front = stage === 1;
   // A clear line between the first light, all four spawn slots and the beacon.
-  stars.push({ x: dock.x + 32, y: dock.y + 334, rare: false });
-  for (const side of [-1, 1]) stars.push({ x: dock.x + side * 365, y: dock.y + 427, rare: false });
+  if (front) {
+    stars.push({ x: dock.x + 32, y: dock.y + 334, rare: false });
+    for (const side of [-1, 1]) stars.push({ x: dock.x + side * 365, y: dock.y + 427, rare: false });
+  } else {
+    const dir = r() < 0.5 ? -1 : 1;
+    stars.push({ x: Math.round(dock.x + r(132, 350) * dir), y: dock.y + Math.round(r(470, 712)), rare: false });
+    stars.push({ x: Math.round(dock.x - r(428, 721) * dir), y: dock.y + Math.round(r(235, 581)), rare: false });
+  }
   for (let i = 0; i < 1200 && rocks.length < 6 + stage * 4; i++) {
     const rx = r(118, stage === 1 ? 258 : 325),
       ry = r(73, 154);
@@ -70,13 +78,22 @@ export function makeMap(seed, stage = 1, zone = 0) {
     rock(x, y, rx, ry);
   }
   const goal = needed(stage, MAX_PLAYERS, 2);
-  for (let i = stars.length; i < goal + 6; i++) {
-    const q = place(stars, 115, 390, 275, front ? 595 : 710) ?? place(stars, 89, 305, 219, 530);
-    if (q) stars.push({ ...q, rare: q.y > height * 0.51 && (i % 4 === 0 || (zone === 1 && i % 2 === 0)) });
+  for (let i = stars.length; i < goal + 5; i++) {
+    const q =
+      place(stars, 104, 418, 277, front ? 635 : 710 + stage * 105) ??
+      place(stars, 86, 305, 211, 597) ??
+      place(stars, 74, 240, 158, 542);
+    if (q)
+      stars.push({
+        ...q,
+        rare:
+          q.y > height * 0.51 &&
+          (i % 4 === 0 || ((zone === 1 || tide === 2) && i % 2 === 0) || (tide === 2 && i % 3 === 0)),
+      });
   }
   if (!stars.some((s) => s.rare)) stars.at(-1).rare = true;
-  const jelly = zone === 1 ? 12 : 3 + stage * 2,
-    hunters = zone === 3 ? 6 : stage + 1;
+  const jelly = zone === 1 ? 16 : 3 + stage * 3,
+    hunters = (zone === 3 ? 8 : stage + 1) + (tide === 3 ? 5 : 0);
   for (let i = 0; i < jelly + hunters; i++) {
     const q = place(foes, 95, 540, 315, front ? 826 : 706);
     if (q) foes.push({ ...q, kind: i < jelly ? 0 : 1 });
@@ -105,8 +122,8 @@ export function offers(seed, id, stage, mods) {
   ).slice(0, 3);
 }
 export function deployLocation(map, slot) {
-  const x = map.width / 2 + [0, -178, 178, 0][slot % 4];
+  const x = map.dock.x + [0, -179, 179, -132][slot % 4];
   const y =
-    map.zone === 5 ? map.height - 264 + (slot % 4 === 3 ? 110 : 0) : map.dock.y + [158, 79, 79, -154][slot % 4];
+    map.zone === 5 ? map.height - 264 + (slot % 4 === 3 ? 110 : 0) : map.dock.y + [158, 79, 79, -114][slot % 4];
   return { x, y };
 }

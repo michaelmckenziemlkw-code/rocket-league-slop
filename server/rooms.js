@@ -195,6 +195,8 @@ export class Rooms {
         g.dirty = true;
       } else if (msg.t === 'start' && setup) {
         g.start(g.daily ? dailySeed() : randomInt(0x100000000), g.skill, g.daily);
+      } else if (msg.t === 'continue' && g.phase === 'win' && !g.daily) {
+        g.start(randomInt(0x100000000), g.skill, false, true);
       } else if (msg.t === 'lobby' && isEnd(g.phase)) g.lobby();
       else if (
         msg.t === 'pause' &&

@@ -4,14 +4,19 @@ import { STEP, steer, slide, createBody, lifeOf, SONAR, CALL, DOCK_RADIUS } from
 import { makeMap, offers, deployLocation } from '../shared/world.js';
 import { pulse, unlink, follow } from '../shared/links.js';
 import { moveFoes } from './foes.js';
+import { initEncounters, stepWarden, counter } from './events.js';
+import { handoff, resonate } from '../shared/cooperation.js';
 
 const resetStats = () => ({
   saved: 0,
+  ran: false,
   saves: 0,
   best: 0,
   duets: 0,
   finds: 0,
   hits: 0,
+  passes: 0,
+  blocks: 0,
   mods: 0,
   pick: -1,
   vote: -1,
@@ -23,6 +28,7 @@ function initStage(p, map, index) {
     mods = p.mods;
   Object.assign(p, createBody(x, y), {
     mods,
+    tide: map.tide,
     hull: lifeOf(p),
     safe: 3,
     echo: -6,
@@ -43,6 +49,10 @@ export class Game {
   phase = 'lobby';
   seed = 0;
   skill = 1;
+  lap = 1;
+  series = 0;
+  shell = null;
+  warden = null;
   daily = false;
   stage = 0;
   zone = 0;
@@ -128,7 +138,7 @@ export class Game {
     this.players = this.players.filter((q) => q !== p);
     if (this.phase === 'dive' && !this.finish) {
       this.crewSize = Math.max(1, Math.min(this.crewSize, this.players.length));
-      this.quota = needed(this.stage, this.crewSize, this.skill);
+      this.quota = this.target();
     }
   }
   emit(type, at, a = 0, b = 0) {
@@ -145,8 +155,17 @@ export class Game {
     this.paused = false;
     for (const p of this.players) p.u = idle();
   }
-  start(seed, skill = 1, daily = false) {
+  target() {
+    return Math.min(
+      this.stars.length,
+      needed(this.stage, this.crewSize, this.skill) + Math.min(4, this.lap - 1),
+    );
+  }
+  start(seed, skill = 1, daily = false, carry = false) {
     if (!this.online.length || (this.phase !== 'lobby' && !isEnd(this.phase))) return false;
+    const extend = carry && !this.daily && this.phase === 'win';
+    this.lap = extend ? this.lap + 1 : 1;
+    this.series = extend ? this.series + this.score : 0;
     this.seed = seed >>> 0;
     this.skill = skill;
     this.daily = daily;
@@ -160,6 +179,9 @@ export class Game {
   }
   lobby() {
     this.change('lobby');
+    this.lap = 1;
+    this.series = 0;
+    this.shell = this.warden = null;
     this.stage = 0;
     this.zone = 0;
     this.score = 0;
@@ -180,13 +202,14 @@ export class Game {
     this.stage = stage;
     this.zone = zone;
     this.crewSize = Math.max(1, this.online.length);
-    this.remaining = rise ? [51, 39, 34][this.skill] : allowedTime(stage, this.skill);
+    const pressure = Math.max(0.56, 1 - (this.lap - 1) * 0.075);
+    this.remaining = rise ? [51, 35, 29][this.skill] : Math.ceil(allowedTime(stage, this.skill) * pressure);
     this.lit = 0;
-    this.quota = rise ? this.crewSize : needed(stage, this.crewSize, this.skill);
+
     this.chain = 0;
     this.lastBank = -10;
     this.secured = false;
-    this.map = makeMap(this.seed, stage, zone);
+    this.map = makeMap(this.seed, stage, zone, this.lap);
     this.wall = rise ? this.map.height + 654 : 0;
     this.players.forEach((p, i) => initStage(p, this.map, i));
     const r = random(this.map.key ^ 0x912aac);
@@ -205,6 +228,8 @@ export class Game {
       stun: 0,
     }));
     this.gifts = this.map.gifts.map((b, i) => ({ ...b, id: i + 1, taken: false }));
+    this.quota = rise ? this.crewSize : this.target();
+    initEncounters(this);
   }
   hit(p, m) {
     const dir = unit(p.x - m.x, p.y - m.y);
@@ -214,7 +239,7 @@ export class Game {
     p.hull--;
     p.safe = 2.1;
     this.emit('hit', p);
-    unlink(this, p, p.hull <= 0);
+    unlink(this, p, p.hull <= 0 || p.tide === 4);
     if (p.hull <= 0) {
       p.down = this.online.length > 1 ? 10 : 4;
       p.dash = 0;
@@ -243,15 +268,11 @@ export class Game {
   }
   collect(p) {
     for (const g of this.gifts) {
-      if (g.taken || !near(p, g, 67)) continue;
+      if (g.taken || g.kind === 1 || !near(p, g, 67)) continue;
       g.taken = true;
       if (g.kind === 0) {
         if (!this.finish) this.remaining += 8;
         this.score += 40;
-      }
-      if (g.kind === 1) {
-        p.finds++;
-        this.score += 350;
       }
       if (g.kind === 2) {
         p.boost = 0;
@@ -280,8 +301,11 @@ export class Game {
   pilot(p) {
     const u = p.u;
     if (u.a & CALL && p.call <= 0) {
-      p.call = 1.6;
-      this.emit('ping', p, p.down > 0 ? 1 : 0);
+      if (handoff(this, p)) p.call = 0.66;
+      else {
+        p.call = 1.42;
+        this.emit('ping', p, p.down > 0 ? 1 : 0);
+      }
     }
     p.call -= STEP;
     if (p.down > 0) {
@@ -293,11 +317,18 @@ export class Game {
       p.down = Math.max(0, p.down - STEP);
       if (!p.down) this.revive(p);
     } else if (!p.escaped) {
+      p.ran = true;
       p.safe = Math.max(0, p.safe - STEP);
       const old = p.dash;
       steer(p, u, this.map);
       if (p.dash > old) this.emit('boost', p);
-      if (u.a & SONAR) pulse(this, p);
+      if (u.a & SONAR) {
+        const hit = pulse(this, p);
+        if (hit) {
+          resonate(this, p, hit);
+          counter(this, p, hit);
+        }
+      }
       if (p.count) {
         const before = this.lit;
         follow(this, p);
@@ -373,7 +404,7 @@ export class Game {
       return;
     }
     const rise = this.phase === 'rise';
-    if (rise) this.wall = Math.max(286, this.wall - STEP * [126, 164, 188][this.skill]);
+    if (rise) this.wall = Math.max(286, this.wall - STEP * [151, 218, 267][this.skill]);
     for (const s of this.stars) {
       if (s.owner === 0 && Math.abs(s.vx) + Math.abs(s.vy) > 0.2) {
         s.x += s.vx * STEP;
@@ -388,6 +419,7 @@ export class Game {
       else if (p.count && this.time >= p.releaseAt) unlink(this, p, true);
     }
     moveFoes(this);
+    stepWarden(this);
     if (this.finish > 0) this.finish = Math.max(0, this.finish - STEP);
     if (rise) {
       if (
@@ -398,7 +430,7 @@ export class Game {
       else if (!this.lit && this.remaining <= 0) this.end(false);
     } else if (this.lit >= this.quota) {
       if (!this.finish && !this.secured) {
-        this.finish = 12;
+        this.finish = 10;
         this.secured = true;
         this.emit('gate', this.map.dock);
       }

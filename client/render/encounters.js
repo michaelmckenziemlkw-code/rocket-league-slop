@@ -1,0 +1,123 @@
+import { TAU, near, clamp } from '../../shared/math.js';
+import { drawWarden } from '../art/warden.js';
+const { sin, cos, abs } = Math;
+const gold = 0xffce75,
+  blush = 0xff6945,
+  ice = 0x9ffffe;
+export function treasure(r, s, t, cam) {
+  const a = s.shell;
+  if (!a || abs(a.x - cam.cx) > cam.w / cam.z / 2 + 313 || abs(a.y - cam.cy) > cam.h / cam.z / 2 + 313) return;
+  const x = a.x,
+    y = a.y + sin(t * 1.6) * 7;
+  const awake = a.open || a.left > 0;
+  const transition = a.open ? clamp((5 - a.left) * 2.8, 0, 1) : 0;
+  const w = 137 + 9 * sin(t * 2) + 33 * Math.sin(transition * Math.PI);
+  r.draw('light', x, y, 426, 350, 0, awake ? 0.88 : 0.51, awake ? gold : 0x9fbaff, true);
+  r.draw('ring', x, y + 47, 143, 41, 0, 0.49, gold, true);
+  for (let i = 0; i < 14; i++) {
+    const k = i * 1.947 + t * 0.73;
+    r.draw(
+      'spark',
+      x + cos(k) * (i % 3 === 0 ? 47 : 85),
+      y + sin(k) * 68,
+      9,
+      13,
+      k,
+      0.66 + 0.26 * sin(t * 1.9 + i),
+      awake ? gold : ice,
+      true,
+    );
+  }
+  if (!a.open) {
+    const k = a.left / 5.25;
+    r.draw('echo', x, y, 155 + 11 * sin(t * 3), 155 + 11 * sin(t * 3), 0, awake ? 0.72 : 0.24, ice, true);
+    if (k > 0)
+      for (let i = 0; i < 39 * k; ++i) {
+        const f = (i * TAU) / 39;
+        r.draw('dot', x + 88 * sin(f), y - 88 * cos(f), 6, 6, 0, 0.92, ice, true);
+      }
+    r.draw('shell0', x, y, w, w * (1 + 0.03 * sin(t * 3)), 0.062 * sin(t * 1.48));
+  } else {
+    r.draw('ray', x, y - 134, 207, 355, Math.PI, 0.17 + (0.39 * a.left) / 5, gold, true);
+    r.draw('shell1', x, y, w, w, -0.049 * cos(t * 1.75));
+    r.draw('spark', x + 8, y - 7, 29, 39, t, 0.8, 0xfffecd, true);
+  }
+}
+export function guardian(r, s, t, v) {
+  const w = s.warden;
+  if (!w) return 0;
+  const { mode, dir, x, y } = w,
+    h = v.h / v.z;
+  const distance = abs(y - s.me.y);
+  const danger = clamp(1.13 - distance / 360, 0, 1);
+  if (abs(y - v.cy) > h * 0.5 + 340) return 0;
+  const wide = v.w / v.z + 90;
+  const charging = mode === 1;
+  if (charging || mode === 2) {
+    const heat = charging ? clamp(1 - w.timer * 0.39, 0, 1) : 1;
+    const intensity = 0.21 + 0.45 * heat + 0.13 * cos(t * 6);
+    r.draw('cloud', v.cx, y, wide * 1.92, 277, 0, intensity * 0.67, blush, true);
+    for (const sign of [-1, 1]) {
+      r.draw('px', v.cx, y + sign * 86, wide, 2.1, 0, intensity, blush, true);
+      for (let i = -1; i < Math.ceil(wide / 102) + 1; i++) {
+        const u = v.x + i * 102 + ((t * dir * 91) % 102);
+        const j = y + sign * 75;
+        r.draw('cloud', u, j, 93, 13, 0, intensity, blush, true);
+        r.draw('px', u, j - 5, 21, 3.8, dir * 0.44, intensity + 0.15, blush, true);
+        r.draw('px', u, j + 5, 21, 3.8, -dir * 0.44, intensity + 0.15, blush, true);
+      }
+    }
+    if (charging) return danger * 0.85;
+    for (let i = 0; i < 34; i++) {
+      const u = (t * 1.7 + 0.23 * i) % 1;
+      const dx = x - dir * (70 + u * 370),
+        dy = y + sin(i * 8) * 73 + u * sin(i * 1.7) * 37;
+      r.draw('cloud', dx, dy, 139, 3 + (i % 5), 0, 0.52 * (1 - u), i % 4 ? blush : ice, true);
+    }
+  }
+  if (mode === 3) {
+    const k = Math.max(0, 1 - w.timer / 2.35);
+    r.draw('ring', x, y, 500 * k, 500 * k, 0.1, 1 - k, ice, true);
+    for (let i = 0; i < 6; i++)
+      r.draw(
+        'spark',
+        x + 107 * cos(t * 3 + i * 1.047),
+        y - 93 + 10 * sin(t * 3 + i * 1.047),
+        24,
+        27,
+        t,
+        1,
+        ice,
+        true,
+      );
+  }
+  r.draw('light', x, y, 600, 364, 0, 0.84, mode === 3 ? ice : blush, true);
+  const size = mode === 3 ? 510 * clamp(w.timer / 0.55, 0, 1) : 510;
+  if (size > 4) drawWarden(r, x, y, size, t, w.dir, mode === 2 ? 1 : 0, mode === 3 ? 1 : 0);
+  return mode === 3 ? 0 : danger * (near(w, s.me, 745) ? 1 : 0.72);
+}
+
+export function relayGlow(r, fx, s, t) {
+  for (const a of fx) {
+    const target = s.players.find((q) => q.id === a.to);
+    if (!target) continue;
+    const k = a.age / 0.67;
+    const start = { x: a.x, y: a.y },
+      dx = target.x - a.x,
+      dy = target.y - a.y;
+    let p = start;
+    for (let i = 1; i <= 29; i++) {
+      const u = i / 29;
+      const n = { x: a.x + dx * u, y: a.y + dy * u - stdArc(u) * 68 };
+      const intensity = (1 - k) * Math.max(0, 1 - abs(u - k) * 1.48);
+      r.line(p, n, 5, gold, intensity, true);
+      r.draw('light', n.x, n.y, 59, 63, 0, intensity * 0.72, gold, true);
+      p = n;
+    }
+    const u = Math.min(1, k * 1.47);
+    r.draw('spark', a.x + dx * u, a.y + dy * u - stdArc(u) * 68, 56, 60, t * 2, 1 - k * k, 0xffec94, true);
+  }
+}
+function stdArc(u) {
+  return 4 * u * (1 - u);
+}

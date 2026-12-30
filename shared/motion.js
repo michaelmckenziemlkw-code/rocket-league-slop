@@ -7,7 +7,7 @@ export const SONAR = 1,
   DASH = 2,
   CALL = 4;
 export const rangeOf = (p) => PULSE_RANGE + (p.mods & 1 ? 80 : 0);
-export const chargeOf = (p) => (p.mods & 2 ? 1.65 : 2.55);
+export const chargeOf = (p) => (p.mods & 2 ? 1.65 : 2.55) * (p.tide === 3 ? 0.62 : 1);
 export const boostOf = (p) => (p.mods & 4 ? 1.65 : 2.85);
 export const capacityOf = (p) => (p.mods & 8 ? 4 : 3);
 export const lifeOf = (p) => (p.mods & 16 ? 5 : 3);
@@ -98,14 +98,15 @@ export function steer(p, u, map, dt = STEP) {
   for (const c of map.flows) {
     const d = ((p.x - c.x) / c.rx) ** 2 + ((p.y - c.y) / c.ry) ** 2;
     if (d < 1) {
-      const f = Math.min(1, 2 * (1 - d));
+      const f = Math.min(1, 2 * (1 - d)) * (map.tide === 1 ? 1.65 : 1);
       vx += c.vx * f;
       vy += c.vy * f;
     }
   }
   if (p.dash > 0) {
-    p.vx = p.dx * 785;
-    p.vy = p.dy * 785;
+    const force = map.tide === 1 ? 1010 : 785;
+    p.vx = p.dx * force;
+    p.vy = p.dy * force;
   } else {
     const speed = (p.mods & 32 ? 357 : 305) * (1 - Math.min(0.33, p.count * (p.mods & 8 ? 0.04 : 0.09)));
     const f = 1 - Math.exp(-dt * (len < 0.08 ? 6.6 : 8.7));

@@ -1,6 +1,7 @@
 import { TAU, clamp, near, dist2, crossesRock } from '../shared/math.js';
 import { rangeOf, lifeOf, capacityOf, chargeOf, boostOf } from '../shared/motion.js';
-import { ZONES, clockString } from '../shared/design.js';
+import { receiver, inReach } from '../shared/cooperation.js';
+import { ZONES, TIDES, clockString } from '../shared/design.js';
 import { waypoint } from '../shared/course.js';
 import { paints } from './art/actors/index.js';
 import { circle } from './menu.js';
@@ -119,7 +120,10 @@ export class Hud {
     this.root.classList.toggle('ascent', ascent);
     this.root.classList.remove('enlarged');
     this.root.classList.toggle('reverse', this.app.prefs.leftHand);
-    this.announce(ascent ? 'Вверх, к свету!' : ZONES[meta.zone].title, ascent ? 3 : 2.55, true);
+    this.announce(ascent ? 'Вверх, к свету!' : ZONES[meta.zone].title, ascent ? 2.35 : 2.06, true);
+    this.ruleShown = false;
+    this.signal = '';
+    this.mapUntil = 0;
   }
   hide() {
     this.root.hidden = true;
@@ -146,6 +150,15 @@ export class Hud {
     if (type === 'bank') label = '+' + b;
     if (type === 'pickup') label = ['+8 с', 'Раковина · +350', 'Щит · +75'][a];
     if (type === 'heal') label = '+1';
+    if (type === 'pass') {
+      const to = this.app.meta.roster.find((p) => p.id === a);
+      if (a === self) this.announce('Тебе передали звезду!', 1.43);
+      if (id === self) label = 'Пас · ' + (to?.name || '');
+    }
+    if (type === 'lock') label = 'Ещё волна!';
+    if (type === 'pearl') this.announce('Жемчужина! Щит для всех · +' + a, 2.7, true);
+    if (type === 'counter') this.announce('Страж отступил · +' + a, 2);
+    if (type === 'ping' && id === self) this.mapUntil = performance.now() + 3900;
     if (type === 'revive') label = 'Снова в строю';
     if (type === 'combo') label = 'Серия ×' + a + '  +' + b;
     if (type === 'hit') label = '−1';
@@ -188,6 +201,10 @@ export class Hud {
     }
     c.clearRect(0, 0, W, H);
     if (t > this.flashUntil) n.event.hidden = true;
+    if (!this.ruleShown && meta.tide && s.time > 2.16) {
+      this.announce(TIDES[meta.tide][0] + ' · ' + TIDES[meta.tide][1], 3.7);
+      this.ruleShown = true;
+    }
     const rise = meta.phase === 'rise';
     let closest,
       dist = Infinity;
@@ -199,7 +216,11 @@ export class Hud {
         closest = q;
       }
     }
-    const inRange = closest && dist <= rangeOf(me) ** 2 && !crossesRock(me, closest, s.map.rocks, 1);
+    const inRange = s.stars.some((a) => a.owner === 0 && inReach(a, me, s.map.rocks, rangeOf(me)));
+    const partner = receiver(s, me);
+    const chest = s.shell && !s.shell.open && inReach(s.shell, me, s.map.rocks, rangeOf(me) + 21);
+    const w = s.warden;
+    const run = w && w.mode < 3 && Math.abs(me.y - w.y) < 143 && (w.mode === 1 || (me.x - w.x) * w.dir > -155);
     const fallen = s.players.find((q) => q.online && q.down && q.id !== me.id);
     const home = !!me.count || rise;
     const target = fallen && near(fallen, me, 410) ? fallen : home ? s.map.dock : closest;
@@ -255,7 +276,31 @@ export class Hud {
           W > 800 ? 12 : 10,
         );
     }
-    if (me.online && s.time < 5 && s.players.length > 1)
+    if (partner && !me.call) {
+      const px = cam.left(partner),
+        py = cam.top(partner);
+      const alpha = 0.56 + 0.21 * Math.sin(t * 0.009);
+      c.globalAlpha = alpha;
+      c.beginPath();
+      c.arc(px, py, clamp(54 * cam.z, 26, 71), 0, TAU);
+      c.lineWidth = 2;
+      c.strokeStyle = '#ffcb70';
+      c.setLineDash([6, 6]);
+      c.lineDashOffset = -t * 0.018;
+      c.stroke();
+      c.setLineDash([]);
+      c.globalAlpha = 1;
+    }
+    if (chest && s.shell.left > 0)
+      pill(
+        c,
+        '× 2  ·  ' + s.shell.left.toFixed(1),
+        cam.left(s.shell),
+        cam.top(s.shell) - Math.max(51, cam.z * 93),
+        '#8affec',
+        12,
+      );
+    if (me.online && s.time < 4.25 && s.players.length > 1)
       pill(c, 'Вы', cam.left(me), cam.top(me) - Math.max(38, cam.z * 54), '#fff9ce', 12);
     for (const f of s.foes) {
       if (!f.kind || f.stun || f.mode !== 1) continue;
@@ -287,11 +332,17 @@ export class Hud {
       n.lit,
       s.lit + ' / ' + (rise ? Math.max(s.lit, s.players.filter((q) => q.online).length) : meta.quota),
     );
-    text(n.clock, clockString(s.finish || s.remaining));
+    text(n.clock, clockString(s.finish ? Math.min(s.finish, s.remaining) : s.remaining));
     n.clock.classList.toggle('urgent', (s.finish || s.remaining) <= 15);
     text(
       n.above,
-      s.finish ? (rise ? 'К выходу' : 'Ещё есть время') : rise ? 'Финал' : 'Глубина ' + meta.stage + ' из 3',
+      s.finish
+        ? rise
+          ? 'К выходу'
+          : 'Бонусное время'
+        : rise
+          ? 'Финал'
+          : (meta.lap > 1 ? 'Круг ' + meta.lap + ' · ' : '') + 'Глубина ' + meta.stage + ' из 3',
     );
     text(n.reward, s.score.toLocaleString('ru-RU') + ' очк.');
     if (n.hp.dataset.value !== me.hull + ':' + me.mods) {
@@ -305,15 +356,33 @@ export class Hud {
     this.ability(n.pulse, me.pulse, chargeOf(me), pad ? 'A' : 'Пробел');
     this.ability(n.boost, me.boost, boostOf(me), pad ? 'B' : 'Shift');
     text(n.call.querySelector('kbd'), pad ? 'X' : 'Q');
+    const signal = partner ? 'Пас' : s.players.length > 1 ? 'Позвать' : 'Поиск';
+    if (this.signal !== signal) {
+      this.signal = signal;
+      n.call.setAttribute('aria-label', signal);
+      n.call.classList.toggle('relay', !!partner);
+      n.call.title = signal;
+      n.call.querySelector('b').innerHTML = icon(
+        partner ? 'arrow' : signal === 'Поиск' ? 'compass' : 'bell',
+        24,
+      );
+    }
+    n.call.classList.toggle('cooling', me.call > 0.03);
     let hint = '';
     if (me.down)
       hint = 'Спасение через ' + Math.ceil(me.down) + ' с' + (s.players.length > 1 ? ' · Позови друга' : '');
     else if (me.escaped) hint = 'Вы на месте! Ждём остальных';
     else if (fallen && near(me, fallen, rangeOf(me) + 60)) hint = pulse + ' · Спаси друга';
+    else if (run) hint = (mobile ? 'Рывок' : pad ? 'B' : 'Shift') + ' · Уйди с пути стража!';
+    else if (chest) hint = pulse + (s.shell.left ? ' · Повтори до конца отсчёта' : ' · Разбуди раковину');
     else if (rise) hint = 'Плыви вверх к сияющей арке';
     else if (s.finish) hint = 'Лови ещё звёзды ради очков';
     else if (prefs.hints) {
-      if (me.count > 0)
+      if (partner && !me.call)
+        hint = (mobile ? 'Стрелка' : pad ? 'X' : 'Q') + ' · Передай звезду · ' + partner.name;
+      else if (me.count > 0 && !me.saved && meta.stage === 1)
+        hint = (mobile ? 'Стик' : pad ? 'Левый стик' : 'WASD или стрелки') + ' · Войди в круг маяка';
+      else if (me.count > 0)
         hint = me.count === capacityOf(me) ? 'Полный караван! К маяку' : 'Плыви к маяку или лови ещё';
       else if (inRange && !me.pulse) hint = pulse + ' · Притяни звезду';
       else if (s.time < 11 && !me.saved)
@@ -322,6 +391,8 @@ export class Hud {
       else if (s.time > 24 && s.time < 31 && s.players.length > 1)
         hint = 'Выпустите волны рядом, чтобы усилить их';
       else if (me.hull < 2) hint = 'Маяк чинит корпус';
+      else if (!inRange && meta.stage > 1 && s.time < 8 && s.shell && !s.shell.open)
+        hint = 'Раковина на карте · открой двумя волнами';
     }
     if (mobile && prefs.leftHand) hint = hint.replace('Левый стик', 'Правый стик');
     text(n.goalHint, hint);
@@ -372,8 +443,19 @@ export class Hud {
     c.strokeRect(dx, dy, (cam.w * kx) / cam.z, (cam.h * ky) / cam.z);
     for (const a of s.stars)
       if (!a.owner) diamond(c, x(a), y(a), a.rare ? 10 : 6.5, a.rare ? '#fffbd1' : '#ffce61');
-    if (this.big) for (const e of s.foes) oval(c, x(e), y(e), 3.7, 3.7, '#ff7b76');
-    for (const g of s.gifts) if (g.kind === 1) oval(c, x(g), y(g), 5, 5, '#c7c9ff');
+    const scan = this.big || this.mapUntil > performance.now();
+    if (scan) for (const e of s.foes) oval(c, x(e), y(e), 3.7, 3.7, e.stun ? '#52c9dc' : '#ff7b76');
+    for (const g of s.gifts) {
+      if (g.kind === 1 && !s.shell?.open) {
+        oval(c, x(g), y(g), 9, 9, '#a581ff', '#fff8ee');
+        oval(c, x(g), y(g), 3.7, 3.7, '#fffada');
+      }
+      if (scan && g.kind === 0) oval(c, x(g), y(g), 4.4, 4.4, '#0e577d', '#8affec');
+    }
+    if (s.warden && s.warden.mode < 3) {
+      c.fillStyle = '#ff604785';
+      c.fillRect(0, y(s.warden) - ky * 86, w, ky * 172);
+    }
     oval(c, x(m.dock), y(m.dock), 11, 11, '#58eead77', '#8affec');
     diamond(c, x(m.dock), y(m.dock), 9, '#94ffdf');
     if (s.wall) {

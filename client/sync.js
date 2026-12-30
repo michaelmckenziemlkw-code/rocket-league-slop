@@ -136,7 +136,7 @@ export class Stream {
     this.frames = [];
     this.arrival = 0;
     this.sampleAt = 0;
-    this.map = isLive(meta.phase) ? makeMap(meta.seed, meta.stage, meta.zone) : null;
+    this.map = isLive(meta.phase) ? makeMap(meta.seed, meta.stage, meta.zone, meta.lap) : null;
     this.predictor = new Predictor(this.map);
     this.sent = -1e4;
     this.lastInput = null;
@@ -205,6 +205,13 @@ export class Stream {
     const sample = { ...this.latest, map: this.map, me };
     for (const name of ['players', 'stars', 'foes']) {
       sample[name] = interpolate(name, a[name], b?.[name], k, span, forecast, me, offset);
+    }
+    if (sample.warden?.mode === 2) {
+      const w = sample.warden;
+      sample.warden = {
+        ...w,
+        x: w.x + w.dir * w.pace * clamp((now + this.skew - this.latest.stamp) / 1000, 0, 0.2),
+      };
     }
     if (me && !base) sample.players.push(me);
     // Don't show a ghost trail or missing cargo between two net snapshots.

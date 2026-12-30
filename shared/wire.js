@@ -9,6 +9,9 @@ export function describe(g, code) {
     rev: g.rev,
     phase: g.phase,
     seed: g.seed,
+    lap: g.lap,
+    series: g.series,
+    tide: isLive(g.phase) ? g.map.tide : 0,
     stage: g.stage,
     zone: g.zone,
     host: g.host,
@@ -22,8 +25,9 @@ export function describe(g, code) {
     paused: g.paused,
     remaining: g.remaining,
     roster: g.players.map(
-      ({ id, name, paint, online, saved, hits, finds, duets, best, saves, mods, vote, pick, choices }) => ({
+      ({
         id,
+        ran,
         name,
         paint,
         online,
@@ -33,6 +37,26 @@ export function describe(g, code) {
         duets,
         best,
         saves,
+        passes,
+        blocks,
+        mods,
+        vote,
+        pick,
+        choices,
+      }) => ({
+        id,
+        ran,
+        name,
+        paint,
+        online,
+        saved,
+        hits,
+        finds,
+        duets,
+        best,
+        saves,
+        passes,
+        blocks,
         mods,
         vote,
         pick,
@@ -57,6 +81,10 @@ export function frame(g, now) {
   if (!isLive(g.phase)) return base;
   return {
     ...base,
+    a: g.shell ? [g.shell.open ? 1 : 0, q(Math.max(0, g.shell.until - g.time) * 100)] : null,
+    w: g.warden?.mode
+      ? [g.warden.mode, q(g.warden.x), q(g.warden.y), g.warden.dir, q(g.warden.timer * 100), g.warden.pace]
+      : null,
     p: g.players.map((b) => [
       b.id,
       q(b.x * 10),
@@ -78,8 +106,11 @@ export function frame(g, now) {
       b.ack,
       b.saved,
       b.finds,
+      q(Math.max(0, b.call) * 100),
     ]),
-    s: g.stars.filter((b) => b.owner >= 0).map((b) => [b.id, q(b.x), q(b.y), b.owner, b.order]),
+    s: g.stars
+      .filter((b) => b.owner >= 0)
+      .map((b) => [b.id, q(b.x), q(b.y), b.owner, b.order, b.passed ? 1 : 0]),
     f: g.foes.map((b) => [
       b.id,
       q(b.x),
@@ -109,6 +140,12 @@ export function unpack(msg, meta, map) {
     wall: msg.wall,
   };
   if (!msg.p) return data;
+  data.shell = msg.a
+    ? { ...map.gifts.find((s) => s.kind === 1), open: !!msg.a[0], left: msg.a[1] / 100 }
+    : null;
+  data.warden = msg.w
+    ? { mode: msg.w[0], x: msg.w[1], y: msg.w[2], dir: msg.w[3], timer: msg.w[4] / 100, pace: msg.w[5] }
+    : null;
   data.players = msg.p.map((b) => ({
     ...meta.roster.find((p) => p.id === b[0]),
     id: b[0],
@@ -131,6 +168,8 @@ export function unpack(msg, meta, map) {
     ack: b[17],
     saved: b[18],
     finds: b[19],
+    call: b[20] / 100,
+    tide: map.tide,
   }));
   data.stars = msg.s.map((b) => ({
     id: b[0],
@@ -138,6 +177,7 @@ export function unpack(msg, meta, map) {
     y: b[2],
     owner: b[3],
     order: b[4],
+    passed: !!b[5],
     rare: map.stars[b[0] - 1].rare,
   }));
   data.foes = msg.f.map((b) => ({

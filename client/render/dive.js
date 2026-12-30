@@ -2,6 +2,7 @@ import { TAU, clamp, unit, random, dist2, near, mix, crossesRock } from '../../s
 import { DOCK_RADIUS, rangeOf, capacityOf, chargeOf } from '../../shared/motion.js';
 import { drawSub, drawStar, drawAngler, drawJelly, drawBeacon, paints } from '../art/actors/index.js';
 import { ocean, backdrop, dustCloud, haze, lamp, foam, sparkle } from './sea.js';
+import { treasure, guardian, relayGlow } from './encounters.js';
 import { showWhale } from '../art/whale.js';
 
 const { sin, cos, hypot } = Math;
@@ -249,23 +250,8 @@ function drawGifts(r, s, t, cam) {
     if (!inView(cam, g)) continue;
     const { x, kind } = g,
       y = g.y + 5 * sin(x + t * 2);
-    if (kind === 1) {
-      sparkle(r, x, y, 45, t, false);
-      r.draw('dot', x, y, 41, 41, 0, 0.72, 0x103953);
-      for (let i = -3; i <= 3; i++)
-        r.draw(
-          'cloud',
-          x + i * 4.45,
-          y + Math.abs(i) * 1.3,
-          12,
-          32 - Math.abs(i) * 2,
-          i * 0.2,
-          0.87,
-          0x9fffe0,
-          true,
-        );
-      r.draw('spark', x, y, 21, 24, 0, 0.96, white, true);
-    } else if (kind === 2) {
+    if (kind === 1) continue;
+    if (kind === 2) {
       r.draw('light', x, y, 226, 226, 0, 0.72, 0x76ffd8, true);
       r.draw('ring', x, y, 91, 36, 0, 0.88, cyan, true);
       r.draw('spark', x, y, 26, 52, 0, 0.97, white, true);
@@ -363,7 +349,8 @@ function lights(r, s, cam, t) {
         }
       }
     }
-    const size = owner ? 37 : rare ? 59 : 48;
+    const size = owner ? 39 : rare ? 62 : 51;
+    if (a.passed) r.draw('ring', x, y, size * 1.22, size * 1.22, 0, 0.81, cyan, true);
     sparkle(r, x, y, size, t + 1.74 * a.id);
     if (rare) {
       r.draw('ring', x, y, 1.43 * size, 1.43 * size, 0, 0.64, amber, true);
@@ -388,7 +375,7 @@ function lights(r, s, cam, t) {
 function ship(r, p, s, t, own) {
   const { x, y, paint, dir, tilt } = p;
   const tone = tint(paint),
-    width = 85;
+    width = own ? 94 : 88;
   const velo = hypot(p.vx, p.vy),
     thrust = Math.min(1, velo / 290);
   if (!p.online || p.escaped) return;
@@ -436,6 +423,7 @@ export class Dive {
   bursts = [];
   echoes = [];
   marks = [];
+  passes = [];
   shock = 0;
   hit = 0;
   cam = null;
@@ -445,6 +433,7 @@ export class Dive {
     this.bursts = [];
     this.echoes = [];
     this.marks = [];
+    this.passes = [];
     this.shock = 0;
     this.hit = 0;
     this.cam = null;
@@ -496,6 +485,24 @@ export class Dive {
         Math.max(global ? 0.46 : 0, amp),
         type === 'hook' ? b : a,
       );
+    if (type === 'pass') {
+      this.passes.push({ x, y, to: a, age: 0 });
+      this.spray(x, y, 133, amber, 14);
+      sound.play('hook', 0, a === self || own ? 0.89 : 0.39, 2);
+    }
+    if (type === 'lock') {
+      this.pulse(x, y, 164, cyan);
+      sound.play('echo', 0, 0.82);
+    }
+    if (type === 'omen') sound.play('charge', a * -0.57, 0.64);
+    if (type === 'rush') sound.play('bite', a * -0.52, 0.81);
+    if (type === 'pearl' || type === 'counter') {
+      this.spray(x, y, 411, amber, 74);
+      this.pulse(x, y, 447, cyan, 1.3);
+      this.pulse(x, y, 270, amber, 0.94);
+      this.shock = Math.max(this.shock, 5 * amp);
+      sound.play(type === 'pearl' ? 'gate' : 'duet', 0, 0.91);
+    }
     if (type === 'pulse' || type === 'duet') {
       if (!instant || type === 'duet')
         this.pulse(x, y, type === 'duet' ? b : a, type === 'duet' ? amber : cyan);
@@ -556,6 +563,7 @@ export class Dive {
     }
     this.bursts = this.bursts.filter((a) => a.age < a.life);
     this.echoes = this.echoes.filter((a) => (a.age += dt) < a.duration);
+    this.passes = this.passes.filter((a) => (a.age += dt) < 0.67);
     this.marks = this.marks.filter((a) => (a.age += dt) < 3);
   }
   drawFx(r) {
@@ -593,10 +601,11 @@ export class Dive {
       prefs.still,
     );
     b.hurt = this.hit + (me.down > 0 ? 0.5 : 0);
+    if (map.tide === 2) b.depth = Math.min(0.99, b.depth + 0.42);
     backdrop(r, b);
     r.view(v.x, v.y, v.z);
     if (rise) {
-      showWhale(r, map.width * 0.16 + 48 * sin(t * 0.4), v.cy + 178 * cos(t * 0.3), 1390, t, 0.36, -0.59);
+      showWhale(r, map.width * 0.16 + 48 * sin(t * 0.4), v.cy - 286 + 119 * cos(t * 0.42), 1420, t, 0.47, 0.59);
       barrier(r, b, s, v);
     }
     margins(r, b, map, v, false);
@@ -605,7 +614,8 @@ export class Dive {
     margins(r, b, map, v, true);
     if (inView(v, map.dock, 540)) lighthouse(r, s, b, meta);
     drawGifts(r, s, t, v);
-    const danger = fauna(r, s, v, t);
+    treasure(r, s, t, v);
+    const danger = Math.max(fauna(r, s, v, t), guardian(r, s, t, v));
     lights(r, s, v, t);
     for (const p of s.players) if (p.id !== me.id && inView(v, p, 393)) ship(r, p, s, t, false);
     if (!rise && prefs.range && !me.down && !me.escaped) {
@@ -621,7 +631,20 @@ export class Dive {
         true,
       );
     }
+    relayGlow(r, this.passes, s, t);
     ship(r, me, s, t, true);
+    if (map.tide === 2) {
+      r.draw(
+        'edge',
+        me.x,
+        me.y,
+        Math.max(1080, (v.w / v.z) * 1.35),
+        Math.max(988, (v.h / v.z) * 1.42),
+        0,
+        0.92,
+        0x080329,
+      );
+    }
     this.drawFx(r);
     r.view();
     dustCloud(r, b, Math.min(1.1, Math.max(0.7, r.h / 860)), rise ? 1.4 : 1);

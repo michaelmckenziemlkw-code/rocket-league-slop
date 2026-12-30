@@ -4,8 +4,8 @@ export const MAX_PLAYERS = 4;
 export const CODELETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const SKILLS = [
   { title: 'Тихий дрейф', detail: 'Больше времени, редкие атаки', factor: 0.75 },
-  { title: 'Экспедиция', detail: 'Для первого путешествия', factor: 1 },
-  { title: 'Шторм', detail: 'Быстрые хищники, двойные очки', factor: 2 },
+  { title: 'Экспедиция', detail: 'Обычная сложность', factor: 1 },
+  { title: 'Шторм', detail: 'Мало времени, очки ×2', factor: 2 },
 ];
 export const ZONES = [
   { title: 'Колыбель прилива', hint: 'Здесь звёзды ещё помнят небо.', mood: 'shallows' },
@@ -16,19 +16,42 @@ export const ZONES = [
   { title: 'На зов неба', hint: 'Выше! Достигни света до прихода тьмы.', mood: 'sky' },
 ];
 export const MODS = [
-  ['Дальний звон', 'Радиус волны больше на 80 м', 'range'],
+  ['Дальний звон', 'Волна достаёт на 40% дальше', 'range'],
   ['Частый пульс', 'Волна готова через 1,65 с', 'pulse'],
   ['Турбина', 'Рывок готов через 1,65 с', 'boost'],
-  ['Караван', 'Бери до 4 звёзд с меньшей потерей скорости', 'chain'],
+  ['Караван', 'Веди до 4 звёзд и плыви быстрее', 'chain'],
   ['Панцирь', 'Две дополнительные ячейки прочности', 'heart'],
   ['Плавники', 'Скорость выше на 17%', 'fin'],
   ['Близнецы', 'Одна волна ловит сразу две звезды', 'stars'],
   ['Колокол', 'Враги оглушены почти вдвое дольше', 'bell'],
 ];
 export const dailySeed = (when = Date.now()) => Math.imul(Math.floor(when / 86400000), 0x6a2c83f7) >>> 0;
-export const needed = (stage, count, skill) =>
-  [0, 4, 6, 7][stage] + (count - 1) * [0, 2, 3, 3][stage] + (skill === 2 ? stage : 0);
-export const allowedTime = (stage, skill) => [0, 108, 122, 134][stage] * [1.46, 1, 0.91][skill];
+export const needed = (stage, count, skill) => {
+  const base = [
+    [0, 4, 6, 7],
+    [0, 5, 8, 10],
+    [0, 6, 10, 12],
+  ][skill];
+  const extra = [
+    [0, 2, 2, 3],
+    [0, 3, 4, 5],
+    [0, 4, 5, 6],
+  ][skill];
+  return base[stage] + (count - 1) * extra[stage];
+};
+export const allowedTime = (stage, skill) =>
+  [
+    [0, 129, 160, 192],
+    [0, 89, 106, 124],
+    [0, 46, 61, 72],
+  ][skill][stage];
+export const TIDES = [
+  ['', ''],
+  ['Стремнина', 'Быстрые течения и мощный рывок'],
+  ['Лунное затмение', 'Темнота, но редких звёзд больше'],
+  ['Охота', 'Больше хищников, волна готова быстрее'],
+  ['Хрупкий свет', 'Удар рвёт всю цепочку, награда ×2'],
+];
 export const isLive = (phase) => phase === 'dive' || phase === 'rise';
 export const isEnd = (phase) => phase === 'win' || phase === 'loss';
 export function clockString(n) {

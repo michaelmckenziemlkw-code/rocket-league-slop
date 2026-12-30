@@ -3,6 +3,9 @@ import { plates } from '../client/art/actors/paint.js';
 import { buildWhale } from '../client/art/whale.js';
 import { buildGarden } from '../client/art/garden.js';
 import { buildCity } from '../client/art/city.js';
+import { buildFirmament } from '../client/art/firmament.js';
+import { buildWarden } from '../client/art/warden.js';
+import { buildLandmarks } from '../client/art/landmarks.js';
 import { buildOptics } from '../client/art/optics.js';
 
 function sheet(w, h) {
@@ -63,7 +66,24 @@ function pack(art, ratio) {
 const encode = (canvas, q = 0.87) => canvas.toDataURL('image/webp', q).split(',')[1];
 const art = new Map();
 const add = (name, source) => art.set(name, { name, source });
-for (const build of [buildActors, buildWhale, buildGarden, buildCity, buildOptics]) build(add);
+for (const build of [
+  buildActors,
+  buildWhale,
+  buildGarden,
+  buildCity,
+  buildOptics,
+  buildLandmarks,
+  buildWarden,
+  buildFirmament,
+])
+  build(add);
+window.thumb = (n) => {
+  const canvas = sheet(300, 300),
+    ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(art.get('landmark' + n).source, 0, 0, 300, 300);
+  return encode(canvas, 0.84);
+};
 window.makePages = (ratio) => {
   const list = pack(art, ratio);
   window.pages = list;

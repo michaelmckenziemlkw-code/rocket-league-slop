@@ -42,7 +42,8 @@ export function dustCloud(r, b, scale = 1, speed = 1) {
   const { w, h, draw } = r,
     { time: t, glow } = b;
   const count = Math.floor(
-    (r.gl ? (r.quality === 0 ? 170 : 354) : 139) * Math.min(1.3, Math.max(0.7, w / 1320)),
+    (r.gl ? (r.quality === 0 ? 170 : 354) : r.quality === 0 ? 90 : 139) *
+      Math.min(1.3, Math.max(0.7, w / 1320)),
   );
   for (let i = 0; i < count; i++) {
     const [u, v, q, k, a] = dust[i],
@@ -106,7 +107,14 @@ function scenery(r, b, hero = false) {
   const px = hero ? w * 0.58 : w * 0.5 + dx * 0.74;
   const py = hero ? h * 0.84 : h * 0.77 + dy * 1.64;
   draw('light', px, py, 1.3 * h, h, 0, 0.24, glow, true);
-  draw('arch', px, py, 0.59 * h, 0.72 * h, -0.09, hero ? 0.38 : zone === 2 ? 0.59 : 0.31);
+  if (hero || zone === 5) draw('arch', px, py, 0.59 * h, 0.72 * h, -0.09, hero ? 0.38 : 0.31);
+  else {
+    const size = Math.min(h * (r.gl ? 0.95 : 0.82), w * 1.13);
+    const cx = w * 0.54 + dx * 1.19;
+    const cy = h * 0.64 + dy * 0.82;
+    draw('light', cx, cy - size * 0.17, size * 1.4, size, 0, 0.32, glow, true);
+    draw('landmark' + zone, cx, cy, size, size, 0, r.gl ? 0.49 : 0.38);
+  }
   if (!hero && zone === 1) {
     for (let i = 0; i < 6; i++)
       draw('fan2', i * w * 0.29 + dx * 1.5, h * 0.78 + dy, h * 0.45, h * 0.38, 0.1 * i, 0.25);
@@ -171,9 +179,17 @@ function stems(r, b, hero) {
   }
 }
 export function backdrop(r, b, hero = false) {
-  r.start(b);
-  scenery(r, b, hero);
-  rays(r, b);
+  if (!r.gl && r.quality < 2) {
+    r.view();
+    r.impl.cached(r.w, r.h, b, hero, (plate) => {
+      scenery(r, plate, hero);
+      rays(r, plate);
+    });
+  } else {
+    r.start(b);
+    scenery(r, b, hero);
+    rays(r, b);
+  }
   shoals(r, b, hero);
 }
 export function haze(r, b) {

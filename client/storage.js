@@ -32,7 +32,7 @@ export function getSettings() {
     'Север',
     'Нырок',
     'Персик',
-    'Лунтикс',
+    'Фонарик',
     'Астра',
     'Бриз',
     'Кора',
@@ -80,6 +80,9 @@ export const medals = [
   ['compass', 'Картограф', 'Исследуйте все пять глубин.', (b) => b.zones === 31],
   ['fin', 'Выше волн', 'Дойдите до конца экспедиции.', (b) => b.wins > 0],
   ['boost', 'Сквозь шторм', 'Завершите экспедицию в шторм.', (b) => b.storm > 0],
+  ['arrow', 'Эстафета', 'Передайте звезду другому пилоту.', (b) => b.passes > 0],
+  ['pulse', 'Хранитель', 'Остановите стража волной.', (b) => b.blocks > 0],
+  ['compass', 'Дальнее плавание', 'Завершите второй круг.', (b) => b.laps > 1],
   ['crown', 'Целый корпус', 'Победите без единого удара.', (b) => b.perfect > 0],
 ];
 export function journal() {
@@ -87,6 +90,10 @@ export function journal() {
   const out = {};
   for (const k of [
     'saved',
+    'passes',
+    'blocks',
+    'laps',
+    'series',
     'sessions',
     'wins',
     'storm',
@@ -107,18 +114,22 @@ export function register(meta, id) {
   const p = meta.roster.find((a) => a.id === id);
   const k = meta.code + '-' + meta.rev + '-' + meta.seed;
   const last = read(':last', true);
-  if (!p || last.id === k) return last.id === k ? last : null;
+  if (!p?.ran || last.id === k) return last.id === k ? last : null;
   const b = journal(),
     old = medals.map((m) => m[3](b));
   const day = Math.floor(Date.now() / 86400000);
   const victory = meta.phase === 'win';
   b.saved += p.saved;
   b.saves += p.saves;
+  b.passes += p.passes;
+  b.blocks += p.blocks;
+  b.series = Math.max(b.series, meta.score + meta.series);
   b.duets += p.duets;
   b.shells += p.finds;
   b.sessions++;
   if (victory) {
     b.wins++;
+    b.laps = Math.max(b.laps, meta.lap);
     if (!p.hits && p.saved) b.perfect++;
     if (meta.skill === 2) b.storm++;
   }

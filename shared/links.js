@@ -48,6 +48,7 @@ export function pulse(world, p) {
     m.vy = ((m.y - p.y) * 360) / d;
     world.emit('stun', m, p.id);
   }
+  return { r, other };
 }
 
 export function cargo(world, p) {
@@ -89,7 +90,8 @@ export function follow(world, p) {
   }
   const total = chain.length;
   p.count = 0;
-  const pts = n * (100 + 35 * (total - 1));
+  const pts =
+    (n * (100 + 35 * (total - 1)) + chain.filter((s) => s.passed).length * 65) * (world.map.tide === 4 ? 2 : 1);
   p.best = Math.max(p.best, total);
   p.saved += total;
   world.score += pts;

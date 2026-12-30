@@ -137,6 +137,9 @@ function ring(c, w, h) {
       path(c, `M${xx} ${y + 8} q7 ${hh * 0.38} 0 ${hh}`, null, '#0c3851', r(1, 5));
     }
   }
+  c.globalCompositeOperation = 'destination-in';
+  c.fillStyle = grad(c, 0, h * 0.78, 0, h, '#fff', '#ffffff00');
+  c.fillRect(0, 0, w, h);
 }
 function crag(c, r, w, h) {
   const bank = [];
@@ -159,6 +162,8 @@ function crag(c, r, w, h) {
   }
   c.globalCompositeOperation = 'destination-in';
   c.fillStyle = grad(c, 0, 0, w, 0, '#ffffff00', [0.13, '#fff'], [0.85, '#fff'], '#ffffff00');
+  c.fillRect(0, 0, w, h);
+  c.fillStyle = grad(c, 0, 0, 0, h, '#ffffff00', [0.13, '#fff'], [0.6, '#fff'], '#ffffff00');
   c.fillRect(0, 0, w, h);
 }
 function shoal(c, w, h) {

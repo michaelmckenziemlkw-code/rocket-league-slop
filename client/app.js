@@ -3,6 +3,7 @@ import './title.css';
 import './panels.css';
 import './small.css';
 import './hud.css';
+import './detail.css';
 import { Renderer } from './render/draw.js';
 import { uploadSheets } from './render/load.js';
 import { paintIntro } from './render/sea.js';
@@ -488,6 +489,9 @@ class App {
         this.connect(code);
         break;
       }
+      case 'continue':
+        this.net.command('continue');
+        break;
       case 'start':
         this.net.command('start');
         break;
@@ -572,12 +576,31 @@ class App {
     this.fps = (this.frames * 1000) / span;
     this.frames = 0;
     this.measuring = t;
-    if (this.prefs.quality !== -1 || !this.level) return;
+    if (this.prefs.quality !== -1 || this.recovering) return;
+    if (!this.level) {
+      this.low = this.fps < 14 ? this.low + 1 : 0;
+      if (this.r.gl && this.low >= 2) this.switchRenderer();
+      return;
+    }
     this.slow = this.fps < (this.level === 2 ? 47 : 32) ? this.slow + 1 : 0;
     if (this.slow > 1) {
       this.slow = 0;
       this.level--;
       this.resize();
+    }
+  }
+  async switchRenderer() {
+    const old = this.r;
+    this.recovering = true;
+    try {
+      await this.graphics(true);
+      old.gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      this.measuring = 0;
+      this.low = 0;
+    } catch (e) {
+      fatal(e);
+    } finally {
+      this.recovering = false;
     }
   }
   tick(t) {
@@ -589,7 +612,11 @@ class App {
     const dt = this.last ? Math.min(0.12, Math.max(0, (t - this.last) / 1000)) : 1 / 60;
     this.last = t;
     this.elapsed += dt;
-    this.adapt(t);
+    if (this.elapsed > 0.85) this.adapt(t);
+    if (this.recovering) {
+      requestAnimationFrame((u) => this.tick(u));
+      return;
+    }
     const m = this.meta;
     const u = this.input.sample(t, this.dive.cam, this.lastSample?.me);
     const frame = {

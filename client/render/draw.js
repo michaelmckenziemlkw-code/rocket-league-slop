@@ -280,9 +280,73 @@ class CPU {
       m.source = c;
     }
   }
-  resize(w, h) {
+  resize(w, h, quality) {
+    this.cache = null;
+    this.quality = quality;
     this.sx = w;
     this.sy = h;
+  }
+  // Precompose the most expensive distant layers once on devices without
+  // WebGL. A moving crop provides slow parallax at full display cadence.
+  cached(w, h, sea, hero, paint) {
+    const tag = sea.zone + '-' + hero + '-' + (hero && sea.depth > 0.5);
+    const out = this.ctx;
+    if (!this.cache || this.cache.tag !== tag) {
+      const sw = Math.ceil(this.sx * 0.63),
+        sh = Math.ceil(this.sy * 0.63);
+      const page = sheet(sw, sh),
+        sx = this.sx,
+        sy = this.sy;
+      this.ctx = page.getContext('2d', { alpha: false });
+      this.sx = sw;
+      this.sy = sh;
+      try {
+        const plate = {
+          ...sea,
+          x: 0,
+          y: hero ? 0 : h * 0.64,
+          depth: hero ? sea.depth : 0.21,
+          time: 0,
+          sun: hero ? sea.sun : 0.5,
+        };
+        this.start(w, h, plate);
+        paint(plate);
+        this.cache = { page, tag };
+      } finally {
+        this.ctx = out;
+        this.sx = sx;
+        this.sy = sy;
+      }
+    }
+    const { page } = this.cache;
+    const inset = hero ? 0.031 : 0.085;
+    const ux = Math.tanh(sea.x / (hero ? 235 : 1380));
+    const uy = Math.tanh((sea.y - (hero ? 0 : 1250)) / (hero ? 102 : 1460));
+    this.rx = this.sx / w;
+    this.ry = this.sy / h;
+    this.quads = 0;
+    this.drawCalls = 1;
+    out.setTransform(1, 0, 0, 1, 0, 0);
+    out.imageSmoothingQuality = 'low';
+    out.globalCompositeOperation = 'source-over';
+    out.globalAlpha = 1;
+    out.drawImage(
+      page,
+      (1 + ux) * inset * page.width,
+      (1 + uy) * inset * page.height,
+      page.width * (1 - 2 * inset),
+      page.height * (1 - 2 * inset),
+      0,
+      0,
+      this.sx,
+      this.sy,
+    );
+    out.imageSmoothingQuality = 'medium';
+    if (!hero && sea.depth > 0.2) {
+      out.globalAlpha = (sea.depth - 0.2) * 0.55;
+      out.fillStyle = color(sea.low);
+      out.fillRect(0, 0, this.sx, this.sy);
+    }
   }
   start(w, h, sea) {
     const c = this.ctx;
@@ -291,7 +355,7 @@ class CPU {
     this.drawCalls = 1;
     this.quads = 0;
     c.setTransform(this.rx, 0, 0, this.ry, 0, 0);
-    c.imageSmoothingQuality = 'medium';
+    c.imageSmoothingQuality = this.quality ? 'medium' : 'low';
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
     const g = c.createRadialGradient(w * sea.sun, -h * 0.13, 0, w * sea.sun, -h * 0.13, h * 1.35);
@@ -322,8 +386,24 @@ class CPU {
     return b;
   }
   quad(m, x0, y0, x1, y1, x2, y2, x3, y3, a, tint, u0 = 0, u1 = 1, v0 = 0, v1 = 1) {
-    const c = this.ctx,
-      b = this.dyed(m, tint),
+    const c = this.ctx;
+    if (m.name === 'px') {
+      c.globalAlpha = Math.min(1, Math.abs(a));
+      c.globalCompositeOperation = a < 0 ? 'lighter' : 'source-over';
+      c.setTransform(
+        this.rx * (x1 - x0),
+        this.ry * (y1 - y0),
+        this.rx * (x3 - x0),
+        this.ry * (y3 - y0),
+        x0 * this.rx,
+        y0 * this.ry,
+      );
+      c.fillStyle = color(tint);
+      c.fillRect(0, 0, 1, 1);
+      this.drawCalls++;
+      return;
+    }
+    const b = this.dyed(m, tint),
       w = b.width,
       h = b.height;
     const dw = w * (u1 - u0),
