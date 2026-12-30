@@ -3,7 +3,7 @@ import { DOCK_RADIUS, rangeOf, capacityOf, chargeOf } from '../../shared/motion.
 import { drawSub, drawStar, drawAngler, drawJelly, drawBeacon, paints } from '../art/actors/index.js';
 import { ocean, backdrop, dustCloud, haze, lamp, foam, sparkle } from './sea.js';
 import { RELICS } from '../../shared/design.js';
-import { treasure, guardian, relayGlow, relics } from './encounters.js';
+import { treasure, guardian, relayGlow, relics, threads } from './encounters.js';
 import { paintWakes } from './wake.js';
 import { showWhale } from '../art/whale.js';
 
@@ -354,6 +354,21 @@ function lights(r, s, cam, t) {
       }
     }
     const size = owner ? 39 : rare ? 62 : 51;
+    if (a.woven) {
+      const v = 1.6 * t + a.id;
+      for (const f of [-1, 1])
+        r.draw(
+          'spark',
+          x + f * size * 0.6 * cos(v),
+          y + f * size * 0.52 * sin(v),
+          14,
+          20,
+          -0.13,
+          0.91,
+          cyan,
+          true,
+        );
+    }
     if (a.passed) r.draw('ring', x, y, size * 1.22, size * 1.22, 0, 0.81, cyan, true);
     sparkle(r, x, y, size, t + 1.74 * a.id);
     if (rare) {
@@ -495,6 +510,8 @@ export class Dive {
     const amp = own ? 1 : Math.max(0, 1 - d / 1125) ** 1.55;
     const global =
       type === 'bank' ||
+      type === 'lastLight' ||
+      (type === 'weave' && a === self) ||
       type === 'gate' ||
       type === 'ping' ||
       type === 'down' ||
@@ -556,6 +573,12 @@ export class Dive {
       this.pulse(x, y, 176, col, 1.16);
       this.marks.push({ x, y, id, col, age: 0, help: col === alarm });
     }
+    if (type === 'weave') {
+      this.spray(x, y, 306, cyan, 29);
+      this.pulse(x, y, 224, cyan, 0.8);
+      this.pulse(x, y, 124, amber, 0.56);
+    }
+    if (type === 'lastLight') this.pulse(x, y, 450, amber, 1.34);
     if (type === 'hook') {
       this.spray(x, y, 208, amber);
       this.pulse(x, y, 60, amber, 0.51);
@@ -657,6 +680,7 @@ export class Dive {
     treasure(r, s, t, v);
     relics(r, s, t, v);
     const danger = Math.max(fauna(r, s, v, t), guardian(r, s, t, v));
+    threads(r, s, t, prefs.still);
     paintWakes(r, s, this.wakes, t, prefs.still);
     lights(r, s, v, t);
     for (const p of s.players) if (p.id !== me.id && inView(v, p, 393)) ship(r, p, s, t, false);

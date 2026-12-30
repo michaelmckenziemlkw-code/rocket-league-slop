@@ -4,6 +4,10 @@ import { application } from '../server/application.js';
 import { Rooms, RESERVE_MS } from '../server/rooms.js';
 import { selfTest } from '../server/selftest.js';
 import { WebSocket } from 'ws';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join as pathJoin } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { PROTOCOL } from '../shared/design.js';
 
 const join = (code = '', resume = '') => ({ t: 'join', name: '<Пилот>!', paint: 4, code, resume, v: PROTOCOL });
@@ -148,5 +152,37 @@ test('HTTP backup uses the same room and an ephemeral transport key', async () =
     assert.equal((await call({ id: one.id, q: [] })).status, 410);
   } finally {
     await app.close();
+  }
+});
+test('Static files negotiate gzip, isolate cache variants and never expose sidecars', async () => {
+  const site = await mkdtemp(pathJoin(tmpdir(), 'site-'));
+  const app = application({ site });
+  try {
+    const data = 'Проверка кэша'.repeat(90);
+    const gzip = gzipSync(data);
+    await writeFile(pathJoin(site, 'index.html'), data);
+    await writeFile(pathJoin(site, 'index.html.gz'), gzip);
+    const url = 'http://127.0.0.1:' + (await app.listen()) + '/';
+    const get = (enc, tag = '') => fetch(url, { headers: { 'accept-encoding': enc, 'if-none-match': tag } });
+    const compressed = await get('br, GZIP; q=0.40, zstd');
+    assert.equal(compressed.headers.get('content-encoding'), 'gzip');
+    assert.equal(compressed.headers.get('vary'), 'Accept-Encoding');
+    assert.equal(await compressed.text(), data);
+    const etag = compressed.headers.get('etag');
+    assert.equal((await get('gzip', etag)).status, 304);
+    for (const enc of ['gzip;q=0', 'identity', 'br,gzip; q=0.000', 'x-gzipx']) {
+      const plain = await get(enc, etag);
+      assert.equal(plain.status, 200);
+      assert.equal(plain.headers.get('content-encoding'), null);
+      assert.notEqual(plain.headers.get('etag'), etag);
+      assert.equal(await plain.text(), data);
+    }
+    const head = await fetch(url, { method: 'HEAD', headers: { 'accept-encoding': 'gzip' } });
+    assert.equal(Number(head.headers.get('content-length')), gzip.length);
+    assert.equal(await head.text(), '');
+    assert.equal((await fetch(url + 'index.html.gz')).status, 404);
+  } finally {
+    await app.close();
+    await rm(site, { recursive: true, force: true });
   }
 });

@@ -6,7 +6,9 @@ export function pulse(world, p) {
   const { players, stars, map, time } = world;
   p.pulse = chargeOf(p);
   p.echo = time;
-  const other = players.find((q) => q !== p && q.online && !q.down && q.echo > time - 1.25 && near(q, p, 360));
+  const other = players.find(
+    (q) => q !== p && q.online && !q.down && !q.escaped && q.echo > time - 1.25 && near(q, p, 360),
+  );
   const strength = other ? 1.8 : 1;
   const r = Math.round(rangeOf(p) * strength);
   if (other) {
@@ -94,7 +96,10 @@ export function redeem(world, p, chain = cargo(world, p)) {
   const total = chain.length;
   p.count = 0;
   const pts =
-    (n * (100 + 35 * (total - 1)) + chain.filter((s) => s.passed).length * 65) * (world.map.tide === 4 ? 2 : 1);
+    (n * (100 + 35 * (total - 1)) +
+      chain.filter((s) => s.passed).length * 65 +
+      chain.filter((s) => s.woven).length * 120) *
+    (world.map.tide === 4 ? 2 : 1);
   p.best = Math.max(p.best, total);
   p.saved += total;
   world.score += pts;

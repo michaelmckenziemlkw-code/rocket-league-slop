@@ -3,16 +3,17 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
-import { build } from 'esbuild';
+import { installDriver } from './control.mjs';
 import { chromium, webkit, firefox } from 'playwright-core';
 import { application } from '../server/application.js';
 import { near } from '../shared/math.js';
 
 const flag = (s) => process.argv.includes('--' + s);
-const tour = flag('tour'),
+const duo = flag('duo'),
+  tour = duo || flag('tour'),
   engine = flag('webkit') ? 'webkit' : flag('firefox') ? 'firefox' : 'chromium',
   useGL = flag('gl');
-const dir = 'out/browser/' + engine + (useGL ? '-gl' : '') + (tour ? '-tour' : '');
+const dir = 'out/browser/' + engine + (useGL ? '-gl' : '') + (duo ? '-duo' : tour ? '-tour' : '');
 await mkdir(dir, { recursive: true });
 const options = { headless: true };
 if (engine === 'chromium')
@@ -106,34 +107,6 @@ async function open(i, url) {
   await go(p, url);
   return p;
 }
-async function installDriver(p) {
-  const { outputFiles } = await build({
-    entryPoints: ['scripts/driver.js'],
-    bundle: true,
-    format: 'iife',
-    globalName: 'Autopilot',
-    write: false,
-  });
-  await p.evaluate(outputFiles[0].text + '\nwindow.driver = Autopilot.driver; void 0;');
-  await p.evaluate(() => {
-    const read = game.input.sample.bind(game.input);
-    let last = 0;
-    game.input.sample = (t, ...args) => {
-      const u = read(t, ...args),
-        s = game.lastSample;
-      if (!game.active || !s?.me || s.me.down || s.me.escaped) return u;
-      const cmd = window.driver({ ...s, phase: game.mode, quota: game.meta.quota }, s.me, {
-        greed: 590,
-        slow: false,
-      });
-      if (cmd.a && t - last < 175) cmd.a = 0;
-      if (s.me.pulse > 0.02) cmd.a &= ~1;
-      if (s.me.boost > 0.02) cmd.a &= ~2;
-      if (cmd.a) last = t;
-      return cmd;
-    };
-  });
-}
 async function multiTouch(p, g) {
   const c = await p.context().newCDPSession(p);
   const touch = (type, ...touchPoints) => c.send('Input.dispatchTouchEvent', { type, touchPoints });
@@ -182,14 +155,14 @@ async function play(g) {
     if (!sampled.has(state) && g.time > 2.65) {
       sampled.add(state);
       await snap(pages[0], state);
-      if (g.phase === 'rise' || g.zone === 2) await snap(pages[2], state + '-small');
+      if (g.phase === 'rise' || g.zone === 2) await snap(pages.at(-1), state + '-small');
     }
     if (g.phase === 'camp' && g.rev !== last) {
       last = g.rev;
       await Promise.all(pages.map((p) => p.waitForSelector('.pick')));
       await wait(610);
       await snap(pages[0], 'camp' + g.stage);
-      await snap(pages[2], 'camp' + g.stage + '-small');
+      await snap(pages.at(-1), 'camp' + g.stage + '-small');
       for (const [i, p] of pages.entries()) {
         await p.locator('.pick').nth(i).click();
         await p
@@ -220,7 +193,7 @@ async function play(g) {
   await Promise.all(pages.map((p) => p.waitForSelector('.results')));
   await wait(550);
   await snap(pages[0], 'result');
-  await snap(pages[2], 'result-small');
+  await snap(pages.at(-1), 'result-small');
   console.log('Finished', g.phase, g.score, g.results);
   assert.equal(g.phase, 'win');
   for (const s of await report()) assert.equal(s.score, g.score);
@@ -247,9 +220,24 @@ async function run() {
   await first.keyboard.down('w');
   await until(() => g.lit >= 1, 'first delivery');
   await first.keyboard.up('w');
+  if (duo) {
+    await play(g);
+    return replay(g, first, second);
+  }
   const phone = await open(2, origin);
   await doIt(phone, 'code', true);
   if (engine === 'chromium') {
+    const wrong = r.code === 'AAAAA' ? 'BBBBB' : 'AAAAA';
+    await phone.setViewportSize({ width: 320, height: 280 });
+    await phone.fill('#code', 'R');
+    await phone.keyboard.press('Enter');
+    const note = await phone.locator('#field-error').boundingBox();
+    assert.ok(note.y >= 0 && note.y + note.height <= 280);
+    await phone.setViewportSize({ width: 390, height: 844 });
+    await phone.fill('#code', wrong);
+    await doIt(phone, 'join', true);
+    await doIt(phone, 'retry', true);
+    assert.equal(await phone.inputValue('#code'), wrong);
     for (const text of [' ' + r.code + ' ', url]) {
       const pasted = await phone.evaluate((text) => {
         const clipboardData = new DataTransfer();
@@ -322,17 +310,26 @@ async function run() {
     await snap(phone, 'loss-phone');
     assert.equal(g.phase, 'loss');
   }
+  await replay(g, first, second, phone);
+}
+async function replay(g, first, second, phone) {
+  const id = g.players[1].id;
   await doIt(first, 'start');
   await Promise.all(pages.map((p) => p.waitForSelector('#pulse')));
-  await until(() => g.total === 0 && g.stage === 1 && g.online.length === 3 && g.phase === 'dive', 'rematch');
+  await until(
+    () => g.total === 0 && g.stage === 1 && g.online.length === pages.length && g.phase === 'dive',
+    'rematch',
+  );
   await first.keyboard.press('Escape');
   await doIt(first, 'quit');
   await doIt(first, 'leave');
-  await until(() => g.host === id && g.online.length === 2, 'host transfer');
+  await until(() => g.host === id && g.online.length === pages.length - 1, 'host transfer');
   await first.waitForSelector('.cover');
-  await phone.tap('[data-do="pause"]');
-  await doIt(phone, 'quit', true);
-  await doIt(phone, 'leave', true);
+  if (phone) {
+    await phone.tap('[data-do="pause"]');
+    await doIt(phone, 'quit', true);
+    await doIt(phone, 'leave', true);
+  }
   await until(() => g.players.length === 1, 'last player');
   await second.keyboard.press('Escape');
   await until(() => g.paused, 'solo pause');

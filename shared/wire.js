@@ -39,6 +39,7 @@ export function describe(g, code) {
         best,
         saves,
         passes,
+        weaves,
         blocks,
         relics,
         mods,
@@ -59,6 +60,7 @@ export function describe(g, code) {
         best,
         saves,
         passes,
+        weaves,
         blocks,
         relics,
         mods,
@@ -86,6 +88,10 @@ export function frame(g, now) {
   return {
     ...base,
     used: g.usedRelics,
+    ot: g.overtime ? 1 : undefined,
+    ties: g.threads.length
+      ? g.threads.map(({ a, b, until, blocked }) => [a.id, b.id, q((until - g.time) * 100), Number(blocked)])
+      : undefined,
     a: g.shell ? [g.shell.open ? 1 : 0, q(Math.max(0, g.shell.until - g.time) * 100)] : null,
     w: g.warden?.mode
       ? [g.warden.mode, q(g.warden.x), q(g.warden.y), g.warden.dir, q(g.warden.timer * 100), g.warden.pace]
@@ -116,7 +122,7 @@ export function frame(g, now) {
     ]),
     s: g.stars
       .filter((b) => b.owner >= 0)
-      .map((b) => [b.id, q(b.x), q(b.y), b.owner, b.order, b.passed ? 1 : 0]),
+      .map((b) => [b.id, q(b.x), q(b.y), b.owner, b.order, (b.passed ? 1 : 0) | (b.woven ? 2 : 0)]),
     f: g.foes.map((b) => [
       b.id,
       q(b.x),
@@ -146,6 +152,13 @@ export function unpack(msg, meta, map) {
     wall: msg.wall,
   };
   if (!msg.p) return data;
+  data.overtime = !!msg.ot;
+  data.threads = (msg.ties || []).map(([a, b, time, blocked]) => ({
+    a,
+    b,
+    time: time / 100,
+    blocked: !!blocked,
+  }));
   data.usedRelics = msg.used || 0;
   data.shell = msg.a
     ? { ...map.gifts.find((s) => s.kind === 1), open: !!msg.a[0], left: msg.a[1] / 100 }
@@ -185,7 +198,8 @@ export function unpack(msg, meta, map) {
     y: b[2],
     owner: b[3],
     order: b[4],
-    passed: !!b[5],
+    passed: !!(b[5] & 1),
+    woven: !!(b[5] & 2),
     rare: map.stars[b[0] - 1].rare,
   }));
   data.foes = msg.f.map((b) => ({

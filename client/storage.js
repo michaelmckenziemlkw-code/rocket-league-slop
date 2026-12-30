@@ -81,6 +81,7 @@ export const medals = [
   ['compass', 'Картограф', 'Исследуйте все пять глубин.', (b) => b.zones === 31],
   ['fin', 'Выше волн', 'Дойдите до конца экспедиции.', (b) => b.wins > 0],
   ['boost', 'Сквозь шторм', 'Завершите экспедицию в шторм.', (b) => b.storm > 0],
+  ['wakes', 'Сеть света', 'Поймайте звезду общей нитью.', (b) => b.weaves > 0],
   ['arrow', 'Эстафета', 'Передайте звезду другому пилоту.', (b) => b.passes > 0],
   ['pulse', 'Хранитель', 'Остановите стража волной.', (b) => b.blocks > 0],
   ['compass', 'Дальнее плавание', 'Завершите второй круг.', (b) => b.laps > 1],
@@ -103,6 +104,7 @@ export function journal() {
     'saved',
     'relics',
     'passes',
+    'weaves',
     'blocks',
     'laps',
     'series',
@@ -139,6 +141,7 @@ export function register(meta, id) {
   b.saves += p.saves;
   b.relics |= p.relics || 0;
   b.passes += p.passes;
+  b.weaves += p.weaves || 0;
   b.blocks += p.blocks;
   b.series = Math.max(b.series, meta.score + meta.series);
   b.duets += p.duets;

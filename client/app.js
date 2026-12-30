@@ -289,6 +289,7 @@ class App {
       if (!valid(code)) return;
       e.preventDefault();
       e.target.value = code;
+      e.target.dispatchEvent(new Event('input', { bubbles: true }));
     });
     document.addEventListener('input', (e) => {
       const el = e.target;
@@ -317,7 +318,7 @@ class App {
       veil.style.top = Math.round(vv?.offsetTop || 0) + 'px';
       veil.style.height = height + 'px';
       veil.style.bottom = 'auto';
-      veil.classList.toggle('writing', height < 274);
+      veil.classList.toggle('writing', height < 320);
     };
     vv?.addEventListener('resize', this.fitForm);
     vv?.addEventListener('scroll', this.fitForm);
@@ -473,6 +474,7 @@ class App {
     this.lastCode = lastCode;
     this.failure = failureText[why] || failureText.offline;
     this.stale = why === 'version';
+    this.correctCode = (why === 'missing' || why === 'idle') && !!lastCode;
     this.show('error');
   }
   state(m, old, reset) {
@@ -648,7 +650,11 @@ class App {
         break;
       case 'retry':
         if (this.stale) location.reload();
-        else this.connect(this.lastCode);
+        else if (this.correctCode) {
+          this.show('code', true);
+          $('code').value = this.lastCode;
+          $('code').select();
+        } else this.connect(this.lastCode);
         break;
       case 'join': {
         const code = codeOf($('code').value);

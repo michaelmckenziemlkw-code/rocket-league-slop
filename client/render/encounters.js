@@ -169,3 +169,51 @@ export function relics(r, s, t, cam) {
     if (awake && zone === 2) r.draw('light', x, y + bob, 135, 135, 0, 0.34 + 0.21 * cos(t * 3), 0x6ab7fa, true);
   }
 }
+
+// A pair of fibres wind around the straight path used in the simulation.
+// When stone cuts the line, only loose ends remain at the two pilots.
+export function threads(r, s, t, reduced) {
+  for (const link of s.threads || []) {
+    const a = s.players.find((p) => p.id === link.a),
+      b = s.players.find((p) => p.id === link.b);
+    if (!a || !b || !a.online || !b.online) continue;
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      d = Math.hypot(dx, dy);
+    if (d < 30) continue;
+    const nx = -dy / d,
+      ny = dx / d;
+    const fade = Math.min(1, link.time * 2.7, (5.25 - link.time) * 5);
+    const hot = d > 630 || link.time < 1,
+      col = hot ? 0xff9a62 : 0x7dfff8;
+    const phase = reduced ? 0 : t * 4;
+    const n = Math.max(9, Math.ceil(d / 17));
+    let up = a,
+      down = a;
+    for (let i = 1; i <= n; i++) {
+      const u = i / n,
+        x = a.x + dx * u,
+        y = a.y + dy * u;
+      const wobble = Math.sin(u * Math.PI) * Math.sin(u * 19 - phase) * (hot ? 3 : 7);
+      const h = { x: x + nx * wobble, y: y + ny * wobble },
+        k = { x: x - nx * wobble, y: y - ny * wobble };
+      const clipped = link.blocked && (Math.min(i - 1, n - i) * d) / n > 52;
+      if (!clipped) {
+        const strength = fade * (link.blocked ? 0.31 : 1);
+        r.line(up, h, 2.4, col, 0.87 * strength, true);
+        r.line(down, k, 1.9, gold, 0.81 * strength, true);
+        r.draw('light', x, y, 58, 51, 0, 0.52 * strength, col, true);
+        if (i % 3 === 0) r.draw('spark', h.x, h.y, 10, 14, -0.2, 0.91 * strength, 0xfffdce, true);
+      }
+      up = h;
+      down = k;
+    }
+    if (!link.blocked) {
+      for (let j = 0; j < 2; j++) {
+        const u = (1 + (j ? -1 : 1) * cos(phase * 0.68)) * 0.5;
+        r.draw('light', a.x + dx * u, a.y + dy * u, 84, 78, 0, fade * 0.88, col, true);
+        r.draw('spark', a.x + dx * u, a.y + dy * u, 19, 24, 0, fade * 0.97, 0xffffff, true);
+      }
+    }
+  }
+}

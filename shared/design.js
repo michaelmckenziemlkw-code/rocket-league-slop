@@ -58,11 +58,12 @@ export const needed = (stage, count, skill) => {
   ][skill];
   return base[stage] + (count - 1) * extra[stage];
 };
-export const allowedTime = (stage, skill) =>
+// Storm rewards collection in groups. Set the time once when entering a zone.
+export const allowedTime = (stage, skill, players = 1) =>
   [
     [0, 129, 160, 192],
     [0, 89, 106, 124],
-    [0, 46, 61, 72],
+    players === 1 ? [0, 46, 69, 85] : players === 2 ? [0, 46, 65, 79] : [0, 46, 61, 72],
   ][skill][stage];
 export const TIDES = [
   ['', ''],

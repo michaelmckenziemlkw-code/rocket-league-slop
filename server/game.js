@@ -2,6 +2,7 @@ import { allowedTime, isLive, isEnd, MAX_PLAYERS, needed, SKILLS } from '../shar
 import { random, near, clamp, unit, dist2 } from '../shared/math.js';
 import { STEP, steer, slide, createBody, lifeOf, SONAR, CALL, DOCK_RADIUS } from '../shared/motion.js';
 import { makeMap, offers, deployLocation } from '../shared/world.js';
+import { spin, stepThreads } from './threads.js';
 import { strike } from './relics.js';
 import { pulse, unlink, follow, redeem } from '../shared/links.js';
 import { moveFoes } from './foes.js';
@@ -17,6 +18,7 @@ const resetStats = () => ({
   finds: 0,
   hits: 0,
   passes: 0,
+  weaves: 0,
   blocks: 0,
   relics: 0,
   mods: 0,
@@ -37,6 +39,7 @@ function initStage(p, map, index) {
     heal: 0,
     call: 0,
     releaseAt: 0,
+    recountAt: 0,
     warpUntil: 0,
     pinAt: -2,
     escaped: false,
@@ -48,6 +51,8 @@ function initStage(p, map, index) {
 }
 export class Game {
   players = [];
+  threads = [];
+  overtime = false;
   next = 0;
   host = 0;
   phase = 'lobby';
@@ -115,6 +120,8 @@ export class Game {
   }
   disconnect(p, transient = false) {
     p.online = false;
+    this.threads = this.threads.filter(({ a, b }) => a !== p && b !== p);
+    p.recountAt = this.time + 16;
     p.u = idle();
     if (p.count && transient) p.releaseAt = this.time + 10;
     else if (p.count) unlink(this, p, true);
@@ -122,7 +129,7 @@ export class Game {
     this.dirty = true;
   }
   returnPlayer(p) {
-    p.releaseAt = 0;
+    p.releaseAt = p.recountAt = 0;
     p.online = true;
     if (!this.host) this.host = p.id;
     if (this.online.length > 1) this.paused = false;
@@ -145,6 +152,8 @@ export class Game {
   }
   change(phase) {
     this.phase = phase;
+    this.overtime = false;
+    this.threads = [];
     this.rev++;
     this.dirty = true;
     this.time = 0;
@@ -202,7 +211,9 @@ export class Game {
     this.zone = zone;
     this.crewSize = Math.max(1, this.online.length);
     const pressure = Math.max(0.56, 1 - (this.lap - 1) * 0.075);
-    this.remaining = rise ? [51, 35, 29][this.skill] : Math.ceil(allowedTime(stage, this.skill) * pressure);
+    this.remaining = rise
+      ? [51, 35, 29][this.skill]
+      : Math.ceil(allowedTime(stage, this.skill, this.crewSize) * pressure);
     this.lit = 0;
 
     this.chain = 0;
@@ -300,7 +311,7 @@ export class Game {
       if (g.taken || g.kind === 1 || !near(p, g, 67)) continue;
       g.taken = true;
       if (g.kind === 0) {
-        if (!this.finish) this.remaining += 8;
+        if (!this.finish && !this.overtime) this.remaining += 8;
         this.score += 40;
       }
       if (g.kind === 2) {
@@ -308,7 +319,7 @@ export class Game {
         p.safe = 2.2;
         this.score += 75;
       }
-      this.emit('pickup', p, g.kind);
+      this.emit('pickup', p, !g.kind && (this.finish || this.overtime) ? 3 : g.kind);
     }
     if (near(p, this.map.dock, DOCK_RADIUS)) {
       if (this.phase === 'rise') {
@@ -368,6 +379,7 @@ export class Game {
       if (u.a & SONAR) {
         const hit = pulse(this, p);
         if (hit) {
+          spin(this, p, hit.other);
           resonate(this, p, hit);
           counter(this, p, hit);
         }
@@ -385,7 +397,7 @@ export class Game {
     u.aim = u.tap = null;
   }
   complete() {
-    const b = Math.max(0, Math.ceil(this.remaining) * 3);
+    const b = this.overtime ? 0 : Math.max(0, Math.ceil(this.remaining) * 3);
     this.score += b;
     this.results.push({
       zone: this.zone,
@@ -451,8 +463,19 @@ export class Game {
       if (p.online) this.pilot(p);
       else if (p.count && this.time >= p.releaseAt) unlink(this, p, true);
     }
+    if (this.threads.length) stepThreads(this);
     moveFoes(this);
     stepWarden(this);
+    if (!rise && !this.finish && this.crewSize > 1 && this.k % 30 === 0) {
+      // Keep the seat and the score intact during a brief outage. After
+      // 16 seconds the remaining crew no longer has to carry the full quota.
+      const helping = this.players.reduce((n, p) => n + Number(p.online || p.recountAt > this.time), 0);
+      if (helping < this.crewSize) {
+        this.crewSize = Math.max(1, helping);
+        this.quota = this.target();
+        this.dirty = true;
+      }
+    }
     if (this.finish > 0) this.finish = Math.max(0, this.finish - STEP);
     if (rise) {
       if (
@@ -463,11 +486,19 @@ export class Game {
       else if (!this.lit && this.remaining <= 0) this.end(false);
     } else if (this.lit >= this.quota) {
       if (!this.finish && !this.secured) {
-        this.finish = 10;
+        this.finish = this.overtime ? 1.65 : 10;
         this.secured = true;
         this.emit('gate', this.map.dock);
       }
       if (this.finish <= 0 || this.remaining <= 0 || this.lit === this.stars.length) this.complete();
-    } else if (this.remaining <= 0) this.end(false);
+    } else if (this.remaining <= 0) {
+      const carrying = this.players.reduce((sum, p) => sum + (p.online && !p.down ? p.count : 0), 0);
+      // One last trip only when the entire missing quota is already in tow.
+      if (!this.overtime && this.lit + carrying >= this.quota) {
+        this.overtime = true;
+        this.remaining = 8;
+        this.emit('lastLight', this.map.dock);
+      } else this.end(false);
+    }
   }
 }

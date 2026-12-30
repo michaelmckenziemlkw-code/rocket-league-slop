@@ -48,10 +48,15 @@ function serveFile(req, res, site, path, stamp) {
   const file = site + path;
   const info = statSync(file, { throwIfNoEntry: false });
   if (!info?.isFile()) return false;
-  const compressed = /\bgzip\b/.test(req.headers['accept-encoding'] || '') && existsSync(file + '.gz');
+  // Only serve a precompressed variant when the client explicitly accepts it.
+  const compressed =
+    (req.headers['accept-encoding'] || '').split(',').some((item) => {
+      const m = /^\s*gzip\s*(?:;\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)\s*)?$/i.exec(item);
+      return m && (m[1] === undefined || Number(m[1]) > 0);
+    }) && existsSync(file + '.gz');
   const actual = compressed ? file + '.gz' : file;
   const size = compressed ? statSync(actual).size : info.size;
-  const tag = '"' + stamp + '-' + size + '-' + Math.round(info.mtimeMs) + '"';
+  const tag = '"' + stamp + (compressed ? '-gz-' : '-') + size + '-' + Math.round(info.mtimeMs) + '"';
   res.setHeader('content-type', type);
   res.setHeader('etag', tag);
   res.setHeader('vary', 'Accept-Encoding');

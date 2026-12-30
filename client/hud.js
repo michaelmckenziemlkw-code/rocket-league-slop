@@ -13,12 +13,31 @@ function text(el, value) {
 }
 const action = (id, key, name, ico, num) =>
   `<button id="${id}" data-press="${num}" class="ability" aria-label="${name}"><i></i><b>${icon(ico, 31)}</b><strong></strong><span>${name}</span><kbd>${key}</kbd></button>`;
-function pill(ctx, value, x, y, ink = '#fff1bf', size = 13) {
+function pill(ctx, value, x, y, ink = '#fff1bf', size = 13, avoid) {
   ctx.font = '800 ' + size + 'px Manrope,sans-serif';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   const w = ctx.measureText(value).width + 18;
   if (ctx.canvas.id === 'marks') x = clamp(x, w / 2 + 6, innerWidth - w / 2 - 6);
+  if (avoid) {
+    // At spawn, names, wayfinding and the arrival banner compete for the same
+    // few pixels. Stack short labels vertically, keeping them near the pilot.
+    const left = x - w / 2,
+      right = x + w / 2,
+      h = size / 2 + 6;
+    const free = (cy) =>
+      cy >= h &&
+      cy + h <= innerHeight &&
+      !avoid.some((r) => left < r.right + 3 && right > r.left - 3 && cy - h < r.bottom && cy + h > r.top);
+    const step = h * 2 + 2;
+    if (!free(y)) {
+      if (free(y - step)) y -= step;
+      else if (free(y + step)) y += step;
+      else if (free(y - 2 * step)) y -= 2 * step;
+      else if (!value.startsWith('SOS') && value !== 'Вы') return;
+    }
+    avoid.push({ left, right, top: y - h, bottom: y + h });
+  }
   ctx.fillStyle = '#061629da';
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(x - w * 0.5, y - size * 0.5 - 5, w, size + 10, 9);
@@ -132,6 +151,7 @@ export class Hud {
     this.root.classList.toggle('reverse', this.app.prefs.leftHand);
     this.announce(ascent ? 'Вверх, к свету!' : ZONES[meta.zone].title, ascent ? 2.35 : 2.06, true);
     this.ruleShown = false;
+    this.duetHintAt = -Infinity;
     this.signal = '';
     this.mapUntil = 0;
   }
@@ -170,6 +190,7 @@ export class Hud {
     this.nodes.event.hidden = false;
     this.nodes.event.classList.toggle('headline', main);
     this.flashUntil = performance.now() + duration * 1000;
+    this.bannerBounds = null;
   }
   note(e, self) {
     if (!this.nodes) return;
@@ -190,7 +211,7 @@ export class Hud {
       return;
     }
     if (type === 'bank') label = '+' + b;
-    if (type === 'pickup') label = ['+8 с', 'Раковина · +350', 'Щит · +75'][a];
+    if (type === 'pickup') label = ['+8 с', 'Раковина · +350', 'Щит · +75', '+40'][a];
     if (type === 'heal') label = '+1';
     if (type === 'pass') {
       const to = this.app.meta.roster.find((p) => p.id === a);
@@ -206,7 +227,20 @@ export class Hud {
     if (type === 'combo') label = 'Серия ×' + a + '  +' + b;
     if (type === 'hit') label = '−1';
     if (type === 'stun') label = 'Оглушение';
-    if (type === 'duet') this.announce('Созвучие! Двойная волна', 2.2);
+    if (type === 'duet' && (id === self || a === self) && performance.now() - this.duetHintAt > 13400) {
+      this.announce(
+        this.app.mode === 'rise' || !this.app.prefs.hints
+          ? 'Дуэт! Усиленная волна'
+          : 'Дуэт · Поймайте звезду нитью!',
+        2.4,
+      );
+      this.duetHintAt = performance.now();
+    }
+    if (type === 'weave' && (id === self || a === self)) {
+      label = 'Поймали вместе!';
+      this.announce('Нить · +120 за доставку', 1.93);
+    }
+    if (type === 'lastLight') this.announce('Последний шанс!', 1.88, true);
     if (type === 'down' && id !== self) this.announce('Пилот в беде! Помоги волной', 2);
     if (type === 'gate' && !id) this.announce('Маяк зажёгся!', 2.5, true);
     if (label) {
@@ -248,6 +282,21 @@ export class Hud {
       this.announce(TIDES[meta.tide][0] + ' · ' + TIDES[meta.tide][1], 3.7);
       this.ruleShown = true;
     }
+    const labels = [];
+    if (!n.event.hidden) {
+      if (!this.bannerBounds || this.bannerW !== W || this.bannerH !== H) {
+        this.bannerBounds = n.event.getBoundingClientRect();
+        this.bannerW = W;
+        this.bannerH = H;
+      }
+      labels.push(this.bannerBounds);
+    }
+    labels.push({
+      left: W / 2 - Math.min(115, W * 0.225),
+      right: W / 2 + Math.min(115, W * 0.225),
+      top: 0,
+      bottom: H < 500 ? 71 : 86,
+    });
     const rise = meta.phase === 'rise';
     const inRange = s.stars.some((a) => a.owner === 0 && inReach(a, me, s.map.rocks, rangeOf(me)));
     let closest;
@@ -313,7 +362,8 @@ export class Hud {
         const label = target === fallen ? 'SOS' : home ? 'Маяк' : 'Звезда';
         const labelY = dy > 0 ? y + 22 : y - 22;
         const margin = prefs.stats ? 98 : 78;
-        if (!mobile || H >= 500 || labelY < H - margin || target === fallen) pill(c, label, x, labelY, col, 11);
+        if (!mobile || H >= 500 || labelY < H - margin || target === fallen)
+          pill(c, label, x, labelY, col, 11, labels);
       }
     }
     for (const q of s.players) {
@@ -331,7 +381,7 @@ export class Hud {
         const ox = W * 0.5 + dx * u,
           oy = H * 0.5 + dy * u;
         arrow(c, dx, dy, ox, oy, color, 0.71);
-        if (q.down) pill(c, 'SOS', ox, oy + 17, color, 10);
+        if (q.down) pill(c, 'SOS', ox, oy + 17, color, 10, labels);
       } else
         pill(
           c,
@@ -340,6 +390,7 @@ export class Hud {
           y - Math.max(34, cam.z * 49),
           color,
           W > 800 ? 12 : 10,
+          labels,
         );
     }
     if (partner && !me.call) {
@@ -367,7 +418,7 @@ export class Hud {
         12,
       );
     if (me.online && (s.time < 4.25 || t - this.arrived < 3800) && s.players.length > 1)
-      pill(c, 'Вы', cam.left(me), cam.top(me) - Math.max(38, cam.z * 54), '#fff9ce', 12);
+      pill(c, 'Вы', cam.left(me), cam.top(me) - Math.max(38, cam.z * 54), '#fff9ce', 12, labels);
     for (const f of s.foes) {
       if (!f.kind || f.stun || f.mode !== 1) continue;
       const x = clamp(cam.left(f), 25, W - 25),
@@ -403,13 +454,17 @@ export class Hud {
     n.clock.classList.toggle('urgent', (s.finish || s.remaining) <= 15);
     text(
       n.above,
-      s.finish
-        ? rise
-          ? 'К выходу'
-          : 'Бонусное время'
-        : rise
-          ? 'Финал'
-          : (meta.lap > 1 ? 'Круг ' + meta.lap + ' · ' : '') + 'Глубина ' + meta.stage + ' из 3',
+      s.overtime
+        ? s.finish
+          ? 'Успели!'
+          : 'Последний свет'
+        : s.finish
+          ? rise
+            ? 'К выходу'
+            : 'Бонусное время'
+          : rise
+            ? 'Финал'
+            : (meta.lap > 1 ? 'Круг ' + meta.lap + ' · ' : '') + 'Глубина ' + meta.stage + ' из 3',
     );
     text(n.reward, s.score.toLocaleString('ru-RU') + ' очк.');
     if (n.hp.dataset.value !== me.hull + ':' + me.mods) {
@@ -423,7 +478,8 @@ export class Hud {
     this.ability(n.pulse, me.pulse, chargeOf(me), pad ? 'A' : 'Пробел');
     this.ability(n.boost, me.boost, boostOf(me), pad ? 'B' : 'Shift');
     text(n.call.querySelector('kbd'), pad ? 'X' : 'Q');
-    const signal = partner ? 'Пас' : s.players.length > 1 ? 'Позвать' : 'Поиск';
+    const allies = s.players.some((p) => p.id !== me.id && p.online && !p.escaped);
+    const signal = partner ? 'Пас' : allies ? 'Позвать' : 'Поиск';
     if (this.signal !== signal) {
       this.signal = signal;
       n.call.setAttribute('aria-label', signal);
@@ -437,8 +493,7 @@ export class Hud {
     }
     n.call.classList.toggle('cooling', me.call > 0.03);
     let hint = '';
-    if (me.down)
-      hint = 'Спасение через ' + Math.ceil(me.down) + ' с' + (s.players.length > 1 ? ' · Позови друга' : '');
+    if (me.down) hint = 'Спасение через ' + Math.ceil(me.down) + ' с' + (allies ? ' · Позови друга' : '');
     else if (me.escaped) hint = 'Вы на месте! Ждём остальных';
     else if (fallen && near(me, fallen, rangeOf(me) + 60)) hint = pulse + ' · Спаси друга';
     else if (run) hint = (mobile ? 'Рывок' : pad ? 'B' : 'Shift') + ' · Уйди с пути стража!';
@@ -449,6 +504,14 @@ export class Hud {
     else if (me.ember > 0.1) hint = 'Сила огня · Рывок каждые 0,5 с · ' + Math.ceil(me.ember);
     else if (chest) hint = pulse + (s.shell.left ? ' · Повтори до конца отсчёта' : ' · Разбуди раковину');
     else if (rise) hint = 'Плыви вверх к сияющей арке';
+    else if (s.overtime)
+      hint = s.finish
+        ? 'Звёзды спасены!'
+        : me.count
+          ? 'Скорее к маяку!'
+          : s.players.some((p) => p.online && p.count)
+            ? 'Помоги друзьям вернуться'
+            : pulse + ' · Верни звезду';
     else if (s.finish) hint = 'Лови ещё звёзды ради очков';
     else if (prefs.hints) {
       if (partner && !me.call)
@@ -463,8 +526,7 @@ export class Hud {
       else if ((s.time < 11 || t - this.arrived < 12500) && !me.saved)
         hint = (mobile || pad ? 'Левый стик' : 'WASD или стрелки') + ' · Подплыви к звезде';
       else if (s.time < 21 && meta.stage === 1) hint = pulse + ' · Оглуши врага рядом';
-      else if (s.time > 24 && s.time < 31 && s.players.length > 1)
-        hint = 'Выпустите волны рядом, чтобы усилить их';
+      else if (s.time > 24 && s.time < 31 && allies) hint = 'Выпустите волны рядом, чтобы усилить их';
       else if (me.hull < 2) hint = 'Маяк чинит корпус';
       else if (!inRange && meta.stage > 1 && s.time < 8 && s.shell && !s.shell.open)
         hint = 'Раковина на карте · открой двумя волнами';
@@ -601,6 +663,17 @@ export class Hud {
       c.fillRect(0, s.wall * ky + 12, w, h);
     }
     const dots = s.players.filter((p) => p.online);
+    for (const thread of s.threads || []) {
+      const a = dots.find((p) => p.id === thread.a),
+        b = dots.find((p) => p.id === thread.b);
+      if (!a || !b || thread.blocked) continue;
+      c.beginPath();
+      c.moveTo(x(a), y(a));
+      c.lineTo(x(b), y(b));
+      c.strokeStyle = '#c2ffff';
+      c.lineWidth = 2.2;
+      c.stroke();
+    }
     const occupied = this.big
       ? [...dots, m.dock, ...this.pins].map((a) => ({ x: x(a), y: y(a), rx: 10, ry: 10 }))
       : [];
