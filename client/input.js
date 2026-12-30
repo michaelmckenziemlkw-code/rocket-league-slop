@@ -68,6 +68,10 @@ export class Input {
       return;
     }
     this.padActive = false;
+    if (/^(Digit|Numpad)[1-4]$/.test(e.code)) {
+      this.app.hud.signs?.send(Number(e.code.at(-1)) - 1);
+      return;
+    }
     if (action[e.code] || e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
     this.keys.add(e.code);
     this.presses |= action[e.code] || 0;
@@ -194,6 +198,13 @@ export class Input {
     if (edge(9) || (edge(1) && !this.app.active)) this.app.back();
     else if (this.app.active) {
       if (edge(3) || edge(8)) this.app.hud.map();
+      if (this.app.hud.big && this.app.hud.signs?.available) {
+        const n = [14, 12, 13, 15].findIndex(edge);
+        if (n >= 0) {
+          this.app.hud.signs.send(n);
+          this.awaitDpad = true;
+        }
+      }
       if (edge(0) || edge(7)) this.presses |= SONAR;
       if (edge(1) || edge(5)) this.presses |= DASH;
       if (edge(2) || edge(4)) this.presses |= CALL;
@@ -211,6 +222,10 @@ export class Input {
       this.padTime = t;
     }
     this.padKeys = pressed;
+    if (this.awaitDpad) {
+      if (!pressed.slice(12, 16).some(Boolean)) this.awaitDpad = false;
+      else if (l <= 0.16) return { x: 0, y: 0 };
+    }
     const amp = clamp((l - 0.16) / 0.84, 0, 1);
     return l > 0.16
       ? { x: (x / l) * amp, y: (y / l) * amp }

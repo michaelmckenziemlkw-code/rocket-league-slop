@@ -155,12 +155,18 @@ export function result(m, self, record) {
  </div></div>`
   );
 }
-const toggle = (prefs, k) =>
-  '<button class="toggle" role="switch" aria-checked="' +
-  prefs[k] +
-  '" aria-label="Переключить" data-do="toggle" data-id="' +
-  k +
-  '"><i></i></button>';
+const toggle = (prefs, k, label, note = '') =>
+  row(
+    label,
+    note,
+    '<button class="toggle" role="switch" aria-checked="' +
+      prefs[k] +
+      '" aria-label="' +
+      safe(label) +
+      '" data-do="toggle" data-id="' +
+      k +
+      '"><i></i></button>',
+  );
 function prefsPane(p) {
   const sliders = [
     ['master', 'Общая громкость'],
@@ -172,16 +178,17 @@ function prefsPane(p) {
     `
  <div class="scroll options">
  <div class="choice-label">Звук</div>
- ${row('Без звука', 'Клавиша M', toggle(p, 'muted'))}
+ ${toggle(p, 'muted', 'Без звука', 'Клавиша M')}
  ${sliders.map(([k, name]) => '<label class="volume"><span>' + name + '</span><input aria-label="' + name + '" type="range" min="0" max="100" step="1" value="' + Math.round(p[k] * 100) + '" data-slider="' + k + '"><output>' + Math.round(p[k] * 100) + '</output></label>').join('')}
  <div class="choice-label">Изображение и управление</div>
  <div class="quality">${['Авто', 'Легко', 'Баланс', 'Ультра'].map((v, i) => '<button data-do="quality" data-n="' + (i - 1) + '" aria-pressed="' + (p.quality === i - 1) + '">' + v + '</button>').join('')}</div>
  <label class="volume"><span>Масштаб</span><input aria-label="Масштаб камеры" type="range" min="82" max="122" step="2" value="${Math.round(p.zoom * 100)}" data-slider="zoom"><output>${Math.round(p.zoom * 100)}</output></label>
- ${row('Меньше движения', 'Мягкая камера без тряски', toggle(p, 'still'))}
- ${row('Для левшей', 'Джойстик справа, кнопки слева', toggle(p, 'leftHand'))}
- ${row('Подсказки', '', toggle(p, 'hints'))}
- ${row('Показывать радиус волны', '', toggle(p, 'range'))}
- ${row('FPS и задержка', '', toggle(p, 'stats'))}
+ ${toggle(p, 'still', 'Меньше движения', 'Мягкая камера без тряски')}
+ ${toggle(p, 'leftHand', 'Для левшей', 'Джойстик справа, кнопки слева')}
+ ${toggle(p, 'hints', 'Подсказки', '')}
+ ${toggle(p, 'signs', 'Сигналы друзей', 'Быстрые реплики на карте')}
+ ${toggle(p, 'range', 'Показывать радиус волны', '')}
+ ${toggle(p, 'stats', 'FPS и задержка', '')}
  <div class="between"><small class="mini">Светоловы · v${VERSION}</small>${textBtn('credits', 'book', 'Создание игры')}</div></div>
  <div class="modal-foot">${cta('dismiss', 'Готово')}</div>`
   );
@@ -223,7 +230,7 @@ function help(touch, leftHand) {
     [
       'compass',
       'Собраться в одной точке',
-      'Разверни карту и коснись нужного места. Цветную метку увидит вся команда. Тёмные овалы обозначают скалы, красные точки — врагов, бирюзовый круг — маяк.',
+      'Разверни карту и коснись нужного места. Цветную метку увидит вся команда. Тёмные овалы обозначают скалы, красные точки — врагов, бирюзовый круг — маяк. Под картой можно выбрать короткую реплику для друзей. На клавиатуре работают клавиши 1–4, на геймпаде — крестовина при открытой карте.',
     ],
     [
       'fin',

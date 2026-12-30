@@ -5,6 +5,7 @@ import './small.css';
 import './hud.css';
 import './detail.css';
 import './collection.css';
+import './signs.css';
 import { Renderer } from './render/draw.js';
 import { uploadSheets } from './render/load.js';
 import { paintFinale } from './render/finale.js';
@@ -721,6 +722,9 @@ class App {
         for (const b of panel.querySelectorAll('.wake-list button'))
           b.setAttribute('aria-pressed', String(Number(b.dataset.n) === n));
         this.sound.play('hook', 0, 0.5);
+        break;
+      case 'sign':
+        this.hud.signs?.send(n);
         break;
       case 'map':
         this.hud.map();

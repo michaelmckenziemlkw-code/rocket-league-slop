@@ -156,6 +156,11 @@ try {
   await pc.evaluate(() => (window.pad.axes = [0, 0]));
   await gamepad(pc, 3);
   await ready(pc, () => game.hud.big);
+  await gamepad(pc, 15);
+  await ready(pc, () => !game.hud.big);
+  await phone.locator('.reaction b').filter({ hasText: 'Ура!' }).first().waitFor();
+  await gamepad(pc, 3);
+  await ready(pc, () => game.hud.big);
   await gamepad(pc, 9);
   await ready(pc, () => !game.hud.big);
   await gamepad(pc, 9);

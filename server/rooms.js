@@ -4,6 +4,7 @@ import {
   PROTOCOL,
   CODELETTERS,
   MAX_PLAYERS,
+  SIGNS,
   isLive,
   isEnd,
   dailySeed,
@@ -204,7 +205,12 @@ export class Rooms {
     if (msg.r !== g.rev) return;
     room.activity = now;
     const setup = g.phase === 'lobby' || isEnd(g.phase);
-    if (msg.t === 'pin' && isLive(g.phase) && !g.paused) {
+    if (msg.t === 'sign' && isLive(g.phase) && !g.paused) {
+      if (!Number.isInteger(msg.n) || msg.n < 0 || msg.n >= SIGNS.length) return this.invalid(c);
+      if (g.time - p.signAt < 2.2 || g.online.length < 2) return;
+      p.signAt = g.time;
+      g.emit('sign', p, msg.n, p.paint);
+    } else if (msg.t === 'pin' && isLive(g.phase) && !g.paused) {
       if (
         !Number.isInteger(msg.x) ||
         !Number.isInteger(msg.y) ||

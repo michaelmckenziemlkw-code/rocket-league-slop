@@ -1,6 +1,7 @@
 export const VERSION = '1.0.0';
 export const PROTOCOL = 1;
 export const MAX_PLAYERS = 4;
+export const SIGNS = ['Спасибо!', 'Дай пас!', 'Дуэт?', 'Ура!'];
 export const WAKE_COUNT = 6;
 export const validWake = (n) => Number.isInteger(n) && n >= 0 && n < WAKE_COUNT;
 export const CODELETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

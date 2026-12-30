@@ -1,0 +1,193 @@
+#signals {
+  display: none;
+}
+#game.enlarged #signals {
+  display: grid;
+  z-index: 3;
+  width: min(100%, 496px);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-self: center;
+  gap: 5px;
+  padding: 3px 0;
+}
+#signals button {
+  display: flex;
+  border-radius: 17px;
+  padding: 6px 5px;
+  border: 1px solid #8ccfdb75;
+  box-shadow:
+    inset 0 1px 5px #edfaff19,
+    0 5px 16px #0113217d;
+  background: linear-gradient(155deg, #133f5a, #071a33);
+  color: var(--pear);
+  font-size: clamp(11px, 1vw, 14px);
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.2;
+}
+#signals button:focus-visible,
+#signals button:active {
+  border-color: #ffdc81;
+  background: linear-gradient(155deg, #195065, #0d3148);
+}
+#signals.cooling button {
+  color: var(--muted);
+  background: #051729e8;
+}
+#signals.cooling .sticker {
+  opacity: 0.68;
+}
+#signals button kbd {
+  position: absolute;
+  right: 5px;
+  top: 4px;
+  background: #00122473;
+  border: 1px solid var(--stroke);
+  border-radius: 4px;
+  width: 18px;
+  height: 19px;
+  line-height: 17px;
+  font-size: 12px;
+  pointer-events: none;
+}
+#signals:not(.pad) kbd:last-child,
+#signals.pad kbd:first-of-type,
+.touch #signals:not(.pad) kbd {
+  display: none;
+}
+#signals .sticker {
+  width: 42px;
+  height: 40px;
+  transition: transform 0.19s;
+}
+.sticker {
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 3px #010f24aa);
+}
+@media (hover: hover) {
+  #signals button:hover {
+    border-color: #ffde9a;
+    color: var(--gold);
+  }
+  #signals button:hover .sticker {
+    transform: translateY(-2px) scale(1.13) rotate(-5deg);
+  }
+}
+.reaction {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 143px;
+  height: 51px;
+  pointer-events: none;
+}
+.reaction > div {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 100%;
+  padding: 2px 8px 2px 0;
+  border: 1px solid var(--color);
+  border-radius: 25px 19px 19px 18px;
+  background: linear-gradient(140deg, #104364e8, #041a32fb 80%);
+  box-shadow: 0 6px 15px #03142f77;
+  transform-origin: 30% 100%;
+  animation: speak-up 0.32s ease-out;
+}
+.reaction .sticker {
+  width: 58px;
+  height: 54px;
+  margin-left: -6px;
+}
+.reaction .sticker + div {
+  min-width: 0;
+}
+.reaction b,
+.reaction small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+}
+.reaction b {
+  font-size: 15px;
+}
+.reaction small {
+  font-size: 11.5px;
+  color: var(--color);
+}
+@keyframes speak-up {
+  0% {
+    transform: scale(0.28) rotate(-9deg);
+    opacity: 0.2;
+  }
+  61% {
+    transform: scale(1.12) rotate(3deg);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (max-width: 709px), (max-height: 499px) {
+  .reaction {
+    width: 106px;
+    height: 39px;
+  }
+  .reaction > div {
+    padding-right: 4px;
+    gap: 1px;
+  }
+  .reaction .sticker {
+    width: 39px;
+    height: 40px;
+    margin-left: -3px;
+  }
+  .reaction small {
+    font-size: 10px;
+  }
+  .reaction b {
+    font-size: 12px;
+  }
+}
+@media (max-height: 680px), (max-width: 620px) {
+  #signals button {
+    border-radius: 12px;
+    padding: 4px 1px;
+    gap: 1px;
+    font-size: 11px;
+  }
+  #signals .sticker {
+    width: 34px;
+    height: 33px;
+  }
+  #game.enlarged #signals {
+    gap: 3px;
+    padding: 0;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #game.enlarged .cartography {
+    top: 50%;
+  }
+  #game.enlarged #signals {
+    width: max(100%, 228px);
+  }
+  #signals button {
+    font-size: 10px;
+    padding: 3px 1px;
+  }
+  #signals .sticker {
+    width: 29px;
+    height: 27px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reaction > div {
+    animation: none;
+  }
+}
+.still .reaction > div {
+  animation: none;
+}

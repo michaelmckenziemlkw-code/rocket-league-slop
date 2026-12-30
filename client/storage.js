@@ -68,6 +68,7 @@ export function getSettings() {
     range: b('range', true),
     leftHand: b('leftHand', false),
     hints: b('hints', true),
+    signs: b('signs', true),
     stats: b('stats', false),
   };
 }

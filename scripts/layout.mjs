@@ -146,6 +146,44 @@ try {
   await tap('start');
   await page.locator('#pulse').waitFor();
   await inspect('play');
+  await page.setViewportSize({ width: 480, height: 320 });
+  await page.tap('#map-key');
+  await page.locator('#signals button').first().waitFor();
+  await inspect('chart', [
+    [480, 320],
+    [568, 320],
+    [844, 390],
+    [390, 844],
+    [320, 568],
+    [1280, 720],
+  ]);
+  await page.locator('#map-note button').tap();
+  for (const [width, height] of [
+    [480, 320],
+    [568, 320],
+    [390, 844],
+    [320, 480],
+    [1024, 768],
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const [i, p] of g.players.entries()) g.emit('sign', p, i, p.paint);
+    await page.locator('.reaction').nth(3).waitFor();
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+    );
+    const rects = await page
+      .locator('.reaction')
+      .evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().toJSON()));
+    for (const [i, r] of rects.entries()) {
+      assert.ok(r.left >= 0 && r.right <= width && r.top >= 0 && r.bottom <= height);
+      for (const q of rects.slice(0, i))
+        assert.ok(
+          r.left >= q.right || r.right <= q.left || r.top >= q.bottom || r.bottom <= q.top,
+          'signal overlap at ' + width + '×' + height,
+        );
+    }
+    passes++;
+  }
   g.lit = g.quota;
   g.complete();
   await page.locator('.interval').waitFor();

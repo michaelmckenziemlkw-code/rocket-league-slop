@@ -9,7 +9,18 @@ import { showWhale } from '../art/whale.js';
 
 const { sin, cos, hypot } = Math;
 // These events choose their own cues here or in the HUD.
-const special = new Set(['pin', 'relic', 'mirrorIn', 'pass', 'lock', 'omen', 'rush', 'pearl', 'counter']);
+const special = new Set([
+  'sign',
+  'pin',
+  'relic',
+  'mirrorIn',
+  'pass',
+  'lock',
+  'omen',
+  'rush',
+  'pearl',
+  'counter',
+]);
 const r0 = random(211179);
 const dust = Array.from({ length: 110 }, () => [r0(), r0(), r0(), r0(), r0()]);
 const amber = 0xffc362,

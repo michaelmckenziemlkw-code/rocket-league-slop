@@ -6,6 +6,7 @@ import { waypoint, suggestLight } from '../shared/course.js';
 import { paints } from './art/actors/index.js';
 import { circle } from './menu.js';
 import { icon } from './icons.js';
+import { panel as signPanel, Signals } from './signs.js';
 
 const $ = (id) => document.getElementById(id);
 function text(el, value) {
@@ -106,6 +107,7 @@ export class Hud {
     </div>
     <div class="cartography">
       <button id="map-key" data-do="map" aria-label="Развернуть карту" aria-expanded="false"><canvas id="chart" width="720" height="472"></canvas></button>
+      ${signPanel}
       <div id="map-note"><span>Укажи цель на карте</span>${circle('map', 'close', 'Закрыть карту')}</div>
     </div>
     <div id="stick" aria-hidden="true"><div></div></div>
@@ -134,6 +136,7 @@ export class Hud {
     this.ctx = this.nodes.marks.getContext('2d');
     this.radar = this.nodes.chart.getContext('2d');
     this.radar.setTransform(2, 0, 0, 2, 0, 0);
+    this.signs = new Signals(this);
     this.pins = [];
     this.pinnedAt = -1e4;
     this.navAt = this.radarAt = this.dialAt = 0;
@@ -159,6 +162,7 @@ export class Hud {
     this.root.hidden = true;
     this.root.textContent = '';
     this.nodes = null;
+    this.signs = null;
     this.ctx = this.radar = null;
     this.pops = [];
   }
@@ -196,6 +200,10 @@ export class Hud {
     if (!this.nodes) return;
     const [type, id, x, y, a, b] = e;
     let label = '';
+    if (type === 'sign') {
+      this.signs.receive(id, a, b);
+      return;
+    }
     if (type === 'pin') {
       const paint = paints[a];
       this.pins = this.pins.filter((p) => p.id !== id);
@@ -297,6 +305,7 @@ export class Hud {
       top: 0,
       bottom: H < 500 ? 71 : 86,
     });
+    this.signs.update(s, cam, t, labels);
     const rise = meta.phase === 'rise';
     const inRange = s.stars.some((a) => a.owner === 0 && inReach(a, me, s.map.rocks, rangeOf(me)));
     let closest;
@@ -382,7 +391,7 @@ export class Hud {
           oy = H * 0.5 + dy * u;
         arrow(c, dx, dy, ox, oy, color, 0.71);
         if (q.down) pill(c, 'SOS', ox, oy + 17, color, 10, labels);
-      } else
+      } else if (q.down || !this.signs.active.has(q.id))
         pill(
           c,
           q.down ? 'SOS  ' + Math.ceil(q.down) : q.name,
@@ -417,7 +426,12 @@ export class Hud {
         '#8affec',
         12,
       );
-    if (me.online && (s.time < 4.25 || t - this.arrived < 3800) && s.players.length > 1)
+    if (
+      me.online &&
+      !this.signs.active.has(me.id) &&
+      (s.time < 4.25 || t - this.arrived < 3800) &&
+      s.players.length > 1
+    )
       pill(c, 'Вы', cam.left(me), cam.top(me) - Math.max(38, cam.z * 54), '#fff9ce', 12, labels);
     for (const f of s.foes) {
       if (!f.kind || f.stun || f.mode !== 1) continue;

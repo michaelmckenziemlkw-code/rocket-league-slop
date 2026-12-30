@@ -42,6 +42,7 @@ function initStage(p, map, index) {
     recountAt: 0,
     warpUntil: 0,
     pinAt: -2,
+    signAt: -3,
     escaped: false,
     pick: -1,
     vote: -1,

@@ -287,6 +287,16 @@ async function run() {
   await snap(first, 'chart-friend');
   await first.keyboard.press('Escape');
   assert.equal(await first.locator('.enlarged').count(), 0);
+  await phone.tap('#map-key');
+  await phone.tap('button[data-do="sign"][data-n="1"]');
+  await Promise.all(
+    pages.map((p) => p.locator('.reaction b').filter({ hasText: 'Дай пас!' }).first().waitFor()),
+  );
+  await first.keyboard.press('Digit1');
+  await Promise.all(
+    pages.map((p) => p.locator('.reaction b').filter({ hasText: 'Спасибо!' }).first().waitFor()),
+  );
+  await snap(phone, 'signs');
   await phone.setViewportSize({ width: 390, height: 844 });
   const id = g.players[1].id;
   const conn = r.links.get(id);

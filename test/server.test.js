@@ -186,3 +186,35 @@ test('Static files negotiate gzip, isolate cache variants and never expose sidec
     await rm(site, { recursive: true, force: true });
   }
 });
+test('Crew signals are server attributed, rate limited and scoped to a live group and revision', () => {
+  const r = new Rooms(),
+    a = enter(r),
+    b = enter(r, a.code),
+    g = a.c.room.g;
+  const send = (c, n, rev = g.rev) =>
+    r.accept(c, { t: 'sign', n, r: rev, id: 999, paint: 31, text: 'unexpected' });
+  const signs = () => g.events.filter((e) => e[0] === 'sign');
+  send(a.c, 0);
+  assert.equal(signs().length, 0);
+  r.accept(a.c, { t: 'start', r: 0 });
+  send(a.c, 0, g.rev - 1);
+  send(a.c, 9);
+  send(a.c, 'yes');
+  assert.equal(signs().length, 0);
+  send(a.c, 1);
+  send(a.c, 3);
+  assert.equal(signs().length, 1);
+  const p = a.c.p;
+  assert.deepEqual(signs()[0], ['sign', p.id, Math.round(p.x), Math.round(p.y), 1, p.paint]);
+  send(b.c, 2);
+  assert.equal(signs().length, 2);
+  g.time += 2.31;
+  send(a.c, 3);
+  assert.equal(signs().length, 3);
+  r.detach(b.c);
+  // A roster update sends and clears the previous frame.
+  assert.equal(signs().length, 0);
+  g.time += 2.31;
+  send(a.c, 0);
+  assert.equal(signs().length, 0);
+});
