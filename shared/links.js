@@ -1,5 +1,5 @@
 import { near, dist2, crossesRock } from './math.js';
-import { capacityOf, trail, rangeOf, chargeOf, lifeOf, DOCK_RADIUS } from './motion.js';
+import { capacityOf, slide, trail, rangeOf, chargeOf, lifeOf, DOCK_RADIUS } from './motion.js';
 
 export function pulse(world, p) {
   if (p.pulse > 0 || p.down) return;
@@ -60,6 +60,12 @@ export function unlink(world, p, all = false) {
     const s = list.pop();
     s.owner = 0;
     s.order = 0;
+    // Carried lights are spectral, but a dropped light must be reachable.
+    if (crossesRock(p, s, world.map.rocks, 20)) {
+      s.x = p.x;
+      s.y = p.y;
+    }
+    slide(s, world.map, 22);
     s.vx = p.vx * 0.6;
     s.vy = p.vy * 0.6;
     p.count--;
