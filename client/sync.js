@@ -233,6 +233,10 @@ export class Stream {
     for (const name of ['players', 'stars', 'foes']) {
       sample[name] = interpolate(name, a[name], b?.[name], k, span, forecast, me, offset);
     }
+    if (sample.calf && a.calf) {
+      const pos = interpolate('calf', [a.calf], b?.calf ? [b.calf] : undefined, k, span, forecast)[0];
+      sample.calf = { ...sample.calf, x: pos.x, y: pos.y, vx: pos.vx, vy: pos.vy };
+    }
     if (!meta.paused && sample.warden?.mode === 2) {
       const w = sample.warden;
       sample.warden = {

@@ -1,7 +1,7 @@
 import { TAU, clamp, near, dist2, crossesRock } from '../shared/math.js';
 import { rangeOf, lifeOf, capacityOf, chargeOf, boostOf } from '../shared/motion.js';
 import { receiver, inReach } from '../shared/cooperation.js';
-import { ZONES, TIDES, clockString, RELICS } from '../shared/design.js';
+import { ZONES, TIDES, clockString, RELICS, CALF_REACH } from '../shared/design.js';
 import { waypoint, suggestLight } from '../shared/course.js';
 import { paints } from './art/actors/index.js';
 import { circle } from './menu.js';
@@ -157,6 +157,7 @@ export class Hud {
     this.duetHintAt = -Infinity;
     this.signal = '';
     this.mapUntil = 0;
+    this.recallUntil = 0;
   }
   hide() {
     this.root.hidden = true;
@@ -227,6 +228,16 @@ export class Hud {
       if (id === self) label = 'Пас · ' + (to?.name || '');
     }
     if (type === 'lock') label = 'Ещё волна!';
+    if (type === 'calfWake' || type === 'calfCall') {
+      this.recallUntil = 0;
+      if (a === self) this.announce(type === 'calfWake' ? 'Китёнок проснулся!' : 'Китёнок за тобой!', 1.7);
+      else if (type === 'calfWake') this.announce('Китёнок проснулся!', 1.85);
+    }
+    if (type === 'calfWait' && a === self) {
+      this.mapUntil = this.recallUntil = performance.now() + 8500;
+      this.announce('Китёнок отстал!', 1.97);
+    }
+    if (type === 'calfHome') this.announce('Китёнок дома · +' + a, 2.7, true);
     if (type === 'relic' && (a !== 2 || id === self)) this.announce(RELICS[a].result, 2.4);
     if (type === 'pearl') this.announce('Жемчужина! Щит для всех · +' + a, 2.7, true);
     if (type === 'counter') this.announce('Страж отступил · +' + a, 2);
@@ -308,8 +319,14 @@ export class Hud {
     this.signs.update(s, cam, t, labels);
     const rise = meta.phase === 'rise';
     const inRange = s.stars.some((a) => a.owner === 0 && inReach(a, me, s.map.rocks, rangeOf(me)));
+    const calf = s.calf;
+    const guide = calf?.mode === 1 && calf.guide === me.id;
+    const lost = calf?.mode === 1 && !calf.guide;
+    const canCall =
+      calf && (!calf.mode || lost) && inReach(calf, me, s.map.rocks, lost ? CALF_REACH : rangeOf(me) + 55);
+    const recall = lost && t < this.recallUntil && !canCall && !s.overtime;
     let closest;
-    if (!me.count && !rise && !inRange && !me.down) {
+    if (!me.count && !rise && !inRange && !me.down && !guide && !recall) {
       closest = s.stars.find((q) => q.id === this.suggested && !q.owner);
       if (t >= this.retargetAt || (!closest && this.suggested != null)) {
         closest = suggestLight(s, me);
@@ -326,14 +343,15 @@ export class Hud {
     const w = s.warden;
     const run = w && w.mode < 3 && Math.abs(me.y - w.y) < 143 && (w.mode === 1 || (me.x - w.x) * w.dir > -155);
     const fallen = s.players.find((q) => q.online && q.down && q.id !== me.id);
-    const home = !!me.count || rise;
-    const target = fallen && near(fallen, me, 410) ? fallen : home ? s.map.dock : closest;
-    if (target && !me.down && !me.escaped && (home || fallen || !inRange)) {
-      if (t > this.navAt || this.last !== target.id || this.home !== home) {
+    const home = (!!me.count || rise || guide) && !recall;
+    const target = fallen && near(fallen, me, 410) ? fallen : recall ? calf : home ? s.map.dock : closest;
+    if (target && !me.down && !me.escaped && (home || fallen || recall || !inRange)) {
+      if (t > this.navAt || this.last !== target.id || this.home !== home || this.recall !== recall) {
         this.next = waypoint(s.map, me, target);
         this.navAt = t + 218;
         this.last = target.id;
         this.home = home;
+        this.recall = recall;
       }
       const tx = cam.left(target),
         ty = cam.top(target),
@@ -365,10 +383,10 @@ export class Hud {
         }
         c.restore();
       }
-      if (off || home || target === fallen || crossesRock(me, target, s.map.rocks, 22))
+      if (off || home || recall || target === fallen || crossesRock(me, target, s.map.rocks, 22))
         arrow(c, dx, dy, x, y, col, mobile ? 0.86 : 1);
       if ((off || (home && dist2(me, target) > 300 ** 2)) && !rise) {
-        const label = target === fallen ? 'SOS' : home ? 'Маяк' : 'Звезда';
+        const label = target === fallen ? 'SOS' : recall ? 'Китёнок' : home ? 'Маяк' : 'Звезда';
         const labelY = dy > 0 ? y + 22 : y - 22;
         const margin = prefs.stats ? 98 : 78;
         if (!mobile || H >= 500 || labelY < H - margin || target === fallen)
@@ -511,6 +529,11 @@ export class Hud {
     else if (me.escaped) hint = 'Вы на месте! Ждём остальных';
     else if (fallen && near(me, fallen, rangeOf(me) + 60)) hint = pulse + ' · Спаси друга';
     else if (run) hint = (mobile ? 'Рывок' : pad ? 'B' : 'Shift') + ' · Уйди с пути стража!';
+    else if (guide && !near(calf, me, 418) && !s.overtime) hint = 'Подожди китёнка!';
+    else if (canCall && !s.overtime) hint = pulse + (lost ? ' · Позови китёнка' : ' · Разбуди китёнка');
+    else if (recall) hint = 'Подплыви и позови волной';
+    else if (guide && !s.overtime)
+      hint = near(me, s.map.dock, 250) ? 'Жди китёнка у маяка' : 'Веди китёнка к маяку';
     else if (relic && !me.dash && meta.zone === 3 && !s.players.some((p) => p.online && p.count))
       hint = 'Колокол · Собери звёзды для отправки';
     else if (relic && !me.dash && prefs.hints)
@@ -544,6 +567,8 @@ export class Hud {
       else if (me.hull < 2) hint = 'Маяк чинит корпус';
       else if (!inRange && meta.stage > 1 && s.time < 8 && s.shell && !s.shell.open)
         hint = 'Раковина на карте · открой двумя волнами';
+      else if (!inRange && calf?.mode === 0 && s.time > 9 && s.time < 15)
+        hint = 'Китёнок на карте · ищи сердечко';
     }
     if (mobile && prefs.leftHand) hint = hint.replace('Левый стик', 'Правый стик');
     text(n.goalHint, hint);
@@ -666,6 +691,20 @@ export class Hud {
       }
       if (scan && g.kind === 0) oval(c, x(g), y(g), 4.4, 4.4, '#0e577d', '#8affec');
     }
+    if (s.calf && s.calf.mode !== 2) {
+      c.save();
+      c.translate(x(s.calf), y(s.calf));
+      c.fillStyle = s.calf.guide ? '#fff5c3' : '#ffa49a';
+      c.lineWidth = 2.3;
+      c.strokeStyle = '#13283f';
+      c.beginPath();
+      c.moveTo(0, 9);
+      c.bezierCurveTo(-20, -2, -6, -15, 0, -6);
+      c.bezierCurveTo(6, -15, 20, -2, 0, 9);
+      c.stroke();
+      c.fill();
+      c.restore();
+    }
     if (s.warden && s.warden.mode < 3) {
       c.fillStyle = '#ff604785';
       c.fillRect(0, y(s.warden) - ky * 86, w, ky * 172);
@@ -689,7 +728,12 @@ export class Hud {
       c.stroke();
     }
     const occupied = this.big
-      ? [...dots, m.dock, ...this.pins].map((a) => ({ x: x(a), y: y(a), rx: 10, ry: 10 }))
+      ? [...dots, m.dock, ...this.pins, ...(s.calf ? [s.calf] : [])].map((a) => ({
+          x: x(a),
+          y: y(a),
+          rx: 10,
+          ry: 10,
+        }))
       : [];
     for (const p of dots) {
       const col = paints[p.paint];

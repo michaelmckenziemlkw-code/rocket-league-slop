@@ -77,6 +77,7 @@ export const medals = [
   ['stars', 'Первый огонь', 'Верните звезду к маяку.', (b) => b.saved > 0],
   ['chain', 'Караван', 'Приведите сразу три звезды.', (b) => b.chain >= 3],
   ['pulse', 'В унисон', 'Сложите две волны в одну.', (b) => b.duets > 0],
+  ['heart', 'Семья', 'Проводите китёнка к маяку.', (b) => b.family > 0],
   ['heart', 'Спасатель', 'Оживите товарища волной.', (b) => b.saves > 0],
   ['shell', 'Искатель', 'Найдите пять раковин.', (b) => b.shells >= 5],
   ['compass', 'Картограф', 'Исследуйте все пять глубин.', (b) => b.zones === 31],
@@ -106,6 +107,7 @@ export function journal() {
     'relics',
     'passes',
     'weaves',
+    'family',
     'blocks',
     'laps',
     'series',
@@ -143,6 +145,7 @@ export function register(meta, id) {
   b.relics |= p.relics || 0;
   b.passes += p.passes;
   b.weaves += p.weaves || 0;
+  if (p.family) b.family++;
   b.blocks += p.blocks;
   b.series = Math.max(b.series, meta.score + meta.series);
   b.duets += p.duets;

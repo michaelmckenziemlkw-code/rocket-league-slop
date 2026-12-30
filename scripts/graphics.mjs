@@ -46,7 +46,7 @@ try {
     assert.equal(data.compact, compact);
     assert.equal(data.level, level);
     assert.equal(data.gl, gl);
-    assert.ok(data.n >= 121);
+    assert.ok(data.n >= 131);
     assert.equal(data.views, 1);
     assert.equal(data.code, 0);
     if (gl) assert.equal(data.sheets, 7);

@@ -1,5 +1,6 @@
 import { buildActors, drawSub } from '../client/art/actors/index.js';
 import { plates } from '../client/art/actors/paint.js';
+import { buildCalf } from '../client/art/calf.js';
 import { buildWhale } from '../client/art/whale.js';
 import { buildGarden } from '../client/art/garden.js';
 import { buildCity } from '../client/art/city.js';
@@ -77,6 +78,7 @@ for (const build of [
   buildWarden,
   buildFirmament,
   buildRelics,
+  buildCalf,
 ])
   build(add);
 window.thumb = (n) => {

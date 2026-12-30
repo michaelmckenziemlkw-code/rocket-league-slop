@@ -1,3 +1,4 @@
+import { drawCalf } from '../art/calf.js';
 import { showWhale } from '../art/whale.js';
 import { drawStar } from '../art/actors/index.js';
 import { random, clamp, mix } from '../../shared/math.js';
@@ -76,7 +77,7 @@ function homecoming(r, t, age, total, origin, scale, portrait) {
     }
   }
 }
-export function paintFinale(r, elapsed, total, still) {
+export function paintFinale(r, elapsed, total, still, rescued = false) {
   const { w, h, draw } = r;
   const portrait = w / h < 0.98,
     scale = Math.min(h, w * 1.37);
@@ -101,6 +102,14 @@ export function paintFinale(r, elapsed, total, still) {
   const tilt = 0.197 + sin(t * 0.72) * 0.052 + 0.25 * (1 - pass);
   draw('light', dx + dist * 0.23, dy, dist * 1.34, dist * 0.72, 0.15, 0.37, 0x55fffc, true);
   showWhale(r, dx, dy, dist, t, 1, tilt);
+  if (rescued) {
+    const leap = unit((age - 0.65) / 3.3);
+    const x = dx + dist * (0.685 + 0.3 * (1 - leap) ** 2 + 0.021 * cos(t * 1.5));
+    const y = dy + dist * (-0.136 + 0.021 * sin(t * 1.9) + 0.417 * (1 - leap) ** 2);
+    const n = dist * 0.27;
+    draw('light', x, y, n * 1.88, n * 1.37, 0, 0.4, 0xffbf89, true);
+    drawCalf(r, x, y, n, t, { facing: -1, tilt: -0.14 - 0.27 * (1 - leap), mood: 'happy', reduced: still });
+  }
   const waveH = h - horizon + 2;
   draw('tide', w * 0.5, horizon + waveH * 0.5 - 1, w + 2, waveH);
   draw('light', moonX, horizon + waveH * 0.34, size * 1.27, waveH * 2.52, 0, 0.43, 0xffb98a, true);

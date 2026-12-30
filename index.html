@@ -9,6 +9,14 @@
   <title>Светоловы</title>
   <link rel="icon" type="image/svg+xml" href="/mark.svg">
   <link rel="preload" href="/fonts/manrope-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="modulepreload" href="/app.js">
+  <style>
+   /* This small recovery screen must also work if either entry file is missing. */
+   #startup:not([hidden]){position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at 50% 34%,#123b56,#06182f 60%,#030f1f);color:#fff8df}
+   #startup button{margin-top:20px;min-height:44px}
+   #boot-reload{position:absolute;top:calc(50% + 95px);color:#ffd184;font:600 14px/1.5 system-ui,sans-serif;padding:12px;visibility:hidden;animation:show-retry 1ms 10s forwards}
+   @keyframes show-retry{to{visibility:visible}}
+  </style>
   <link rel="stylesheet" href="/app.css">
  </head>
  <body>
@@ -23,6 +31,7 @@
    <div class="starload"><img src="/mark.svg" alt="" width="90" height="90"></div>
    <div id="loading" role="status">Зажигаем огни</div>
    <div id="meter"><div></div></div>
+   <a id="boot-reload" href="">Загрузка затянулась? Обновить страницу</a>
    <noscript>Для игры включите JavaScript в браузере.</noscript>
   </div>
   <script type="module" src="/app.js"></script>

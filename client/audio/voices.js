@@ -102,6 +102,32 @@ class Voice {
     source.start(this.time + (echo ? 0 : 0.22), echo ? 7.25 : 0, echo ? 3.85 : 7.1);
   }
 
+  // One breath. As in the adult's call, the first overtone carries
+  // the onset, then falls behind the softer, wavering fundamental.
+  calf(hz, pressure, duration, level, delay) {
+    const start = this.time + delay;
+    const span = duration * rand(0.94, 1.06);
+    const pitch = hz.map((f) => f * this.variance * rand(0.987, 1.013));
+    for (const [ratio, shape] of [
+      [1, pressure],
+      [2, [0, 0.36, 0.31, 0.19, 0.14, 0.17, 0.1, 0.04, 0]],
+      [3.004, [0, 0.081, 0.049, 0.028, 0.015, 0]],
+    ]) {
+      const voice = this.c.createOscillator();
+      const env = send(this.c, this.input, 0);
+      voice.connect(env);
+      const partial = pitch.map((f) => f * ratio);
+      const envelope = shape.map((a) => a * level);
+      voice.frequency.setValueCurveAtTime(partial, start, span);
+      env.gain.setValueCurveAtTime(envelope, start, span);
+      this.track(voice, env);
+      voice.start(start);
+      voice.stop(start + span + 0.004);
+    }
+    this.spray(410, 1070, span * 0.76, level * 0.52, delay - 0.032, span * 0.14, 1.8);
+    this.spray(236, 119, span, level * 0.74, delay, span * 0.36, 1.35);
+  }
+
   component(type, hz, length, volume, delay, attack, body) {
     const c = this.c;
     const start = this.time + delay;
@@ -475,6 +501,42 @@ const cues = {
         v.tone([828, 799], 0.168, 0.034, t, 0.012);
       }
     },
+  ],
+  calfWake: [
+    1.72,
+    0.47,
+    (v) =>
+      v.calf(
+        [205, 255, 269, 251, 345, 453, 498, 487, 508, 448, 353, 284],
+        [0, 0.19, 0.29, 0.17, 0.4, 0.82, 1, 0.75, 0.78, 0.42, 0.13, 0],
+        1.08,
+        0.09,
+        0.124,
+      ),
+  ],
+  calfCall: [
+    1.18,
+    0.57,
+    (v) =>
+      v.calf(
+        [393, 352, 358, 379, 426, 447, 429, 408, 415, 376, 312],
+        [0, 0.35, 0.61, 0.77, 0.94, 1, 0.76, 0.48, 0.41, 0.19, 0],
+        0.91,
+        0.066,
+        0.142,
+      ),
+  ],
+  calfHome: [
+    1.78,
+    0.43,
+    (v) =>
+      v.calf(
+        [237, 343, 461, 528, 564, 570, 538, 477, 545, 574, 520, 459, 381],
+        [0, 0.29, 0.62, 0.84, 1, 0.87, 0.58, 0.41, 0.8, 0.82, 0.39, 0.19, 0],
+        1.02,
+        0.09,
+        0.174,
+      ),
   ],
   whale: [
     2.4,

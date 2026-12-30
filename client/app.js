@@ -166,6 +166,8 @@ class App {
     }
   }
   async boot() {
+    if (!getComputedStyle(document.documentElement).getPropertyValue('--amber').trim())
+      throw Error('Stylesheet unavailable');
     try {
       await this.graphics(__QA__ && query.has('cpu'));
     } catch (e) {
@@ -866,7 +868,7 @@ class App {
         );
       if (this.mode === 'win') {
         const age = (t - this.celebrate) / 1000;
-        paintFinale(this.r, age, m.total, this.prefs.still);
+        paintFinale(this.r, age, m.total, this.prefs.still, m.rescued);
         if (this.inSky && (age > 5.3 || this.prefs.still)) this.action('reveal');
       } else
         paintIntro(this.r, this.elapsed, {
@@ -888,6 +890,8 @@ function fatal(e) {
   $('startup').hidden = false;
   $('startup').classList.remove('ready');
   $('loading').textContent = 'Не удалось загрузить игру';
+  $('boot-reload').hidden = true;
+  if (!$('meter')) return;
   const b = document.createElement('button');
   b.className = 'secondary';
   b.textContent = 'Попробовать снова';

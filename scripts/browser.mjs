@@ -314,6 +314,7 @@ async function run() {
   await snap(first, 'trio');
   if (tour) await play(g);
   else {
+    if (flag('escort')) await escort(g, first, phone);
     // Short path expedites timer expiry only in this isolated test process.
     g.remaining = 0.15;
     await Promise.all(pages.map((p) => p.waitForSelector('.results')));
@@ -321,6 +322,35 @@ async function run() {
     assert.equal(g.phase, 'loss');
   }
   await replay(g, first, second, phone);
+}
+// Isolated deterministic fixture on a real trio. The server places the
+// participants in a clear lane. Only ordinary player input may wake the calf,
+// switch its guide or earn points. Never used with the full-game driver.
+async function escort(g, first, phone) {
+  g.seed = 1;
+  g.load(2, 2);
+  g.foes = [];
+  const base = g.score;
+  const { x, y } = g.map.dock;
+  const [pilot, , friend] = g.players;
+  Object.assign(pilot, { x, y: y + 516 });
+  Object.assign(g.calf, { x, y: y + 671 });
+  Object.assign(friend, { x, y: y + 236 });
+  const ready = (check) => Promise.all(pages.map((p) => p.waitForFunction(check)));
+  await ready(() => game.lastSample?.calf?.mode === 0);
+  await first.keyboard.press('Space');
+  await until(() => g.calf?.guide === pilot.id, 'first guide');
+  await Promise.all(pages.map((p) => p.waitForFunction((id) => game.lastSample?.calf?.guide === id, pilot.id)));
+  await snap(first, 'escort');
+  await wait(920);
+  await phone.tap('#pulse');
+  await until(() => g.calf?.guide === friend.id, 'guide transfer');
+  await until(() => g.rescued, 'home with two guides');
+  await ready(() => game.meta?.rescued && game.meta.roster.every((q) => q.family));
+  assert.equal(g.score, base + 1600);
+  await snap(phone, 'together');
+  await ready(() => game.lastSample?.calf === null);
+  console.log('Trio escort synchronized on every device');
 }
 async function replay(g, first, second, phone) {
   const id = g.players[1].id;

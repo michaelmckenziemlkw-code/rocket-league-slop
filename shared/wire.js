@@ -22,12 +22,14 @@ export function describe(g, code) {
     total: g.total,
     lit: g.lit,
     results: g.results,
+    rescued: g.rescued,
     paused: g.paused,
     remaining: g.remaining,
     roster: g.players.map(
       ({
         id,
         ran,
+        family,
         name,
         paint,
         wake,
@@ -49,6 +51,7 @@ export function describe(g, code) {
       }) => ({
         id,
         ran,
+        family,
         name,
         paint,
         wake,
@@ -88,6 +91,18 @@ export function frame(g, now) {
   return {
     ...base,
     used: g.usedRelics,
+    calf: g.calf
+      ? [
+          q(g.calf.x * 10),
+          q(g.calf.y * 10),
+          q(g.calf.vx),
+          q(g.calf.vy),
+          g.calf.dir,
+          g.calf.mode,
+          g.calf.guide,
+          g.calf.homeAt ? q((g.time - g.calf.homeAt) * 100) : 0,
+        ]
+      : undefined,
     ot: g.overtime ? 1 : undefined,
     ties: g.threads.length
       ? g.threads.map(({ a, b, until, blocked }) => [a.id, b.id, q((until - g.time) * 100), Number(blocked)])
@@ -153,6 +168,18 @@ export function unpack(msg, meta, map) {
   };
   if (!msg.p) return data;
   data.overtime = !!msg.ot;
+  data.calf = msg.calf
+    ? {
+        x: msg.calf[0] / 10,
+        y: msg.calf[1] / 10,
+        vx: msg.calf[2],
+        vy: msg.calf[3],
+        dir: msg.calf[4],
+        mode: msg.calf[5],
+        guide: msg.calf[6],
+        age: msg.calf[7] / 100,
+      }
+    : null;
   data.threads = (msg.ties || []).map(([a, b, time, blocked]) => ({
     a,
     b,

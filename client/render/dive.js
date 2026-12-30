@@ -4,6 +4,7 @@ import { drawSub, drawStar, drawAngler, drawJelly, drawBeacon, paints } from '..
 import { ocean, backdrop, dustCloud, haze, lamp, foam, sparkle } from './sea.js';
 import { RELICS } from '../../shared/design.js';
 import { treasure, guardian, relayGlow, relics, threads } from './encounters.js';
+import { escort } from './family.js';
 import { paintWakes } from './wake.js';
 import { showWhale } from '../art/whale.js';
 
@@ -14,6 +15,10 @@ const special = new Set([
   'pin',
   'relic',
   'mirrorIn',
+  'calfWake',
+  'calfHome',
+  'calfCall',
+  'calfWait',
   'pass',
   'lock',
   'omen',
@@ -536,6 +541,15 @@ export class Dive {
         Math.max(global ? 0.46 : 0, amp),
         type === 'hook' ? b : a,
       );
+    if (type === 'calfWake' || type === 'calfHome' || type === 'calfCall') {
+      const home = type === 'calfHome';
+      const guide = (home ? b : a) === self;
+      const gain = Math.max(guide ? 0.92 : type === 'calfCall' ? 0 : 0.55, amp);
+      if (gain > 0.05) sound.play(type, clamp((x - me.x) / 760, -0.72, 0.72), gain);
+      this.pulse(x, y, home ? 393 : 218, 0xffb299, home ? 1.27 : 0.82);
+      this.spray(x, y, home ? 287 : 152, amber, home ? 55 : 15);
+      if (home) this.pulse(x, y, 215, white, 0.89);
+    }
     if (type === 'relic' || type === 'mirrorIn') {
       const col = RELICS[type === 'mirrorIn' ? 2 : a].hue;
       this.pulse(x, y, 436, col, 1.1);
@@ -690,6 +704,7 @@ export class Dive {
     drawGifts(r, s, t, v);
     treasure(r, s, t, v);
     relics(r, s, t, v);
+    if (s.calf && inView(v, s.calf, 244)) escort(r, s, t, prefs.still);
     const danger = Math.max(fauna(r, s, v, t), guardian(r, s, t, v));
     threads(r, s, t, prefs.still);
     paintWakes(r, s, this.wakes, t, prefs.still);

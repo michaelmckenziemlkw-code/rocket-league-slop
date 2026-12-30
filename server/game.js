@@ -3,6 +3,7 @@ import { random, near, clamp, unit, dist2 } from '../shared/math.js';
 import { STEP, steer, slide, createBody, lifeOf, SONAR, CALL, DOCK_RADIUS } from '../shared/motion.js';
 import { makeMap, offers, deployLocation } from '../shared/world.js';
 import { spin, stepThreads } from './threads.js';
+import { makeCalf, callCalf, stepCalf } from './calf.js';
 import { strike } from './relics.js';
 import { pulse, unlink, follow, redeem } from '../shared/links.js';
 import { moveFoes } from './foes.js';
@@ -12,6 +13,7 @@ import { handoff, resonate } from '../shared/cooperation.js';
 const resetStats = () => ({
   saved: 0,
   ran: false,
+  family: false,
   saves: 0,
   best: 0,
   duets: 0,
@@ -62,6 +64,8 @@ export class Game {
   lap = 1;
   series = 0;
   shell = null;
+  rescued = false;
+  calf = null;
   warden = null;
   daily = false;
   stage = 0;
@@ -153,6 +157,7 @@ export class Game {
   }
   change(phase) {
     this.phase = phase;
+    this.calf = null;
     this.overtime = false;
     this.threads = [];
     this.rev++;
@@ -176,6 +181,7 @@ export class Game {
     this.lap = extend ? this.lap + 1 : 1;
     this.series = extend ? this.series + this.score : 0;
     this.seed = seed >>> 0;
+    this.rescued = false;
     this.skill = skill;
     this.daily = daily;
     this.score = 0;
@@ -188,6 +194,7 @@ export class Game {
   }
   lobby() {
     this.change('lobby');
+    this.rescued = false;
     this.lap = 1;
     this.series = 0;
     this.shell = this.warden = null;
@@ -242,6 +249,7 @@ export class Game {
     this.quota = rise ? this.crewSize : this.target();
     this.usedRelics = 0;
     initEncounters(this);
+    this.calf = makeCalf(this.map);
   }
   hit(p, m) {
     const dir = unit(p.x - m.x, p.y - m.y);
@@ -383,6 +391,7 @@ export class Game {
           spin(this, p, hit.other);
           resonate(this, p, hit);
           counter(this, p, hit);
+          callCalf(this, p, hit);
         }
       }
       strike(this, p);
@@ -467,6 +476,7 @@ export class Game {
     if (this.threads.length) stepThreads(this);
     moveFoes(this);
     stepWarden(this);
+    stepCalf(this);
     if (!rise && !this.finish && this.crewSize > 1 && this.k % 30 === 0) {
       // Keep the seat and the score intact during a brief outage. After
       // 16 seconds the remaining crew no longer has to carry the full quota.
